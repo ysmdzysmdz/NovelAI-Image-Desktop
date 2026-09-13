@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-electron/
+release/
+*.log
+.tmp/
+scripts/__pycache__/
+*.pyc
