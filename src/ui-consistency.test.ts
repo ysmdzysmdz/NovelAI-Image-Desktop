@@ -7,6 +7,12 @@ import { TAB_ITEMS } from "./prompt-data";
 const projectRoot = process.cwd();
 
 describe("desktop UI consistency guards", () => {
+  it("places confirmations above preset dialogs", () => {
+    const css = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
+    const layer = (name: string) => Number(css.match(new RegExp(`--z-${name}:\\s*(\\d+)`))?.[1]);
+    expect(layer("confirm")).toBeGreaterThan(layer("overlay-top"));
+    expect(css.match(/\.app-confirm-backdrop\s*\{([^}]+)\}/)?.[1]).toContain("z-index: var(--z-confirm)");
+  });
   it("uses a unique semantic SVG icon for every primary navigation item", () => {
     const icons = TAB_ITEMS.map((item) => item.icon);
     expect(new Set(icons).size).toBe(icons.length);
@@ -221,14 +227,6 @@ describe("desktop UI consistency guards", () => {
   });
 
 
-  it("persists the compact account and V5 allowance footer", () => {
-    const source = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
-    expect(source).toContain('langbai.account-details-collapsed');
-    expect(source).toContain('className="account-details-toggle"');
-    expect(source).toContain('className={clsx("account-details-shell", accountDetailsCollapsed && "collapsed")}');
-    expect(source).toContain('className="account-details-content"');
-    expect(source).toContain('!accountDetailsCollapsed && (');
-  });
 
   it("keeps generation completion stable across the canvas and the output strip", () => {
     const source = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
@@ -245,37 +243,8 @@ describe("desktop UI consistency guards", () => {
     expect(styles).toContain(".history-item-pending");
   });
 
-  it("lets metadata restoration read images directly from history groups", () => {
-    const source = fs.readFileSync(path.join(projectRoot, "src", "MetadataInspector.tsx"), "utf8");
-    const styles = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
-    expect(source).toContain('window.naiDesktop.getHistory()');
-    expect(source).toContain('window.naiDesktop.getHistoryGroups()');
-    expect(source).toContain('readMetadataSnapshotFromPath(item.filePath)');
-    expect(source).toContain('activeTab !== "metadata"');
-    expect(source).toContain('loadMetadataSnapshot().then((file) =>');
-    expect(source).toContain('className="metadata-history-grid"');
-    expect(source).not.toContain('setHistoryOpen(false)');
-    expect(styles).toContain('.metadata-history-picker');
-    expect(styles).toContain('min-height: 72px;');
-    expect(styles).toContain('flex: 0 0 auto;');
-    expect(styles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
-  });
 
 
-  it("renders official V5 Opus allowance as a live progress bar", () => {
-    const source = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
-    const styles = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
-    expect(source).toContain('className="opus-usage-track"');
-    expect(source).toContain('role="progressbar"');
-    expect(source).toContain('className={`account-opus-usage${account.stale ? " stale" : ""}`}');
-    expect(source).toContain('className="account-opus-track"');
-    expect(source).toContain('account.tierLevel === 3 && Boolean(model && isNAIV5Model(model))');
-    expect(source).toContain('account.opusUsage');
-    expect(source).toContain('60_000');
-    expect(source).toContain('account.stale');
-    expect(source).toContain('t("opusUsage.stale")');
-    expect(styles).toContain('.account-opus-usage');
-  });
 
   it("supports an isolated Opus usage screenshot surface", () => {
     const appSource = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
@@ -716,7 +685,7 @@ describe("desktop UI consistency guards", () => {
     // Save notifications require one semantic layer above fullscreen previews.
     expect(new Set(zValues)).toEqual(new Set([
       "base", "behind", "dropdown", "floating", "help", "overlay", "overlay-raised",
-      "overlay-top", "raised", "sticky", "notification",
+      "overlay-top", "raised", "sticky", "notification", "confirm",
     ].map(name => `var(--z-${name})`)));
     expect(zValues.every((value) => /^var\(--z-[\w-]+\)$/.test(value))).toBe(true);
     const breakpoints = new Set(

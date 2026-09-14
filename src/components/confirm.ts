@@ -30,8 +30,11 @@ export function confirmAction(message: string, title = "请确认"): Promise<boo
       if (target.closest('[data-result="confirm"]')) finish(true);
     });
     backdrop.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") finish(false);
-      if (event.key === "Enter") finish(true);
+      if (event.key === "Escape" || event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(event.key === "Enter" && !(event.target as HTMLElement).closest('[data-result="cancel"]'));
+      }
     });
     document.body.appendChild(backdrop);
     window.requestAnimationFrame(() => backdrop.classList.add("is-visible"));

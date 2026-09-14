@@ -1,4 +1,6 @@
 import { PreviewSidebar } from "./components/PreviewSidebar";
+import { TypographySettings } from "./features/settings/TypographySettings";
+import { applyTypography } from "./appearance";
 import { adjacentPreviewImage, movePreviewImage } from "./image-order";
 import {PreviewImageViewer} from './components/PreviewImageViewer';
 import {HistoryImagePicker, historyPickerText} from './components/HistoryImagePicker';
@@ -6031,6 +6033,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                   label={settingsSectionText.appearance.reduceMotion}
                   description={settingsSectionText.appearance.reduceMotionHint}
                 />
+                <TypographySettings settings={settings} update={update} />
                 <div className="field">
                   <span>{settingsSectionText.appearance.workspaceLayout}</span>
                   <div className="row-actions">
@@ -6930,7 +6933,6 @@ function MainPage() {
   const statusText = useAppStore((state) => state.statusText);
   const toast = useAppStore((state) => state.toast);
   const clearToast = useAppStore((state) => state.clearToast);
-  const currentImage = useAppStore((state) => state.currentImage);
   const activeTab = useAppStore((state) => state.activeTab);
   const settings = useAppStore((state) => state.settings);
   const language = settings?.language;
@@ -6980,6 +6982,12 @@ function MainPage() {
       useAppStore.getState().setShowSettings(true);
     }
   }, [uiCaptureParams]);
+
+  // Apply persisted typography throughout the app, including portal dialogs.
+  useEffect(() => {
+    applyTypography(document.documentElement, settings?.fontFamily, settings?.textareaFontSize);
+    return () => applyTypography(document.documentElement, undefined, undefined);
+  }, [settings?.fontFamily, settings?.textareaFontSize]);
 
   // Apply theme class
   useEffect(() => {
@@ -7085,9 +7093,6 @@ function MainPage() {
       </div>
       <footer className="status-bar">
         <span className="status-bar-message" title={displayStatusText}>{displayStatusText}</span>
-        {currentImage && (
-          <span>{format(new Date(currentImage.createdAt), "yyyy-MM-dd HH:mm:ss")}</span>
-        )}
       </footer>
       {showOnboarding && <OnboardingWizard />}
       <ImageSaveFeedback language={language} />

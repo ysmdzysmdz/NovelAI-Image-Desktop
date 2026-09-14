@@ -757,3 +757,28 @@ describe("resolveUpscaleOutputSize", () => {
     });
   });
 });
+
+
+describe("prompt comments in generation payloads", () => {
+  it.each([false, true])("filters every prompt before joining (preserve text: %s)", (preservePromptText) => {
+    const params = { ...DEFAULT_PARAMS, model: "nai-diffusion-4-5-full" as const,
+      stylePrompt: "soft light// style note", positivePrompt: "1girl, // subject\nblue eyes",
+      negativePrompt: "blurry// negative note", qualityPreset: "none" as const, ucPreset: 3,
+      preservePromptText };
+    const extras = { vibeImages: [], charCaptions: [
+      { prompt: "red hair// character note", negativePrompt: "hat// character negative", useCoords: false, x: 0.5, y: 0.5 },
+      { prompt: "// disabled character", useCoords: false, x: 0.5, y: 0.5 },
+    ] };
+    const payload = buildPayload(params, 123, extras);
+    expect(payload.input).toBe(preservePromptText ? "soft light, 1girl, \nblue eyes" : "soft light, 1girl, blue eyes");
+    expect(payload.parameters.negative_prompt).toBe("blurry");
+    expect(payload.parameters.v4_prompt).toMatchObject({ caption: {
+      base_caption: payload.input, char_captions: [{ char_caption: "red hair" }],
+    } });
+    expect(payload.parameters.v4_negative_prompt).toMatchObject({ caption: {
+      base_caption: "blurry", char_captions: [{ char_caption: "hat" }],
+    } });
+    expect(buildPayload(params, 123, extras, "pipe").input).toBe(`${payload.input} | red hair`);
+    expect(params.stylePrompt).toBe("soft light// style note");
+  });
+});

@@ -1375,6 +1375,8 @@ export interface AppSettings {
    * Windows' generic animation-effects flag so performance tuning does not
    * silently disable every product transition. */
   reduceMotion: boolean;
+  fontFamily: string;
+  textareaFontSize: number;
   autoComplete: boolean;
   weightHighlight: boolean;
   promptRandomizer: boolean;
@@ -1788,7 +1790,7 @@ export interface NaiDesktopApi {
   generateArtistLab: (
     params: GenerateParams,
     extras: GenerateExtras,
-    mode: "target" | "random",
+    mode: "target" | "random" | "v5-random",
   ) => Promise<GenerateResult>;
   artistLabPromoteFavorite: (item: HistoryItem) => Promise<HistoryItem>;
   artistLabListPromotedFavorites: () => Promise<HistoryItem[]>;
@@ -1865,6 +1867,7 @@ export interface NaiDesktopApi {
     value: AppSettings[K],
   ) => Promise<AppSettings[K]>;
   getSettings: () => Promise<AppSettings>;
+  listSystemFonts: () => Promise<string[]>;
   isFirstRun: () => Promise<boolean>;
   completeSetup: () => Promise<{ ok: boolean }>;
   reversePrompt: (

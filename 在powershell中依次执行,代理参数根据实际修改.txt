@@ -1,7 +1,8 @@
-npm install
 $env:HTTP_PROXY = "http://127.0.0.1:7897"
 $env:HTTPS_PROXY = "http://127.0.0.1:7897"
 $env:NO_PROXY = "localhost,127.0.0.1,::1"
+
+npm install
 
 # 关键：启用 Electron 下载器的代理
 $env:ELECTRON_GET_USE_PROXY = "1"

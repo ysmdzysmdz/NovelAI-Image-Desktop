@@ -170,6 +170,8 @@ export function defaultSettings(): AppSettings {
     updateSource: "github",
     theme: "light",
     reduceMotion: false,
+    fontFamily: "",
+    textareaFontSize: 0,
     autoComplete: true,
     weightHighlight: true,
     promptRandomizer: true,
@@ -260,6 +262,9 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  settings.fontFamily = typeof settings.fontFamily === "string" ? settings.fontFamily.slice(0, 256) : defaults.fontFamily;
+  settings.textareaFontSize = Number.isInteger(settings.textareaFontSize) && settings.textareaFontSize >= 10 && settings.textareaFontSize <= 32
+    ? settings.textareaFontSize : defaults.textareaFontSize;
   settings.agentApiProtocol = normalizeAgentProviderProtocol(settings.agentApiProtocol);
   settings.agentApiBaseUrl = typeof settings.agentApiBaseUrl === "string"
     ? normalizeAgentApiBaseUrl(settings.agentApiBaseUrl)
@@ -607,6 +612,8 @@ export function getSetting<K extends SettingKey>(key: K): AppSettings[K] {
 }
 
 export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K]): AppSettings[K] {
+  if (key === "fontFamily" && (typeof value !== "string" || value.length > 256)) throw new Error("Invalid font family.");
+  if (key === "textareaFontSize" && (typeof value !== "number" || !Number.isInteger(value) || (value !== 0 && (value < 10 || value > 32)))) throw new Error("Invalid textarea font size.");
   if (key === "outputDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择图片保存目录，保存位置不可留空。");
   if ((PROTECTED_DIRECTORY_KEYS as readonly string[]).includes(key) && typeof value === "string") {
     assertSafeDataDirectory(value, installedAppDir());

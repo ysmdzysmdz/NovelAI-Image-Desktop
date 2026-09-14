@@ -13230,6 +13230,7 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   --z-overlay: 10000;
   --z-overlay-raised: 11000;
   --z-overlay-top: 20000;
+  --z-confirm: 20500;
   --z-notification: 21000;
   --z-help: 30000;
 
@@ -19715,7 +19716,7 @@ button.prompt-chip-head::after,
 .app-confirm-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--z-overlay);
+  z-index: var(--z-confirm);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -20311,3 +20312,13 @@ details > summary:hover > svg { color: var(--accent); }
   color: var(--text-primary);
 }
 .style-preset-item-popover > .style-move-group:hover { color: var(--text-primary); }
+
+/* User typography preferences override component-specific fonts and textarea sizes. */
+html.custom-font body,
+html.custom-font body #root,
+html.custom-font :is(button, input, select, textarea) {
+  font-family: var(--app-font-family, var(--font-sans)) !important;
+}
+html.custom-textarea-size textarea {
+  font-size: var(--textarea-font-size, inherit) !important;
+}

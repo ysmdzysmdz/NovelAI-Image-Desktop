@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   onImageSaveFeedback: (callback: (notices: ImageSaveNotice[]) => void) => imageSaves.subscribe(callback),
   dismissImageSaveFeedback: (id: number) => imageSaves.dismiss(id),
   platform: process.platform,
+  listSystemFonts: (): Promise<string[]> => ipcRenderer.invoke("fonts:list"),
   getResourceDatabaseOverview: (): Promise<ResourceDatabaseOverview> =>
     ipcRenderer.invoke("resource-database:overview"),
   downloadResourceDatabase: (id: ResourceDatabaseId, confirmReplace = false): Promise<ResourceDatabaseDownloadResult> =>
@@ -231,7 +232,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   generateArtistLab: (
     params: GenerateParams,
     extras: GenerateExtras,
-    mode: "target" | "random",
+    mode: "target" | "random" | "v5-random",
   ) => ipcRenderer.invoke("nai:generateArtistLab", params, extras, mode),
   artistLabPromoteFavorite: (item: HistoryItem) =>
     ipcRenderer.invoke("artistLab:promoteFavorite", item),

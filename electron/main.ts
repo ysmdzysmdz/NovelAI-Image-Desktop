@@ -1,4 +1,5 @@
 import { recoverLegacyCredentials } from "./ipc/credential-recovery";
+import { listSystemFonts } from "./ipc/system-fonts";
 import { createTranslationProxySync, TRANSLATION_PARTITION } from "./ipc/translation-session-proxy";
 import { isTranslationNavigation } from "./ipc/translation-navigation";
 import { readClipboardImageFiles, savePastedImageFiles } from "./ipc/image-clipboard";
@@ -726,6 +727,7 @@ function createWindow() {
 }
 
 function registerIpc() {
+  ipcMain.handle("fonts:list", () => listSystemFonts());
   ipcMain.handle("agent:getWorkspace", () => readAgentWorkspace());
   ipcMain.handle("agent:saveWorkspace", (_event, workspace: AgentWorkspaceData) => saveTavernWorkspace(workspace));
   ipcMain.handle("agent:createConversation", (_event, title?: string) => createAgentConversation(title));

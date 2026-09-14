@@ -1,3 +1,4 @@
+import { stripPromptComments } from "../../src/prompt-comments";
 import {normalizeNovelAiEndpoint} from '../../src/nai-endpoint';
 import { processableImage } from "./image-codec";
 import { app, dialog, nativeImage } from "electron";
@@ -497,7 +498,7 @@ function mergePrompt(...segments: string[]) {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const segment of segments) {
-    for (const part of segment
+    for (const part of stripPromptComments(segment)
       .split(",")
       .map((x) => x.trim())
       .filter(Boolean)) {
@@ -520,8 +521,8 @@ function finiteClamped(value: number, fallback: number) {
 function normalizedCharCaptions(extras: GenerateExtras | undefined, model: string, preserveText = false) {
   return (extras?.charCaptions ?? [])
     .map((c) => ({
-      prompt: preserveText ? c.prompt : c.prompt.trim(),
-      negativePrompt: preserveText ? c.negativePrompt ?? "" : c.negativePrompt?.trim() ?? "",
+      prompt: preserveText ? stripPromptComments(c.prompt) : stripPromptComments(c.prompt).trim(),
+      negativePrompt: preserveText ? stripPromptComments(c.negativePrompt ?? "") : stripPromptComments(c.negativePrompt ?? "").trim(),
       useCoords: Boolean(c.useCoords),
       x: finiteClamped(Number(c.x), 0.5),
       y: finiteClamped(Number(c.y), 0.5),
@@ -580,7 +581,7 @@ export function buildPayload(
     ? (...segments: string[]) => segments.filter(segment => segment !== "").join(", ")
     : mergePrompt;
   const replay = params.metadataReplay?.model === params.model ? params.metadataReplay : undefined;
-  const basePrompt = merge(params.stylePrompt, params.positivePrompt);
+  const basePrompt = merge(stripPromptComments(params.stylePrompt), stripPromptComments(params.positivePrompt));
   // In the official client, Furry is a mode for every V4+ checkpoint rather
   // than a separate V4/V5 model. It is represented by placing `fur dataset,`
   // at the very start of the prompt. Keep the dedicated Furry V3 unchanged.
@@ -599,7 +600,7 @@ export function buildPayload(
     ? merge(qualityPrompt, "transparent background")
     : qualityPrompt;
   const effectiveNegative = merge(
-    params.negativePrompt,
+    stripPromptComments(params.negativePrompt),
     ucPresetText(params.model, params.ucPreset),
   );
   const v4Plus = isV4Plus(params.model);
@@ -1952,6 +1953,7 @@ async function saveBuffers(
     ignoreActiveGroup?: boolean;
     groupOverride?: { groupId: string; folderName: string };
     temporary?: boolean;
+    outputSubdirectory?: "V5 random";
   },
 ): Promise<HistoryItem[]> {
   const settings = getSettings();
@@ -1965,7 +1967,7 @@ async function saveBuffers(
       (saveOptions?.ignoreActiveGroup ? undefined : resolveGenerationSaveGroup());
   const dir = saveOptions?.temporary
     ? artistLabTemporaryRoot()
-    : settings.outputDir;
+    : path.join(settings.outputDir, saveOptions?.outputSubdirectory ?? "");
   await fs.mkdir(dir, { recursive: true });
 
   const items: HistoryItem[] = [];
@@ -4146,24 +4148,25 @@ export async function generateArtistLabImage(
   extras: GenerateExtras,
   rawMode: unknown,
 ): Promise<GenerateResult> {
-  const mode = rawMode === "target" ? "target" : "random";
-  const group = mode === "target" ? ensureHistoryGroup("画风实验室-目标迭代") : null;
+  const mode = rawMode === "v5-random" ? "v5-random" : rawMode === "target" ? "target" : "random";
+  const group = mode === "random" ? null : ensureHistoryGroup(mode === "v5-random" ? "V5 random" : "画风实验室-目标迭代");
   const result = await generateImage(
     {
       ...params,
-      fileNamePrefix: params.fileNamePrefix || `artist-lab-${mode}`,
+      fileNamePrefix: mode === "v5-random" ? params.fileNamePrefix : params.fileNamePrefix || `artist-lab-${mode}`,
     },
     extras,
     mode === "random"
       ? { temporary: true }
       : {
+          outputSubdirectory: mode === "v5-random" ? "V5 random" : undefined,
           groupOverride: {
             groupId: group!.id,
             folderName: sanitizeGroupFolderName(group!.name),
           },
         },
   );
-  if (result.ok && mode === "target") {
+  if (result.ok && mode !== "random") {
     result.items = result.items.map((item) =>
       updateHistoryItem(item.id, {
         feature: "artist-lab",
@@ -4179,6 +4182,11 @@ function artistLabTemporaryRoot(): string {
 }
 
 export async function promoteArtistLabFavorite(rawItem: HistoryItem): Promise<HistoryItem> {
+  // V5 candidates are already permanent; favoriting must not move their files.
+  if (rawItem?.filePath && isInsideDir(rawItem.filePath, path.join(getSettings().outputDir, "V5 random"))) {
+    await fs.access(rawItem.filePath);
+    return rawItem;
+  }
   if (!rawItem?.filePath || !isInsideDir(rawItem.filePath, artistLabTemporaryRoot())) {
     throw new Error("无效的画风实验室临时图片。");
   }
@@ -4461,6 +4469,7 @@ export async function generateImage(
     ignoreActiveGroup?: boolean;
     groupOverride?: { groupId: string; folderName: string };
     temporary?: boolean;
+    outputSubdirectory?: "V5 random";
     onPreview?: GenerationPreviewCallback;
   },
 ): Promise<GenerateResult> {

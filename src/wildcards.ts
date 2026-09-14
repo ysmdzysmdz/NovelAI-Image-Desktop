@@ -1,3 +1,5 @@
+import { stripPromptComments } from "./prompt-comments";
+
 // Dynamic-prompt wildcard expansion. Syntax: {a|b|c} picks ONE option at random.
 //
 // IMPORTANT: NovelAI uses bare {tag} / [tag] for weight up/down. We must NOT
@@ -12,6 +14,7 @@ const WILDCARD = /\{([^{}]*\|[^{}]*)\}/;
  * Bare {tag} (NovelAI weight) and [tag] are left untouched.
  */
 export function expandWildcards(text: string, rand: () => number = Math.random): string {
+  text = stripPromptComments(text);
   if (!text || text.indexOf("{") === -1) return text;
   let result = text;
   let guard = 0;
@@ -27,5 +30,5 @@ export function expandWildcards(text: string, rand: () => number = Math.random):
 
 /** True if the text contains at least one expandable wildcard group. */
 export function hasWildcards(text: string): boolean {
-  return WILDCARD.test(text);
+  return WILDCARD.test(stripPromptComments(text));
 }
