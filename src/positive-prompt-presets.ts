@@ -49,8 +49,9 @@ export function uniquePositivePromptPresetName(
 }
 
 export function samePositivePromptPreset(
-  left: Pick<PositivePromptPreset, "name" | "prompt">,
-  right: Pick<PositivePromptPreset, "name" | "prompt">,
+  left: Pick<PositivePromptPreset, "name" | "prompt" | "negativePrompt">,
+  right: Pick<PositivePromptPreset, "name" | "prompt" | "negativePrompt">,
 ): boolean {
-  return left.name.trim() === right.name.trim() && left.prompt === right.prompt;
+  return left.name.trim() === right.name.trim() && left.prompt === right.prompt
+    && (left.negativePrompt ?? "") === (right.negativePrompt ?? "");
 }

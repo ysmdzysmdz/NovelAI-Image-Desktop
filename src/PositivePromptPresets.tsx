@@ -28,7 +28,6 @@ import type {
 type PresetText = {
   trigger: string;
   title: string;
-  subtitle: string;
   saveCurrent: string;
   createBlank: string;
   search: string;
@@ -36,6 +35,7 @@ type PresetText = {
   emptyHint: string;
   unnamed: string;
   prompt: string;
+  negativePrompt: string;
   name: string;
   nameHint: string;
   promptHint: string;
@@ -47,7 +47,6 @@ type PresetText = {
   apply: string;
   images: string;
   imageCount: string;
-  imageHint: string;
   imageEmpty: string;
   addImages: string;
   dropImages: string;
@@ -65,28 +64,26 @@ type PresetText = {
 
 const TEXT: Record<AppLanguage, PresetText> = {
   "zh-CN": {
-    trigger: "正面预设",
-    title: "正面提示词预设",
-    subtitle: "选择后直接替换当前正面提示词；参考图只用于查看，不会参与生图。",
+    trigger: "预设",
+    title: "提示词预设",
     saveCurrent: "保存当前",
     createBlank: "手动新建",
     search: "搜索名称或提示词",
-    empty: "还没有正面提示词预设",
-    emptyHint: "可保存当前正面提示词，也可手动输入后保存。",
+    empty: "还没有提示词预设",
+    emptyHint: "可保存当前提示词，也可手动输入后保存。",
     unnamed: "未命名预设",
-    prompt: "正面提示词",
+    prompt: "正面提示词", negativePrompt: "负面提示词",
     name: "预设名称",
     nameHint: "留空时自动使用提示词开头命名",
-    promptHint: "只保存正面提示词内容",
+    promptHint: "保存正面和负面提示词内容",
     edit: "编辑",
     remove: "删除",
     save: "保存",
     cancel: "取消",
     close: "关闭",
-    apply: "替换当前正面提示词",
+    apply: "替换当前正负面提示词",
     images: "参考查看图",
     imageCount: "{count}/3 张",
-    imageHint: "仅用于辨认和对照该提示词，不会自动加入任何生成参数。",
     imageEmpty: "尚未添加参考图",
     addImages: "添加图片",
     dropImages: "也可将图片拖到这里",
@@ -94,28 +91,28 @@ const TEXT: Record<AppLanguage, PresetText> = {
     removeImage: "移除图片",
     viewLarge: "查看大图",
     saveBeforeImages: "先保存预设，之后即可加入最多 3 张参考图。",
-    promptRequired: "请填写正面提示词。",
+    promptRequired: "请填写提示词。",
     duplicate: "相同的预设已存在，未重复保存。",
-    saved: "正面提示词预设已保存。",
-    deleted: "正面提示词预设已删除。",
+    saved: "提示词预设已保存。",
+    deleted: "提示词预设已删除。",
     deleteConfirm: "确定删除“{name}”吗？参考图也会一并移除。",
-    applyNotice: "已替换当前正面提示词。",
+    applyNotice: "已替换当前正负面提示词。",
   },
   "zh-TW": {
-    trigger: "正面預設", title: "正面提示詞預設", subtitle: "選擇後直接取代目前正面提示詞；參考圖只供查看，不會參與生成。",
-    saveCurrent: "儲存目前內容", createBlank: "手動新增", search: "搜尋名稱或提示詞", empty: "尚無正面提示詞預設", emptyHint: "可儲存目前正面提示詞，也可手動輸入後儲存。", unnamed: "未命名預設", prompt: "正面提示詞", name: "預設名稱", nameHint: "留空時自動使用提示詞開頭命名", promptHint: "只儲存正面提示詞內容", edit: "編輯", remove: "刪除", save: "儲存", cancel: "取消", close: "關閉", apply: "取代目前正面提示詞", images: "參考查看圖", imageCount: "{count}/3 張", imageHint: "只用於辨認和對照，不會自動加入任何生成參數。", imageEmpty: "尚未加入參考圖", addImages: "加入圖片", dropImages: "也可將圖片拖到這裡", imageLimit: "每個預設最多儲存 3 張參考圖。", removeImage: "移除圖片", viewLarge: "查看大圖", saveBeforeImages: "先儲存預設，之後即可加入最多 3 張參考圖。", promptRequired: "請填寫正面提示詞。", duplicate: "相同預設已存在，未重複儲存。", saved: "正面提示詞預設已儲存。", deleted: "正面提示詞預設已刪除。", deleteConfirm: "確定刪除「{name}」嗎？參考圖也會一併移除。", applyNotice: "已取代目前正面提示詞。",
+    trigger: "預設", title: "提示詞預設",
+    saveCurrent: "儲存目前內容", createBlank: "手動新增", search: "搜尋名稱或提示詞", empty: "尚無提示詞預設", emptyHint: "可儲存目前提示詞，也可手動輸入後儲存。", unnamed: "未命名預設", prompt: "正面提示詞", negativePrompt: "負面提示詞", name: "預設名稱", nameHint: "留空時自動使用提示詞開頭命名", promptHint: "只儲存提示詞內容", edit: "編輯", remove: "刪除", save: "儲存", cancel: "取消", close: "關閉", apply: "取代目前正負面提示詞", images: "參考查看圖", imageCount: "{count}/3 張", imageEmpty: "尚未加入參考圖", addImages: "加入圖片", dropImages: "也可將圖片拖到這裡", imageLimit: "每個預設最多儲存 3 張參考圖。", removeImage: "移除圖片", viewLarge: "查看大圖", saveBeforeImages: "先儲存預設，之後即可加入最多 3 張參考圖。", promptRequired: "請填寫提示詞。", duplicate: "相同預設已存在，未重複儲存。", saved: "提示詞預設已儲存。", deleted: "提示詞預設已刪除。", deleteConfirm: "確定刪除「{name}」嗎？參考圖也會一併移除。", applyNotice: "已取代目前正負面提示詞。",
   },
   "en-US": {
-    trigger: "Prompt presets", title: "Positive prompt presets", subtitle: "Applying a preset replaces the current positive prompt. Reference images are view-only and never enter generation.",
-    saveCurrent: "Save current", createBlank: "Create manually", search: "Search names or prompts", empty: "No positive prompt presets yet", emptyHint: "Save the current positive prompt or enter one manually.", unnamed: "Untitled preset", prompt: "Positive prompt", name: "Preset name", nameHint: "Leave blank to name it from the beginning of the prompt", promptHint: "Only positive-prompt text is saved", edit: "Edit", remove: "Delete", save: "Save", cancel: "Cancel", close: "Close", apply: "Replace current positive prompt", images: "Reference images", imageCount: "{count}/3 images", imageHint: "For visual recognition only. Images are never added to generation parameters.", imageEmpty: "No reference images", addImages: "Add images", dropImages: "You can also drop images here", imageLimit: "Each preset supports up to 3 reference images.", removeImage: "Remove image", viewLarge: "View full image", saveBeforeImages: "Save the preset first, then add up to 3 reference images.", promptRequired: "Enter a positive prompt.", duplicate: "An identical preset already exists and was not duplicated.", saved: "Positive prompt preset saved.", deleted: "Positive prompt preset deleted.", deleteConfirm: "Delete “{name}” and its reference images?", applyNotice: "Current positive prompt replaced.",
+    trigger: "Presets", title: "Prompt presets",
+    saveCurrent: "Save current", createBlank: "Create manually", search: "Search names or prompts", empty: "No prompt presets yet", emptyHint: "Save the current prompt or enter one manually.", unnamed: "Untitled preset", prompt: "Positive prompt", negativePrompt: "Negative prompt", name: "Preset name", nameHint: "Leave blank to name it from the beginning of the prompt", promptHint: "Only prompt text is saved", edit: "Edit", remove: "Delete", save: "Save", cancel: "Cancel", close: "Close", apply: "Replace current positive and negative prompts", images: "Reference images", imageCount: "{count}/3 images", imageEmpty: "No reference images", addImages: "Add images", dropImages: "You can also drop images here", imageLimit: "Each preset supports up to 3 reference images.", removeImage: "Remove image", viewLarge: "View full image", saveBeforeImages: "Save the preset first, then add up to 3 reference images.", promptRequired: "Enter a prompt.", duplicate: "An identical preset already exists and was not duplicated.", saved: "Prompt preset saved.", deleted: "Prompt preset deleted.", deleteConfirm: "Delete “{name}” and its reference images?", applyNotice: "Current prompt replaced.",
   },
   "ja-JP": {
-    trigger: "正面プリセット", title: "ポジティブプロンプトプリセット", subtitle: "適用すると現在のポジティブプロンプトを置換します。参照画像は閲覧専用で生成には使われません。",
-    saveCurrent: "現在を保存", createBlank: "手動で新規作成", search: "名前またはプロンプトを検索", empty: "プリセットはまだありません", emptyHint: "現在の内容を保存するか、手動で入力して保存できます。", unnamed: "名称未設定", prompt: "ポジティブプロンプト", name: "プリセット名", nameHint: "空欄の場合はプロンプト冒頭から自動命名", promptHint: "ポジティブプロンプトのみ保存します", edit: "編集", remove: "削除", save: "保存", cancel: "キャンセル", close: "閉じる", apply: "現在の正面プロンプトを置換", images: "参照画像", imageCount: "{count}/3 枚", imageHint: "確認用のみ。生成パラメータには追加されません。", imageEmpty: "参照画像なし", addImages: "画像を追加", dropImages: "ここに画像をドロップできます", imageLimit: "各プリセットは最大3枚です。", removeImage: "画像を削除", viewLarge: "大きく表示", saveBeforeImages: "先にプリセットを保存すると、最大3枚の画像を追加できます。", promptRequired: "ポジティブプロンプトを入力してください。", duplicate: "同じプリセットが既にあるため重複保存しませんでした。", saved: "プリセットを保存しました。", deleted: "プリセットを削除しました。", deleteConfirm: "「{name}」と参照画像を削除しますか？", applyNotice: "現在のポジティブプロンプトを置換しました。",
+    trigger: "正面プリセット", title: "ポジティブプロンプトプリセット",
+    saveCurrent: "現在を保存", createBlank: "手動で新規作成", search: "名前またはプロンプトを検索", empty: "プリセットはまだありません", emptyHint: "現在の内容を保存するか、手動で入力して保存できます。", unnamed: "名称未設定", prompt: "ポジティブプロンプト", negativePrompt: "ネガティブプロンプト", name: "プリセット名", nameHint: "空欄の場合はプロンプト冒頭から自動命名", promptHint: "ポジティブプロンプトのみ保存します", edit: "編集", remove: "削除", save: "保存", cancel: "キャンセル", close: "閉じる", apply: "現在の正面プロンプトを置換", images: "参照画像", imageCount: "{count}/3 枚", imageEmpty: "参照画像なし", addImages: "画像を追加", dropImages: "ここに画像をドロップできます", imageLimit: "各プリセットは最大3枚です。", removeImage: "画像を削除", viewLarge: "大きく表示", saveBeforeImages: "先にプリセットを保存すると、最大3枚の画像を追加できます。", promptRequired: "ポジティブプロンプトを入力してください。", duplicate: "同じプリセットが既にあるため重複保存しませんでした。", saved: "プリセットを保存しました。", deleted: "プリセットを削除しました。", deleteConfirm: "「{name}」と参照画像を削除しますか？", applyNotice: "現在のポジティブプロンプトを置換しました。",
   },
   "ko-KR": {
-    trigger: "긍정 프리셋", title: "긍정 프롬프트 프리셋", subtitle: "적용하면 현재 긍정 프롬프트를 교체합니다. 참고 이미지는 보기 전용이며 생성에 사용되지 않습니다.",
-    saveCurrent: "현재 내용 저장", createBlank: "직접 만들기", search: "이름 또는 프롬프트 검색", empty: "저장된 긍정 프롬프트가 없습니다", emptyHint: "현재 내용을 저장하거나 직접 입력해 저장할 수 있습니다.", unnamed: "이름 없는 프리셋", prompt: "긍정 프롬프트", name: "프리셋 이름", nameHint: "비워 두면 프롬프트 앞부분으로 자동 이름 지정", promptHint: "긍정 프롬프트만 저장합니다", edit: "편집", remove: "삭제", save: "저장", cancel: "취소", close: "닫기", apply: "현재 긍정 프롬프트 교체", images: "참고 이미지", imageCount: "{count}/3장", imageHint: "확인용이며 어떤 생성 매개변수에도 자동으로 추가되지 않습니다.", imageEmpty: "참고 이미지 없음", addImages: "이미지 추가", dropImages: "이미지를 여기에 놓을 수도 있습니다", imageLimit: "프리셋당 최대 3장까지 저장할 수 있습니다.", removeImage: "이미지 제거", viewLarge: "큰 이미지 보기", saveBeforeImages: "먼저 프리셋을 저장한 뒤 최대 3장의 참고 이미지를 추가하세요.", promptRequired: "긍정 프롬프트를 입력하세요.", duplicate: "동일한 프리셋이 이미 있어 중복 저장하지 않았습니다.", saved: "긍정 프롬프트 프리셋을 저장했습니다.", deleted: "긍정 프롬프트 프리셋을 삭제했습니다.", deleteConfirm: "‘{name}’과 참고 이미지를 삭제할까요?", applyNotice: "현재 긍정 프롬프트를 교체했습니다.",
+    trigger: "긍정 프리셋", title: "긍정 프롬프트 프리셋",
+    saveCurrent: "현재 내용 저장", createBlank: "직접 만들기", search: "이름 또는 프롬프트 검색", empty: "저장된 긍정 프롬프트가 없습니다", emptyHint: "현재 내용을 저장하거나 직접 입력해 저장할 수 있습니다.", unnamed: "이름 없는 프리셋", prompt: "긍정 프롬프트", negativePrompt: "네거티브 프롬프트", name: "프리셋 이름", nameHint: "비워 두면 프롬프트 앞부분으로 자동 이름 지정", promptHint: "긍정 프롬프트만 저장합니다", edit: "편집", remove: "삭제", save: "저장", cancel: "취소", close: "닫기", apply: "현재 긍정 프롬프트 교체", images: "참고 이미지", imageCount: "{count}/3장", imageEmpty: "참고 이미지 없음", addImages: "이미지 추가", dropImages: "이미지를 여기에 놓을 수도 있습니다", imageLimit: "프리셋당 최대 3장까지 저장할 수 있습니다.", removeImage: "이미지 제거", viewLarge: "큰 이미지 보기", saveBeforeImages: "먼저 프리셋을 저장한 뒤 최대 3장의 참고 이미지를 추가하세요.", promptRequired: "긍정 프롬프트를 입력하세요.", duplicate: "동일한 프리셋이 이미 있어 중복 저장하지 않았습니다.", saved: "긍정 프롬프트 프리셋을 저장했습니다.", deleted: "긍정 프롬프트 프리셋을 삭제했습니다.", deleteConfirm: "‘{name}’과 참고 이미지를 삭제할까요?", applyNotice: "현재 긍정 프롬프트를 교체했습니다.",
   },
 };
 
@@ -134,11 +131,13 @@ function imageSignature(images: readonly StylePromptPreviewImage[]) {
 
 export function PositivePromptPresetControl({
   value,
+  negativeValue = "",
   onApply,
   variant = "toolbar",
 }: {
   value: string;
-  onApply: (prompt: string) => void;
+  negativeValue?: string;
+  onApply: (prompt: string, negativePrompt: string) => void;
   variant?: "toolbar" | "field";
 }) {
   const language = useAppStore((state) => state.settings?.language ?? "zh-CN");
@@ -153,6 +152,7 @@ export function PositivePromptPresetControl({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
   const [draftPrompt, setDraftPrompt] = useState("");
+  const [draftNegativePrompt, setDraftNegativePrompt] = useState("");
   const [status, setStatus] = useState("");
   const [dragging, setDragging] = useState(false);
   const [activeImageId, setActiveImageId] = useState("");
@@ -171,7 +171,8 @@ export function PositivePromptPresetControl({
     if (!needle) return presets;
     return presets.filter((preset) =>
       preset.name.toLocaleLowerCase().includes(needle)
-      || preset.prompt.toLocaleLowerCase().includes(needle));
+      || preset.prompt.toLocaleLowerCase().includes(needle)
+      || (preset.negativePrompt ?? "").toLocaleLowerCase().includes(needle));
   }, [presets, query]);
   const selectedImages = selected?.previewImages ?? [];
   const previewImages = lightbox && !selectedImages.some(image => image.id === lightbox.id)
@@ -238,6 +239,7 @@ export function PositivePromptPresetControl({
   function startCreate(useCurrent: boolean) {
     setEditingId("");
     setDraftPrompt(useCurrent ? value : "");
+    setDraftNegativePrompt(useCurrent ? negativeValue : "");
     setDraftName(useCurrent && value.trim()
       ? defaultPositivePromptPresetName(value, presets.length + 1)
       : "");
@@ -248,12 +250,14 @@ export function PositivePromptPresetControl({
     setEditingId(preset.id);
     setDraftName(preset.name);
     setDraftPrompt(preset.prompt);
+    setDraftNegativePrompt(preset.negativePrompt ?? "");
     setStatus("");
   }
 
   async function saveDraft() {
     const prompt = draftPrompt;
-    if (!prompt.trim()) {
+    const negativePrompt = draftNegativePrompt;
+    if (!prompt.trim() && !negativePrompt.trim()) {
       setStatus(text.promptRequired);
       return;
     }
@@ -263,7 +267,7 @@ export function PositivePromptPresetControl({
         || defaultPositivePromptPresetName(prompt, presets.length + 1);
       const duplicate = presets.find((preset) =>
         preset.id !== editingId
-        && samePositivePromptPreset(preset, { name: requestedName, prompt }));
+        && samePositivePromptPreset(preset, { name: requestedName, prompt, negativePrompt }));
       if (duplicate) {
         setSelectedId(duplicate.id);
         setEditingId(null);
@@ -279,13 +283,14 @@ export function PositivePromptPresetControl({
       let id = editingId || randomId();
       if (editingId) {
         next = presets.map((preset) => preset.id === editingId
-          ? { ...preset, name, prompt }
+          ? { ...preset, name, prompt, negativePrompt }
           : preset);
       } else {
         next = [{
           id,
           name,
           prompt,
+          negativePrompt,
           createdAt: new Date().toISOString(),
           previewImages: [],
         }, ...presets];
@@ -385,7 +390,7 @@ export function PositivePromptPresetControl({
   }
 
   function applyPreset(preset: PositivePromptPreset) {
-    onApply(preset.prompt);
+    onApply(preset.prompt, preset.negativePrompt ?? "");
     setToast(text.applyNotice);
     setOpen(false);
   }
@@ -490,7 +495,7 @@ export function PositivePromptPresetControl({
           </article>
         ))}
       </div>}
-      <p>{text.imageHint}</p>
+
     </section>
   ) : null;
 
@@ -518,7 +523,7 @@ export function PositivePromptPresetControl({
           <header className="positive-preset-modal-header">
             <div>
               <span><Icon name="template" /></span>
-              <div><h2 id="positive-preset-title">{text.title}</h2><p>{text.subtitle}</p></div>
+              <div><h2 id="positive-preset-title">{text.title}</h2></div>
             </div>
             <button type="button" aria-label={text.close} onClick={() => setOpen(false)}><Icon name="close" /></button>
           </header>
@@ -527,19 +532,20 @@ export function PositivePromptPresetControl({
             <div className="positive-preset-editor-fields">
               <label><span>{text.name}</span><input value={draftName} placeholder={text.nameHint} onChange={(event) => setDraftName(event.target.value)} /></label>
               <label><span>{text.prompt}</span><textarea value={draftPrompt} placeholder={text.promptHint} onChange={(event) => setDraftPrompt(event.target.value)} /></label>
+              <label><span>{text.negativePrompt}</span><textarea value={draftNegativePrompt} onChange={(event) => setDraftNegativePrompt(event.target.value)} /></label>
             </div>
             {editingId && selected?.id === editingId ? imagePanel : <div className="positive-preset-save-first"><Icon name="images" /><span>{text.saveBeforeImages}</span></div>}
             {status && <p className="positive-preset-status" role="status">{status}</p>}
             <footer>
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>{text.cancel}</Button>
-              <Button type="button" variant="primary" disabled={busy || !draftPrompt.trim()} onClick={() => void saveDraft()}><Icon name="check" />{text.save}</Button>
+              <Button type="button" variant="primary" disabled={busy || (!draftPrompt.trim() && !draftNegativePrompt.trim())} onClick={() => void saveDraft()}><Icon name="check" />{text.save}</Button>
             </footer>
           </div> : <>
             <div className="positive-preset-toolbar">
               <label><Icon name="search" /><input value={query} placeholder={text.search} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label={text.remove} onClick={() => setQuery("")}><Icon name="clear" /></button>}</label>
               <div>
                 <Button type="button" variant="secondary" onClick={() => startCreate(false)}><Icon name="plus" />{text.createBlank}</Button>
-                <Button type="button" variant="primary" disabled={!value.trim()} onClick={() => startCreate(true)}><Icon name="pin" />{text.saveCurrent}</Button>
+                <Button type="button" variant="primary" disabled={!value.trim() && !negativeValue.trim()} onClick={() => startCreate(true)}><Icon name="pin" />{text.saveCurrent}</Button>
               </div>
             </div>
             <div className="positive-preset-browser">
@@ -580,6 +586,7 @@ export function PositivePromptPresetControl({
                     </div>
                   </header>
                   <section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><p>{selected.prompt}</p></section>
+                  <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><p>{selected.negativePrompt || "—"}</p></section>
                   {imagePanel}
                   {status && <p className="positive-preset-status" role="status">{status}</p>}
                   <footer><Button type="button" variant="primary" onClick={() => applyPreset(selected)}><Icon name="swap" />{text.apply}</Button></footer>

@@ -63,56 +63,26 @@ describe("desktop UI consistency guards", () => {
     expect(source).toContain('updateCharCaption(caption.id, { ...patch, useCoords: true })');
   });
 
-  it("lets each character prompt card collapse independently", () => {
+  it("keeps character cards expanded with a shared preset entry", () => {
     const source = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
-    const styles = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
-    expect(source).toContain("collapsedCharacters");
-    expect(source).toContain('aria-expanded={!collapsed}');
+    expect(source).not.toContain("collapsedCharacters");
+    expect(source).not.toContain('className="char-row-toggle"');
     expect(source).toContain('className="char-row-content"');
-    expect(source).toContain('t(collapsed ? "character.expand" : "character.collapse")');
-    expect(styles).toContain(".char-row-toggle");
-    expect(styles).toContain(".char-row.collapsed");
+    expect(source).toContain('<PromptTools showPreset={false}');
   });
 
-  it("supports autocomplete and user prompt blocks inside character prompts", () => {
+  it("keeps character autocomplete and presets while hiding removed character tools", () => {
     const source = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
-    const styles = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
-    const chunks = fs.readFileSync(path.join(projectRoot, "src", "PromptChunks.tsx"), "utf8");
-    const characterModal = source.slice(
-      source.indexOf("function CharCaptionsModal"),
+    const characterPanel = source.slice(
+      source.indexOf("function CharCaptionsPanel"),
       source.indexOf("function StylePresetImagesModal"),
     );
-    expect(characterModal).toContain("toggleCharacterAutoComplete");
-    expect(characterModal).toContain('<Icon name="bulb" />');
-    expect(characterModal.match(/<PromptTextarea/g)).toHaveLength(2);
-    expect(characterModal).toContain("<PromptChunkControl");
-    expect(characterModal).toContain("<PositivePromptPresetControl");
-    expect(chunks).toContain('setSetting("promptChunks", next)');
-    expect(chunks).toContain("?? EMPTY_PROMPT_CHUNKS");
-    expect(chunks).not.toContain("state.settings?.promptChunks ?? []");
-    expect(chunks).toContain("不会替换或调用正面预设");
-    expect(chunks).not.toContain("positivePromptPresets");
-    expect(chunks).toContain('aria-label={text.save}');
-    expect(chunks).toContain("nextErrors.name || nextErrors.content");
-    expect(chunks).toContain('className="prompt-chunk-validation"');
-    expect(chunks).toContain('data-placement={position.placement}');
-    expect(chunks).toContain('placement === "top-right"');
-    expect(chunks).toContain('resolvedPlacement === "top-right"');
-    expect(chunks).toContain("resolvePromptChunkTop(");
-    expect(source).toContain('placement="top-right"');
-    expect(chunks).toContain('save: "确认保存"');
-    expect(styles).toContain(".char-prompt-tools .prompt-tool-btn");
-    expect(styles).toContain(".prompt-chunk-popover");
-    expect(styles).toContain(".prompt-chunk-content");
-    expect(chunks).toContain("prompt-chunk-popover-footer");
-    expect(styles).toContain("grid-template-rows: auto auto minmax(0, 1fr) auto");
-    expect(styles).toContain('.prompt-chunk-editor input[aria-invalid="true"]');
-    expect(styles).toContain(".prompt-inline-tool-pair");
-    expect(styles).toMatch(/\.prompt-chunk-popover\s*\{[^}]*background:\s*var\(--bg-panel,\s*#fff\)/s);
-    expect(styles).toMatch(/\.prompt-chunk-popover\s*\{[^}]*isolation:\s*isolate/s);
-    expect(styles).toMatch(/\.prompt-chunk-editor-actions button\.primary\s*\{[^}]*background:\s*var\(--accent,\s*#6d28d9\)/s);
-    expect(styles).toMatch(/\.prompt-chunk-editor-actions button\.primary:disabled\s*\{[^}]*opacity:\s*1/s);
-    expect(styles).not.toMatch(/\.prompt-chunk-editor-actions button\.primary\s*\{[^}]*var\(--primary\)/s);
+    expect(characterPanel).toContain("enabled={settings?.autoComplete ?? true}");
+    expect(characterPanel).not.toContain('<Icon name="bulb" />');
+    expect(characterPanel.match(/<PromptTextarea/g)).toHaveLength(2);
+    expect(characterPanel).not.toContain("<PromptChunkControl");
+    expect(characterPanel.match(/<PromptTools/g)).toHaveLength(2);
+
   });
 
   it("keeps weight help opaque and artist ranking previews uncropped", () => {
@@ -254,7 +224,7 @@ describe("desktop UI consistency guards", () => {
     expect(appSource).toContain('percent: 73.4');
   });
 
-  it("shares positive-only presets across generation and artist-string tools without batch coupling", () => {
+  it("shares prompt presets across generation and artist-string tools without batch coupling", () => {
     const appSource = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
     const repairSource = fs.readFileSync(path.join(projectRoot, "src", "V5ArtistWeightRepair.tsx"), "utf8");
     const randomArtistSource = fs.readFileSync(path.join(projectRoot, "src", "RandomArtistLab.tsx"), "utf8");
@@ -264,7 +234,7 @@ describe("desktop UI consistency guards", () => {
     expect(appSource).toContain("<PositivePromptPresetControl");
     expect(repairSource.match(/<PositivePromptPresetControl/g)).toHaveLength(2);
     expect(randomArtistSource).toContain("<PositivePromptPresetControl");
-    expect(presetSource).toContain("onApply(preset.prompt)");
+    expect(presetSource).toContain('onApply(preset.prompt, preset.negativePrompt ?? "")');
     expect(presetSource).toContain("POSITIVE_PROMPT_PRESET_IMAGE_LIMIT");
     expect(presetSource).toContain('"positive-preset-large-preview"');
     expect(backupSource).toContain("positivePromptPresets: positivePrompts");

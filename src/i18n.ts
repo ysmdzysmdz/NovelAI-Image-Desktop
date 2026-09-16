@@ -1646,6 +1646,8 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "无法读取精准参考图，请换用有效的 PNG、JPG 或 WebP 图片。",
     "reference.preciseLoadFailed": "读取精准参考图失败，请重新选择图片。",
     "character.title": "角色提示词（Character Prompt）",
+    "character.moveUp": "左移",
+    "character.moveDown": "右移",
     "character.unsupported":
       "角色提示词仅支持 V4 / V4.5 / V5 模型，当前模型不兼容，生成时将忽略角色设置。",
     "character.label": "角色 {index}",
@@ -1667,8 +1669,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "character.x": "X 位置（左→右）",
     "character.y": "Y 位置（上→下）",
     "character.add": "添加角色",
-    "character.clear": "清空角色",
-    "character.done": "完成",
     "workbench.loadedAlt": "已加载图片",
     "workbench.reload": "重新加载",
     "workbench.clear": "清除",
@@ -1937,6 +1937,8 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "無法讀取精準參考圖，請換用有效的 PNG、JPG 或 WebP 圖片。",
     "reference.preciseLoadFailed": "讀取精準參考圖失敗，請重新選擇圖片。",
     "character.title": "角色提示詞（Character Prompt）",
+    "character.moveUp": "左移",
+    "character.moveDown": "右移",
     "character.unsupported":
       "角色提示詞僅支援 V4 / V4.5 / V5 模型，目前模型不相容，生成時將忽略角色設定。",
     "character.label": "角色 {index}",
@@ -1958,8 +1960,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "character.x": "X 位置（左→右）",
     "character.y": "Y 位置（上→下）",
     "character.add": "新增角色",
-    "character.clear": "清空角色",
-    "character.done": "完成",
     "workbench.loadedAlt": "已載入圖片",
     "workbench.reload": "重新載入",
     "workbench.clear": "清除",
@@ -2237,6 +2237,8 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "reference.preciseLoadFailed":
       "Failed to read the precise reference image. Please choose it again.",
     "character.title": "Character Prompt",
+    "character.moveUp": "Move left",
+    "character.moveDown": "Move right",
     "character.unsupported":
       "Character prompts only support V4 / V4.5 / V5 models. The current model is incompatible, so character settings will be ignored during generation.",
     "character.label": "Character {index}",
@@ -2259,8 +2261,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "character.x": "X position (left → right)",
     "character.y": "Y position (top → bottom)",
     "character.add": "Add character",
-    "character.clear": "Clear characters",
-    "character.done": "Done",
     "workbench.loadedAlt": "Loaded image",
     "workbench.reload": "Reload",
     "workbench.clear": "Clear",
@@ -2545,6 +2545,8 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "reference.preciseLoadFailed":
       "精密参照画像の読み込みに失敗しました。もう一度選択してください。",
     "character.title": "キャラクタープロンプト",
+    "character.moveUp": "左へ",
+    "character.moveDown": "右へ",
     "character.unsupported":
       "キャラクタープロンプトは V4 / V4.5 / V5 モデルのみ対応です。現在のモデルでは生成時にキャラクター設定が無視されます。",
     "character.label": "キャラクター {index}",
@@ -2567,8 +2569,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "character.x": "X 位置（左→右）",
     "character.y": "Y 位置（上→下）",
     "character.add": "キャラクターを追加",
-    "character.clear": "キャラクターをクリア",
-    "character.done": "完了",
     "workbench.loadedAlt": "読み込み済み画像",
     "workbench.reload": "再読み込み",
     "workbench.clear": "クリア",
@@ -2852,6 +2852,8 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "reference.preciseLoadFailed":
       "정밀 참조 이미지 읽기에 실패했습니다. 이미지를 다시 선택하세요.",
     "character.title": "캐릭터 프롬프트",
+    "character.moveUp": "왼쪽으로",
+    "character.moveDown": "오른쪽으로",
     "character.unsupported":
       "캐릭터 프롬프트는 V4 / V4.5 / V5 모델에서만 지원됩니다. 현재 모델은 호환되지 않아 생성 시 캐릭터 설정이 무시됩니다.",
     "character.label": "캐릭터 {index}",
@@ -2874,8 +2876,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "character.x": "X 위치(왼쪽→오른쪽)",
     "character.y": "Y 위치(위→아래)",
     "character.add": "캐릭터 추가",
-    "character.clear": "캐릭터 비우기",
-    "character.done": "완료",
     "workbench.loadedAlt": "불러온 이미지",
     "workbench.reload": "다시 불러오기",
     "workbench.clear": "지우기",

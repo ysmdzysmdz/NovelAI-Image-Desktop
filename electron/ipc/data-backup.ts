@@ -16,7 +16,6 @@ import type {
   HistoryGroup,
   HistoryItem,
   PositivePromptPreset,
-  PromptChunk,
   ReferencePreset,
   StylePromptPreset,
   StylePromptPreviewImage,
@@ -117,7 +116,6 @@ const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
   "stylePromptPresets",
   "stylePromptPresetGroups",
   "positivePromptPresets",
-  "promptChunks",
 ];
 const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
 
@@ -616,12 +614,11 @@ async function buildArchive(
       stylePromptPresetGroups: data.settings.stylePromptPresetGroups ?? [],
       stylePromptPresets: styles,
       positivePromptPresets: positivePrompts,
-      promptChunks: data.settings.promptChunks ?? [],
     };
     zip.file("data/prompt-presets.json", JSON.stringify(payload));
     summaries.push(summary(
       "promptPresets",
-      payload.promptTemplates.length + styles.length + positivePrompts.length + payload.promptChunks.length,
+      payload.promptTemplates.length + styles.length + positivePrompts.length,
     ));
   }
 
@@ -1200,7 +1197,6 @@ async function restorePromptPresets(
     stylePromptPresetGroups?: string[];
     stylePromptPresets?: PortableStylePreset[];
     positivePromptPresets?: PortablePositivePromptPreset[];
-    promptChunks?: PromptChunk[];
   },
   store: PersistedData,
   counters: { count: number; skipped: number; renamed: number },
@@ -1277,11 +1273,12 @@ async function restorePromptPresets(
   const positiveNames = new Set(positivePrompts.map((item) => item.name.toLocaleLowerCase()));
   const positiveIds = new Set(positivePrompts.map((item) => item.id));
   for (const raw of payload.positivePromptPresets ?? []) {
-    if (!raw || typeof raw.name !== "string" || typeof raw.prompt !== "string" || !raw.prompt.trim()) {
+    if (!raw || typeof raw.name !== "string" || typeof raw.prompt !== "string" || (!raw.prompt.trim() && !(typeof raw.negativePrompt === "string" && raw.negativePrompt.trim()))) {
       continue;
     }
     let target = positivePrompts.find((item) =>
       item.prompt === raw.prompt
+      && (item.negativePrompt ?? "") === (raw.negativePrompt ?? "")
       && (item.name === raw.name || (Boolean(raw.id) && item.id === raw.id)));
     if (!target) {
       const name = uniqueLabel(positiveNames, raw.name);
@@ -1292,6 +1289,7 @@ async function restorePromptPresets(
         id,
         name: name.value,
         prompt: raw.prompt,
+        negativePrompt: typeof raw.negativePrompt === "string" ? raw.negativePrompt : "",
         createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
         previewImages: [],
       };
@@ -1308,29 +1306,7 @@ async function restorePromptPresets(
   }
   store.settings.positivePromptPresets = positivePrompts;
 
-  const promptChunks = [...(store.settings.promptChunks ?? [])];
-  const promptChunkNames = new Set(promptChunks.map((item) => item.name.toLocaleLowerCase()));
-  const promptChunkIds = new Set(promptChunks.map((item) => item.id));
-  for (const raw of payload.promptChunks ?? []) {
-    if (!raw || typeof raw.name !== "string" || typeof raw.content !== "string" || !raw.content.trim()) continue;
-    if (promptChunks.some((item) => item.name === raw.name && item.content === raw.content)) {
-      counters.skipped += 1;
-      continue;
-    }
-    const name = uniqueLabel(promptChunkNames, raw.name.trim() || raw.content.trim().slice(0, 18));
-    if (name.renamed) counters.renamed += 1;
-    const id = raw.id && !promptChunkIds.has(raw.id) ? raw.id : randomUUID();
-    promptChunkIds.add(id);
-    promptChunks.push({
-      id,
-      name: name.value,
-      content: raw.content.trim(),
-      createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
-      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
-    });
-    counters.count += 1;
-  }
-  store.settings.promptChunks = promptChunks;
+
 }
 
 export async function importDataBackup(
@@ -1440,7 +1416,6 @@ export async function importDataBackup(
         stylePromptPresetGroups?: string[];
         stylePromptPresets?: PortableStylePreset[];
         positivePromptPresets?: PortablePositivePromptPreset[];
-        promptChunks?: PromptChunk[];
       }>(archive.zip, "data/prompt-presets.json", {});
       await restorePromptPresets(archive.zip, payload, next, counters);
     }

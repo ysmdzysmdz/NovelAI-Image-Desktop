@@ -4,14 +4,13 @@ import { applyTypography } from "./appearance";
 import { adjacentPreviewImage, movePreviewImage } from "./image-order";
 import {PreviewImageViewer} from './components/PreviewImageViewer';
 import {HistoryImagePicker, historyPickerText} from './components/HistoryImagePicker';
-import { characterPresetText } from './character-presets';
 import { credentialIssueMessage } from "./credential-status";
 import { StorageDirectoryInput } from "./components/StorageDirectoryInput";
 import { normalizeAppLanguage } from "./i18n";
 import { MetadataApplyPanel } from "./MetadataApplyPanel";
 import { ImageSaveFeedback } from "./components/ImageSaveFeedback";
 import { imagePasteProps } from "./image-paste";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 import { format } from "date-fns";
@@ -60,14 +59,12 @@ import {
 import { Button, IconText, AppPortal, Toggle, NumberInput, CommittedNumberInput, SliderInput, SecretInput, SelectMenuCompat } from "./components/ui";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { confirmAction } from "./components/confirm";
-import {CharacterPresetControls} from './components/CharacterPresetControls';
 import { Icon, type IconName } from "./components/icons";
 import { AppMenuBar, AppTitleBar } from "./app/AppChrome";
 import AppTabBar from "./app/AppTabBar";
 import { isActiveTab } from "./app/navigation";
 import { QualityPresetControl } from "./components/QualityPresetControl";
 import { PositivePromptPresetControl } from "./PositivePromptPresets";
-import { PromptChunkControl } from "./PromptChunks";
 import ReferencePresetManager, {
   ReferencePresetQuickSaveDialog,
   referencePresetTextFor,
@@ -149,10 +146,6 @@ const appIconUrl = "./icon.png";
 const onboardingHeroUrl = "./onboarding-hero.png";
 const projectGithubUrl = "https://github.com/2786886095/novelai-image-desktop";
 const forkGithubUrl = "https://github.com/ysmdzysmdz/novelai-image-desktop";
-
-function hasTranslatableText(segment: string) {
-  return /[\p{Letter}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(segment);
-}
 
 function makeStylePresetId() {
   const cryptoId = globalThis.crypto?.randomUUID?.();
@@ -764,7 +757,6 @@ function AdvancedParamsModal({ onClose }: { onClose: () => void }) {
             onClick={() => {
               for (const [key, value] of Object.entries(DEFAULT_PARAMS) as [keyof GenerateParams, any][]) {
                 if (key === "stylePrompt" && settings?.lockStylePrompt) continue;
-                if (key === "negativePrompt" && settings?.lockNegativePrompt) continue;
                 setParam(key, value);
               }
             }}
@@ -1066,41 +1058,120 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ── Character Captions modal ──────────────────────────────────────────────────
-function CharCaptionsModal({ onClose }: { onClose: () => void }) {
+function stylePresetRenameLabel(language: unknown) {
+  const labels: Record<string, string> = {
+    'zh-CN': '重命名', 'zh-TW': '重新命名', 'en-US': 'Rename',
+    'ja-JP': '名前を変更', 'ko-KR': '이름 변경',
+  };
+  return labels[String(language)] ?? labels['en-US'];
+}
+
+// Character editor shared by every generation prompt panel.
+function PromptTools({ promptValue, setPromptValue, positiveValue, negativeValue, onApplyPreset, showPreset = true }: {
+  promptValue: string;
+  setPromptValue: (value: string) => void;
+  positiveValue: string;
+  negativeValue: string;
+  onApplyPreset: (positive: string, negative: string) => void;
+  showPreset?: boolean;
+}) {
+  const language = useAppStore((state) => state.settings?.language);
+  const setToast = useAppStore((state) => state.setToast);
+  const generateText = getGeneratePanelText(language);
+  const t = (key: string) => desktopUiText(language, key);
+  const [showWeights, setShowWeights] = useState(false);
+  useEffect(() => {
+    if (!showWeights) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setShowWeights(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [showWeights]);
+  const [showNormalize, setShowNormalize] = useState(false);
+  // Per-tag weight editor: parse the active prompt into { core, level } chips.
+  const weightTags = useMemo(
+    () => splitPromptTags(promptValue).map((seg) => parseWeightedTag(seg)),
+    [promptValue],
+  );
+  function bumpWeight(index: number, delta: number) {
+    const tag = weightTags[index];
+    if (!tag) return;
+    setPromptValue(setTagLevelInPrompt(promptValue, index, tag.level + delta));
+  }
+
+  return <>
+    <div className={clsx("prompt-actions-row", !showPreset && "without-preset")}>
+      {showPreset && <PositivePromptPresetControl value={positiveValue} negativeValue={negativeValue} onApply={onApplyPreset} />}
+        <button type="button" className="prompt-tool-btn weight-tool-btn" onClick={() => setShowWeights(true)} aria-haspopup="dialog" disabled={weightTags.length === 0}>
+          <Icon name="sliders" />
+          <span>{generateText.prompt.weightAdjust}{weightTags.length ? ` (${weightTags.length})` : ""}</span>
+        </button>
+        <button type="button" className="prompt-tool-btn" onClick={() => setShowNormalize(true)} disabled={!promptValue.trim()}>
+          <Icon name="sparkles" /> {generateText.prompt.normalize}
+        </button>
+    </div>
+      {showWeights && (
+        <AppPortal>
+          <div className="modal-backdrop" onMouseDown={() => setShowWeights(false)}>
+            <div className="modal prompt-weight-modal" role="dialog" aria-modal="true" aria-label={generateText.prompt.weightAdjust} onMouseDown={(event) => event.stopPropagation()}>
+              <header><h2>{generateText.prompt.weightAdjust}</h2><button autoFocus aria-label={t("common.close")} onClick={() => setShowWeights(false)}><Icon name="close" /></button></header>
+        <div className="weight-editor">
+          <div className="weight-editor-hint">{generateText.prompt.weightHint}</div>
+          <div className="weight-tag-list">
+            {weightTags.map((wt, i) => (
+              <div key={`${wt.core}-${i}`} className={clsx("weight-tag", wt.level > 0 && "up", wt.level < 0 && "down")}>
+                <button type="button" className="weight-btn" title={generateText.prompt.decreaseWeight} onClick={() => bumpWeight(i, -1)}><Icon name="minus" /></button>
+                <button type="button" className="weight-btn" title={generateText.prompt.increaseWeight} onClick={() => bumpWeight(i, 1)}><Icon name="plus" /></button>
+                <span className="weight-tag-core" title={wt.raw}>
+                  {wt.core || generateText.prompt.emptyTag}
+                  {wt.level !== 0 && <em>{formatMultiplier(wt.level)}</em>}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+            </div>
+          </div>
+        </AppPortal>
+      )}
+      {showNormalize && (
+        <PromptNormalizeModal
+          value={promptValue}
+          onApply={(next) => {
+            setPromptValue(next);
+            setShowNormalize(false);
+            setToast(t("prompt.normalizedToast"));
+          }}
+          onClose={() => setShowNormalize(false)}
+        />
+      )}  </>;
+}
+
+function CharCaptionsPanel() {
   const language = useAppStore((state) => state.settings?.language);
   const settings = useAppStore((state) => state.settings);
   const charCaptions = useAppStore((state) => state.charCaptions);
   const params = useAppStore((state) => state.params);
-  const refreshSettings = useAppStore((state) => state.refreshSettings);
-  const setToast = useAppStore((state) => state.setToast);
   const addCharCaption = useAppStore((state) => state.addCharCaption);
   const removeCharCaption = useAppStore((state) => state.removeCharCaption);
+  const moveCharCaption = useAppStore((state) => state.moveCharCaption);
   const updateCharCaption = useAppStore((state) => state.updateCharCaption);
-  const clearCharCaptions = useAppStore((state) => state.clearCharCaptions);
   const supportsCharacters = supportsNAICharacterPrompts(params.model);
   const maxCharacters = maxNAICharacterPrompts(params.model);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
-  const generateText = useMemo(() => getGeneratePanelText(language), [language]);
+  const [characterTab, setCharacterTab] = useState(() => charCaptions[0]?.id ?? "");
+  useEffect(() => {
+    if (supportsCharacters && useAppStore.getState().charCaptions.length === 0) addCharCaption();
+  }, [supportsCharacters, addCharCaption]);
+  const activeCharacterTab = characterTab === "position" || charCaptions.some((cc) => cc.id === characterTab)
+    ? characterTab : (charCaptions[0]?.id ?? "position");
+  function addCharacterTab() {
+    addCharCaption();
+    const captions = useAppStore.getState().charCaptions;
+    const added = captions[captions.length - 1];
+    if (added) setCharacterTab(added.id);
+  }
   const customPositions = charCaptions.some((caption) => caption.useCoords);
-  const [collapsedCharacters, setCollapsedCharacters] = useState<Set<string>>(() => new Set());
-  const toggleCharacterAutoComplete = useCallback(async () => {
-    const next = !(settings?.autoComplete ?? true);
-    await window.naiDesktop.setSetting("autoComplete", next);
-    await refreshSettings();
-    setToast(next ? t("prompt.autocompleteOnToast") : t("prompt.autocompleteOffToast"));
-  }, [refreshSettings, setToast, settings?.autoComplete, t]);
-
-  const toggleCharacterCollapsed = useCallback((id: string) => {
-    setCollapsedCharacters((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
   const setPositionMode = useCallback((custom: boolean) => {
     for (const caption of charCaptions) {
       updateCharCaption(caption.id, { useCoords: custom });
@@ -1108,21 +1179,20 @@ function CharCaptionsModal({ onClose }: { onClose: () => void }) {
   }, [charCaptions, updateCharCaption]);
 
   return (
-    <AppPortal>
-      <div className="modal-backdrop">
-      <div className="modal char-modal">
-        <header>
-          <h2>{t("character.title")}</h2>
-          <button aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
-        </header>
-        <CharacterPresetControls />
-        <div className="char-body">
+    <section className="char-body char-panel" aria-label={t("character.title")}>
+          <div className="character-tabs" role="group" aria-label="角色提示词页签">
+            <button type="button" className={clsx(activeCharacterTab === "position" && "active")} onClick={() => setCharacterTab("position")}>角色位置</button>
+            {charCaptions.map((cc, index) => <button type="button" key={cc.id}
+              className={clsx(activeCharacterTab === cc.id && "active")}
+              onClick={() => setCharacterTab(cc.id)}>角色{index + 1}</button>)}
+            <button type="button" className="character-add-tab" aria-label="添加角色" onClick={addCharacterTab} disabled={!supportsCharacters || charCaptions.length >= maxCharacters}>+</button>
+          </div>
           {!supportsCharacters && (
             <div className="status-box bad">
               {t("character.unsupported")}
             </div>
           )}
-          {supportsCharacters && charCaptions.length > 0 && (
+          {activeCharacterTab === "position" && supportsCharacters && charCaptions.length > 0 && (
             <section className="char-position-section" aria-label={t("character.positionMode")}>
               <div className="char-position-toolbar">
                 <div>
@@ -1213,60 +1283,32 @@ function CharCaptionsModal({ onClose }: { onClose: () => void }) {
             </section>
           )}
           {charCaptions.map((cc, idx) => {
-            const collapsed = collapsedCharacters.has(cc.id);
+            if (activeCharacterTab !== cc.id) return null;
             const contentId = `character-content-${cc.id}`;
             return (
-            <div className={clsx("char-row", collapsed && "collapsed")} key={cc.id}>
+            <Fragment key={cc.id}>
               <div className="char-row-head">
                 <div className="char-row-title">
                   <strong>{f("character.label", { index: idx + 1 })}</strong>
                   <span className="char-row-position-summary">
                     {cc.useCoords
                       ? `${t("character.customPosition")} · X ${cc.x.toFixed(2)} · Y ${cc.y.toFixed(2)}`
-                      : t("character.aiChoice")}
+                      : `(${t("character.aiChoice")})`}
                   </span>
                 </div>
+                <div className="char-row-reorder">
+                  <PositivePromptPresetControl value={cc.prompt} negativeValue={cc.negativePrompt ?? ""}
+                    onApply={(prompt, negativePrompt) => updateCharCaption(cc.id, { prompt, negativePrompt })} />
+                  <Button disabled={idx === 0} onClick={() => moveCharCaption(cc.id, -1)}>{t("character.moveUp")}</Button>
+                  <Button disabled={idx === charCaptions.length - 1} onClick={() => moveCharCaption(cc.id, 1)}>{t("character.moveDown")}</Button>
+                </div>
                 <div className="char-row-actions">
-                  <button
-                    type="button"
-                    className="char-row-toggle"
-                    aria-expanded={!collapsed}
-                    aria-controls={contentId}
-                    onClick={() => toggleCharacterCollapsed(cc.id)}
-                  >
-                    <Icon name="chevronDown" />
-                    <span>{t(collapsed ? "character.expand" : "character.collapse")}</span>
-                  </button>
-                  <Button variant="ghost" onClick={() => removeCharCaption(cc.id)}>
+                  <Button variant="ghost" disabled={charCaptions.length === 1} onClick={() => removeCharCaption(cc.id)}>
                     <IconText icon="✕">{t("character.delete")}</IconText>
                   </Button>
                 </div>
               </div>
-              {!collapsed && (
               <div className="char-row-content" id={contentId}>
-                <div
-                  className="char-prompt-tools"
-                  role="group"
-                  aria-label={t("character.title")}
-                >
-                  <button
-                    type="button"
-                    className={clsx("prompt-tool-btn", (settings?.autoComplete ?? true) && "tool-on")}
-                    title={generateText.prompt.autocompleteTitle}
-                    onClick={() => void toggleCharacterAutoComplete()}
-                  >
-                    <Icon name="bulb" />
-                    <span>{(settings?.autoComplete ?? true) ? generateText.prompt.autocompleteOn : generateText.prompt.autocompleteOff}</span>
-                  </button>
-                  <PromptChunkControl
-                    value={cc.prompt}
-                    onApply={(prompt) => updateCharCaption(cc.id, { prompt })}
-                  />
-                  <PositivePromptPresetControl
-                    value={cc.prompt}
-                    onApply={(prompt) => updateCharCaption(cc.id, { prompt })}
-                  />
-                </div>
                 <PromptTextarea
                   value={cc.prompt}
                   model={params.model}
@@ -1275,7 +1317,14 @@ function CharCaptionsModal({ onClose }: { onClose: () => void }) {
                   className="char-prompt"
                   onChange={(prompt) => updateCharCaption(cc.id, { prompt })}
                 />
-                <label className="field">
+                <PromptTools showPreset={false}
+                  promptValue={cc.prompt}
+                  setPromptValue={(value) => updateCharCaption(cc.id, { prompt: value })}
+                  positiveValue={cc.prompt}
+                  negativeValue={cc.negativePrompt ?? ""}
+                  onApplyPreset={(prompt, negativePrompt) => updateCharCaption(cc.id, { prompt, negativePrompt })}
+                />
+                <label className="field basic-prompt-field">
                   <span>{t("character.negative")}</span>
                   <PromptTextarea
                     value={cc.negativePrompt ?? ""}
@@ -1286,6 +1335,13 @@ function CharCaptionsModal({ onClose }: { onClose: () => void }) {
                     onChange={(negativePrompt) => updateCharCaption(cc.id, { negativePrompt })}
                   />
                 </label>
+                <PromptTools showPreset={false}
+                  promptValue={cc.negativePrompt ?? ""}
+                  setPromptValue={(value) => updateCharCaption(cc.id, { negativePrompt: value })}
+                  positiveValue={cc.prompt}
+                  negativeValue={cc.negativePrompt ?? ""}
+                  onApplyPreset={(prompt, negativePrompt) => updateCharCaption(cc.id, { prompt, negativePrompt })}
+                />
                 {cc.useCoords && (
                   <div className="char-coords" aria-label={t("character.exactPosition")}>
                     <NumberInput
@@ -1307,25 +1363,10 @@ function CharCaptionsModal({ onClose }: { onClose: () => void }) {
                   </div>
                 )}
               </div>
-              )}
-            </div>
+            </Fragment>
             );
           })}
-          <Button className="full" onClick={addCharCaption} disabled={!supportsCharacters || charCaptions.length >= maxCharacters}>
-            <IconText icon="+">{t("character.add")}</IconText>
-          </Button>
-        </div>
-        <footer>
-          <Button onClick={clearCharCaptions}>
-            <IconText icon="⌧">{t("character.clear")}</IconText>
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            <IconText icon="✓">{t("character.done")}</IconText>
-          </Button>
-        </footer>
-      </div>
-      </div>
-    </AppPortal>
+    </section>
   );
 }
 
@@ -1554,7 +1595,9 @@ function PromptAndParams({
   imageToImage = false,
   lockSizeToSource = false,
   promptOverride,
+  children,
 }: {
+  children?: React.ReactNode;
   includeModel?: boolean;
   imageToImage?: boolean;
   /** Inpaint always renders against the loaded source image. Its dimensions are
@@ -1572,8 +1615,6 @@ function PromptAndParams({
   const workbenchImage = useAppStore((state) => state.workbenchImage);
   const i2iSizeMode = useAppStore((state) => state.i2iSizeMode);
   const setI2ISizeMode = useAppStore((state) => state.setI2ISizeMode);
-  const promptTab = useAppStore((state) => state.promptTab);
-  const setPromptTab = useAppStore((state) => state.setPromptTab);
   const vibeImages = useAppStore((state) => state.vibeImages);
   const preciseRefCount = useAppStore((state) => state.preciseReferences.length);
   const charCaptions = useAppStore((state) => state.charCaptions);
@@ -1582,11 +1623,8 @@ function PromptAndParams({
   const refreshSettings = useAppStore((state) => state.refreshSettings);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showVibeModal, setShowVibeModal] = useState(false);
-  const [showCharModal, setShowCharModal] = useState(false);
+  const [promptSection, setPromptSection] = useState<"settings" | "basic" | "characters">("basic");
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
-  const [showWeights, setShowWeights] = useState(false);
-  const [showNormalize, setShowNormalize] = useState(false);
-  const [translating, setTranslating] = useState(false);
   const [selectedStylePresetId, setSelectedStylePresetId] = useState("");
   const [selectedStylePresetGroup, setSelectedStylePresetGroup] = useState("all");
   const [expandedStylePresetGroups, setExpandedStylePresetGroups] = useState<Set<string>>(() => new Set(["Default"]));
@@ -1615,23 +1653,12 @@ function PromptAndParams({
     }
     setShowVibeModal(true);
   }, []);
-  // Original prompt text kept per tab so a translation can be reverted (还原).
-  const [translateBackup, setTranslateBackup] = useState<Record<string, string>>({});
   // The override (inpaint) fully replaces params.positivePrompt as the source
   // of truth for every positive-prompt read/write in this component.
   const effectivePositivePrompt = promptOverride ? promptOverride.value : params.positivePrompt;
   function setPositivePromptValue(value: string) {
     if (promptOverride) promptOverride.onChange(value);
     else setParam("positivePrompt", value);
-  }
-  const promptValue = promptTab === "positive" ? effectivePositivePrompt : params.negativePrompt;
-  const promptKey = promptTab === "positive" ? "positivePrompt" : "negativePrompt";
-  // Unified setter for every "edit whichever tab is active" action (capsule
-  // insert, weight adjust, translate, normalize) — negative prompt is always
-  // shared, positive prompt goes through the override when present.
-  function setPromptValue(value: string) {
-    if (promptKey === "positivePrompt") setPositivePromptValue(value);
-    else setParam("negativePrompt", value);
   }
   const templates: PromptTemplate[] = settings?.promptTemplates ?? [];
   const stylePromptPresets: StylePromptPreset[] = settings?.stylePromptPresets ?? [];
@@ -1693,7 +1720,7 @@ function PromptAndParams({
     const current = effectivePositivePrompt.trim();
     const parts = [tpl.prefix.trim(), current, tpl.suffix.trim()].filter(Boolean);
     setPositivePromptValue(parts.join(", "));
-    if (tpl.negativePrompt.trim() && !(settings?.lockNegativePrompt ?? false)) {
+    if (tpl.negativePrompt.trim()) {
       setParam("negativePrompt", tpl.negativePrompt.trim());
     }
     setToast(f("prompt.templateApplied", { name: tpl.name }));
@@ -1992,17 +2019,6 @@ function PromptAndParams({
     );
   }
 
-  // Per-tag weight editor: parse the active prompt into { core, level } chips.
-  const weightTags = useMemo(
-    () => splitPromptTags(promptValue).map((seg) => parseWeightedTag(seg)),
-    [promptValue],
-  );
-  function bumpWeight(index: number, delta: number) {
-    const tag = weightTags[index];
-    if (!tag) return;
-    setPromptValue(setTagLevelInPrompt(promptValue, index, tag.level + delta));
-  }
-
   async function toggleAutoComplete() {
     const next = !(settings?.autoComplete ?? true);
     await window.naiDesktop.setSetting("autoComplete", next);
@@ -2026,12 +2042,12 @@ function PromptAndParams({
 
   // Save + lock the style / negative prompt so it persists and survives
   // resets / template applies.
-  async function toggleLock(which: "style" | "neg") {
-    const lockKey = which === "style" ? "lockStylePrompt" : "lockNegativePrompt";
-    const savedKey = which === "style" ? "savedStylePrompt" : "savedNegativePrompt";
+  async function toggleLock() {
+    const lockKey = "lockStylePrompt";
+    const savedKey = "savedStylePrompt";
     const next = !(settings?.[lockKey] ?? false);
     if (next) {
-      await window.naiDesktop.setSetting(savedKey, which === "style" ? params.stylePrompt : params.negativePrompt);
+      await window.naiDesktop.setSetting(savedKey, params.stylePrompt);
     }
     await window.naiDesktop.setSetting(lockKey, next);
     await refreshSettings();
@@ -2046,100 +2062,13 @@ function PromptAndParams({
     setParam(key, value);
     if (key === "stylePrompt" && settings?.lockStylePrompt) {
       void window.naiDesktop.setSetting("savedStylePrompt", value);
-    } else if (key === "negativePrompt" && settings?.lockNegativePrompt) {
-      void window.naiDesktop.setSetting("savedNegativePrompt", value);
+
     }
   }
   const styleLocked = settings?.lockStylePrompt ?? false;
-  const negLocked = settings?.lockNegativePrompt ?? false;
-
-  async function translatePrompt() {
-    const text = promptValue.trim();
-    if (!text) {
-      setToast(t("prompt.emptyTranslate"));
-      return;
-    }
-    setTranslating(true);
-    const original = promptValue;
-    try {
-      if (settings?.translateProvider === "ai") {
-        const result = await window.naiDesktop.translate(text, "en");
-        if (!result.ok || !result.text?.trim()) {
-          setToast(t("prompt.translateFailed"));
-          return;
-        }
-        const translated = result.text.trim();
-        setPromptValue(translated + (translated.endsWith(",") ? " " : ", "));
-        setTranslateBackup((backup) => ({ ...backup, [promptKey]: original }));
-        setToast(t("prompt.translateDone"));
-        return;
-      }
-      // Translate comma-separated natural-language segments with provider-side
-      // auto language detection. English Danbooru tags normally round-trip to the
-      // same text, while Chinese/Japanese/Korean/other languages become English.
-      const segments = text.split(",");
-      let translatedAny = false;
-      let failed = false;
-      const translated = await Promise.all(
-        segments.map(async (seg) => {
-          const trimmed = seg.trim();
-          if (!trimmed || !hasTranslatableText(trimmed)) return trimmed;
-          const res = await window.naiDesktop.translate(trimmed, "en");
-          if (res.ok && res.text) {
-            translatedAny = true;
-            return res.text.trim();
-          }
-          failed = true;
-          return trimmed;
-        }),
-      );
-      if (!translatedAny && failed) {
-        setToast(t("prompt.translateFailed"));
-        return;
-      }
-      const joined = translated.filter(Boolean).join(", ");
-      setPromptValue(joined + (joined.endsWith(",") ? " " : ", "));
-      setTranslateBackup((b) => ({ ...b, [promptKey]: original }));
-      setToast(failed ? t("prompt.translatePartialFailed") : t("prompt.translateDone"));
-    } catch {
-      setToast(t("prompt.translateFailed"));
-    } finally {
-      setTranslating(false);
-    }
-  }
-
-  function restoreTranslate() {
-    const backup = translateBackup[promptKey];
-    if (backup == null) return;
-    setPromptValue(backup);
-    setTranslateBackup((b) => {
-      const next = { ...b };
-      delete next[promptKey];
-      return next;
-    });
-    setToast(t("prompt.translateRestored"));
-  }
 
   return (
     <>
-      {includeModel && (
-        <label className="field">
-          <span>{generateText.prompt.model}</span>
-          <div className="model-mode-switch">
-            <button type="button" className={clsx(modelMode === "anime" && "active")} onClick={() => void switchModelMode("anime")}>
-              <Icon name="palette" /> {generateText.prompt.animeMode}
-            </button>
-            <button type="button" className={clsx(modelMode === "furry" && "active")} onClick={() => void switchModelMode("furry")}>
-              <Icon name="paw" /> {generateText.prompt.furryMode}
-            </button>
-          </div>
-          <SelectMenuCompat value={params.model} onChange={(e) => setParam("model", e.target.value as GenerateParams["model"])}>
-            {NAI_MODELS.filter((m) => supportsNAIModelMode(m.value, modelMode)).map((m) => (
-              <option value={m.value} key={m.value}>{localizedDesktopOptionLabel(settings?.language, m.value, m.label)}</option>
-            ))}
-          </SelectMenuCompat>
-        </label>
-      )}
       <div className="seed-mode-switch">
         <button
           type="button"
@@ -2148,28 +2077,23 @@ function PromptAndParams({
         >
           <Icon name="dice" /> {generateText.prompt.randomSeed}
         </button>
-        <button
-          type="button"
-          className={clsx(params.seedMode === "fixed" && "active")}
-          onClick={() => {
-            setParam("seedMode", "fixed");
-          }}
-        >
-          <Icon name="pin" /> {generateText.prompt.fixedSeed}
-        </button>
-      </div>
-      {params.seedMode === "fixed" && (
-        <div className="seed-row">
-          <NumberInput label={generateText.prompt.fixedSeedValue} value={params.seed} min={0} max={MAX_NAI_SEED} onChange={(v) => setParam("seed", v)} />
-          <Button
-            className="seed-randomize-button"
-            title={generateText.prompt.randomizeSeedTitle}
-            onClick={() => setParam("seed", Math.floor(Math.random() * MAX_NAI_SEED) + 1)}
-          >
-            <Icon name="swap" />
-          </Button>
+        <div className={clsx("fixed-seed-control", params.seedMode === "fixed" && "active")}>
+          <button type="button" className="fixed-seed-select" aria-pressed={params.seedMode === "fixed"}
+            onClick={() => setParam("seedMode", "fixed")}>
+            <Icon name="pin" /> {generateText.prompt.fixedSeed}
+          </button>
+            <div className="fixed-seed-input-row">
+              <input type="number" aria-label={generateText.prompt.fixedSeedValue} value={params.seed}
+                min={0} max={MAX_NAI_SEED} step={1}
+                onChange={(event) => setParam("seed", Math.min(MAX_NAI_SEED, Math.max(0, Math.trunc(Number(event.target.value) || 0))))} />
+              <button type="button" className="seed-randomize-button" aria-label={generateText.prompt.randomizeSeedTitle}
+                title={generateText.prompt.randomizeSeedTitle}
+                onClick={() => setParam("seed", Math.floor(Math.random() * MAX_NAI_SEED) + 1)}>
+                <Icon name="swap" />
+              </button>
+            </div>
         </div>
-      )}
+      </div>
       <label className="field">
         <span className="field-label-row">
           {generateText.prompt.stylePrompt}
@@ -2177,7 +2101,7 @@ function PromptAndParams({
             type="button"
             className={clsx("lock-btn", styleLocked && "locked")}
             title={styleLocked ? generateText.prompt.lockSavedTitle : generateText.prompt.lockCurrentTitle}
-            onClick={() => void toggleLock("style")}
+            onClick={() => void toggleLock()}
           >
             {styleLocked ? <><Icon name="lock" /> {generateText.prompt.locked}</> : <><Icon name="unlock" /> {generateText.prompt.lock}</>}
           </button>
@@ -2268,7 +2192,7 @@ function PromptAndParams({
                       <button type="button" className="style-preset-more" title={t("prompt.styleMove")} aria-label={f("prompt.styleMoveTo", { name: preset.name })} onClick={() => setStylePresetActionId((current) => current === preset.id ? "" : preset.id)}><Icon name="moreHorizontal" /></button>
                       {stylePresetActionId === preset.id && (
                         <div className="style-preset-item-popover">
-                          <button type="button" onClick={() => {setStylePresetActionId(""); setStyleNamePrompt({stylePrompt: preset.prompt, fallbackName: preset.name, presetId: preset.id});}}>{characterPresetText(settings?.language).rename}</button>
+                          <button type="button" onClick={() => {setStylePresetActionId(""); setStyleNamePrompt({stylePrompt: preset.prompt, fallbackName: preset.name, presetId: preset.id});}}>{stylePresetRenameLabel(settings?.language)}</button>
                           <div className="style-move-instruction">从下方选择分组移动风格</div>
                           {stylePromptPresetGroups.map((group) => (
                             <button type="button" className="style-move-group" key={group} disabled={(preset.group || "Default") === group} onClick={() => void moveStylePromptPreset(preset.id, group)}>
@@ -2302,7 +2226,7 @@ function PromptAndParams({
       )}
       {styleNamePrompt && (
         <InputModal
-          title={styleNamePrompt.presetId ? characterPresetText(settings?.language).rename : generateText.prompt.stylePresetSave}
+          title={styleNamePrompt.presetId ? stylePresetRenameLabel(settings?.language) : generateText.prompt.stylePresetSave}
           label={generateText.prompt.stylePresetNamePrompt}
           initial={styleNamePrompt.fallbackName}
           children={!styleNamePrompt.presetId && (
@@ -2328,99 +2252,71 @@ function PromptAndParams({
           onClose={() => setStyleImageManagerPresetId("")}
         />
       )}
-      <div className="prompt-tabs">
-        <button className={clsx(promptTab === "positive" && "active")} onClick={() => setPromptTab("positive")}>
-          {generateText.prompt.positivePrompt}
-        </button>
-        <button className={clsx(promptTab === "negative" && "active")} title={promptTab === "negative" ? "再次点击切换锁定/解锁" : undefined} onClick={() => { if (promptTab === "negative") void toggleLock("neg"); else setPromptTab("negative"); }}>
-          {generateText.prompt.negativePrompt}{" "}<Icon name={negLocked ? "lock" : "unlock"} />
-        </button>
-
+      <div className="prompt-tabs prompt-section-tabs">
+        <button type="button" className={clsx(promptSection === "settings" && "active")} onClick={() => setPromptSection("settings")}>设置及信息</button>
+        <button type="button" className={clsx(promptSection === "basic" && "active")} onClick={() => setPromptSection("basic")}>基本提示词</button>
+        <button type="button" className={clsx(promptSection === "characters" && "active")} onClick={() => setPromptSection("characters")}>角色提示词{charCaptions.length > 0 ? ` · ${charCaptions.length}` : ""}</button>
       </div>
-      <PromptTextarea
-        value={promptValue}
-        capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:${promptKey}`}
-        onChange={(v) => setLockedAwareParam(promptKey, v)}
-        model={params.model}
-        enabled={settings?.autoComplete ?? true}
-        placeholder={promptTab === "positive" ? generateText.prompt.positivePlaceholder : generateText.prompt.negativePlaceholder}
-      />
-      <div className="prompt-toolbar-row">
-        {promptTab === "positive" && (
-          <PositivePromptPresetControl
-            value={effectivePositivePrompt}
-            onApply={(value) => setLockedAwareParam("positivePrompt", value)}
-          />
-        )}
-        <button type="button" className="prompt-tool-btn weight-tool-btn" onClick={() => setShowWeights((v) => !v)} disabled={weightTags.length === 0}>
-          <Icon name="sliders" />
-          <span>{generateText.prompt.weightAdjust}{weightTags.length ? ` (${weightTags.length})` : ""}</span>
-          <Icon name="chevronDown" className={clsx("prompt-tool-chevron", showWeights && "open")} />
-        </button>
-        <button type="button" className="prompt-tool-btn" onClick={() => void translatePrompt()} disabled={translating}>
-          {translating ? generateText.prompt.translating : <><Icon name="globe" /> {generateText.prompt.translate}</>}
-        </button>
-        {translateBackup[promptKey] != null && (
-          <button type="button" className="prompt-tool-btn" onClick={restoreTranslate} disabled={translating} title={generateText.prompt.restoreTitle}>
-            <Icon name="sparkles" /> {generateText.prompt.restore}
-          </button>
-        )}
-        <button type="button" className="prompt-tool-btn" onClick={() => setShowNormalize(true)} disabled={!promptValue.trim()}>
-          <Icon name="sparkles" /> {generateText.prompt.normalize}
-        </button>
-        {promptTab === "positive" ? (
-          <div className="prompt-inline-tool-pair">
-            <button
-              type="button"
-              className={clsx("prompt-tool-btn", (settings?.autoComplete ?? true) && "tool-on")}
-              title={generateText.prompt.autocompleteTitle}
-              onClick={() => void toggleAutoComplete()}
-            >
-              <Icon name="bulb" /> {(settings?.autoComplete ?? true) ? generateText.prompt.autocompleteOn : generateText.prompt.autocompleteOff}
+      {promptSection === "characters" && <CharCaptionsPanel />}
+      {promptSection === "basic" && <>
+        <div className="prompt-preset-row">
+          <PositivePromptPresetControl value={effectivePositivePrompt} negativeValue={params.negativePrompt}
+            onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+        </div>
+        <label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
+          <span>{generateText.prompt.positivePrompt}</span>
+          <PromptTextarea value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
+            onChange={(value) => { setPositivePromptValue(value); }} model={params.model} enabled={settings?.autoComplete ?? true}
+            placeholder={generateText.prompt.positivePlaceholder} />
+        </label>
+        <PromptTools showPreset={false} promptValue={effectivePositivePrompt} setPromptValue={(value) => { setPositivePromptValue(value); }}
+          positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
+          onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+        <label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("negative")} >
+          <span>{generateText.prompt.negativePrompt}</span>
+          <PromptTextarea value={params.negativePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:negativePrompt`}
+            onChange={(value) => { setParam("negativePrompt", value); }} model={params.model} enabled={settings?.autoComplete ?? true}
+            placeholder={generateText.prompt.negativePlaceholder} />
+        </label>
+        <PromptTools showPreset={false} promptValue={params.negativePrompt} setPromptValue={(value) => { setParam("negativePrompt", value); }}
+          positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
+          onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+      </>}
+      {promptSection === "settings" && <>
+      {includeModel && (
+        <label className="field prompt-model-field">
+          <SelectMenuCompat value={params.model} onChange={(e) => setParam("model", e.target.value as GenerateParams["model"])}>
+            {NAI_MODELS.filter((m) => supportsNAIModelMode(m.value, modelMode)).map((m) => (
+              <option value={m.value} key={m.value}>{localizedDesktopOptionLabel(settings?.language, m.value, m.label)}</option>
+            ))}
+          </SelectMenuCompat>
+          <div className="model-mode-switch">
+            <button type="button" className={clsx(modelMode === "anime" && "active")} onClick={() => void switchModelMode("anime")}>
+              <Icon name="palette" /> {generateText.prompt.animeMode}
             </button>
-            <PromptChunkControl
-              value={effectivePositivePrompt}
-              onApply={(value) => setLockedAwareParam("positivePrompt", value)}
-              placement="top-right"
-            />
+            <button type="button" className={clsx(modelMode === "furry" && "active")} onClick={() => void switchModelMode("furry")}>
+              <Icon name="paw" /> {generateText.prompt.furryMode}
+            </button>
           </div>
-        ) : (
+
+        </label>
+      )}
+      <div className="prompt-toolbar-row">
           <button
             type="button"
-            className={clsx("prompt-tool-btn", (settings?.autoComplete ?? true) && "tool-on")}
+            className={clsx("prompt-tool-btn prompt-autocomplete-toggle", (settings?.autoComplete ?? true) && "tool-on")}
             title={generateText.prompt.autocompleteTitle}
             onClick={() => void toggleAutoComplete()}
           >
             <Icon name="bulb" /> {(settings?.autoComplete ?? true) ? generateText.prompt.autocompleteOn : generateText.prompt.autocompleteOff}
           </button>
-        )}
       </div>
-      {showWeights && weightTags.length > 0 && (
-        <div className="weight-editor">
-          <div className="weight-editor-hint">{generateText.prompt.weightHint}</div>
-          <div className="weight-tag-list">
-            {weightTags.map((wt, i) => (
-              <div key={`${wt.core}-${i}`} className={clsx("weight-tag", wt.level > 0 && "up", wt.level < 0 && "down")}>
-                <button type="button" className="weight-btn" title={generateText.prompt.decreaseWeight} onClick={() => bumpWeight(i, -1)}><Icon name="minus" /></button>
-                <span className="weight-tag-core" title={wt.raw}>
-                  {wt.core || generateText.prompt.emptyTag}
-                  {wt.level !== 0 && <em>{formatMultiplier(wt.level)}</em>}
-                </span>
-                <button type="button" className="weight-btn" title={generateText.prompt.increaseWeight} onClick={() => bumpWeight(i, 1)}><Icon name="plus" /></button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
       <div className="prompt-helper">
         {settings?.autoComplete ?? true
           ? generateText.prompt.helperOn
           : generateText.prompt.helperOff}
       </div>
       <div className="quick-actions">
-        <Button onClick={() => setShowCharModal(true)}>
-          <IconText icon="♙">{generateText.prompt.characterPrompt}{charCaptions.length > 0 ? ` · ${charCaptions.length}` : ""}</IconText>
-        </Button>
         <Button onClick={() => setShowVibeModal(true)}>
           <IconText icon="◒">{generateText.prompt.vibeTransfer}{vibeImages.length > 0 ? ` · ${vibeImages.length}` : ""}</IconText>
         </Button>
@@ -2535,7 +2431,8 @@ function PromptAndParams({
           </div>
         </>
       )}
-      {supportsNAIVariety(params.model) && (
+      </>}
+      {promptSection === "settings" && supportsNAIVariety(params.model) && (
         <label className="checkbox-line">
           <input type="checkbox" checked={params.variety} onChange={(e) => setParam("variety", e.target.checked)} />
           <span>{generateText.prompt.variety}</span>
@@ -2550,23 +2447,15 @@ function PromptAndParams({
           onClose={() => setStyleGroupPromptOpen(false)}
         />
       )}
+      {promptSection === "settings" && <>
       <Button className="full" onClick={() => setShowAdvanced(true)}>
         <IconText icon="settings">{generateText.prompt.advancedParams}</IconText>
       </Button>
+      {children}
+      </>}
       {showAdvanced && <AdvancedParamsModal onClose={() => setShowAdvanced(false)} />}
       {showVibeModal && <VibeTransferModal onClose={() => setShowVibeModal(false)} />}
-      {showCharModal && <CharCaptionsModal onClose={() => setShowCharModal(false)} />}
-      {showNormalize && (
-        <PromptNormalizeModal
-          value={promptValue}
-          onApply={(next) => {
-            setPromptValue(next);
-            setShowNormalize(false);
-            setToast(t("prompt.normalizedToast"));
-          }}
-          onClose={() => setShowNormalize(false)}
-        />
-      )}
+
     </>
   );
 }
@@ -3313,7 +3202,7 @@ function GeneratePanel({ openSettings }: { openSettings: () => void }) {
   return (
     <>
       <div className="panel-scroll">
-        <PromptAndParams />
+        <PromptAndParams>
         <CommittedNumberInput label={t("generate.batchCount")} value={batchCount} min={1} max={999} normalize={(value) => Math.max(1, Math.min(999, Math.round(value)))} onCommit={setBatchCount} />
         <CommittedNumberInput
           label={t("generate.batchInterval")}
@@ -3336,6 +3225,7 @@ function GeneratePanel({ openSettings }: { openSettings: () => void }) {
           <Icon name="bulb" /> {f("generate.wildcardHint", { example: "{red|blue|green} hair", tag: "{tag}" })}
         </p>
         <FeatureCostCard label={t("cost.beforeRun")} feature="generate" />
+        </PromptAndParams>
       </div>
       <AccountAndRunButton
         label={batchCount > 1 ? f("generate.batchRun", { count: batchCount }) : t("generate.run")}
@@ -3378,7 +3268,7 @@ function I2IPanel({ openSettings }: { openSettings: () => void }) {
         <SliderInput label={t("i2i.strength")} value={i2iParams.strength} min={0} max={1} step={0.01} onChange={(v) => setI2IParam("strength", v)} />
         <NumberInput label={t("i2i.extraNoiseSeed")} value={i2iParams.extraNoiseSeed} min={0} onChange={(v) => setI2IParam("extraNoiseSeed", v)} />
         <div className="panel-divider" />
-        <PromptAndParams imageToImage />
+        <PromptAndParams imageToImage>
         <CommittedNumberInput label={t("generate.batchCount")} value={batchCount} min={1} max={999} normalize={(value) => Math.max(1, Math.min(999, Math.round(value)))} onCommit={setBatchCount} />
         <CommittedNumberInput
           label={t("generate.batchInterval")}
@@ -3390,6 +3280,7 @@ function I2IPanel({ openSettings }: { openSettings: () => void }) {
         />
         <small className="field-hint">{t("generate.batchIntervalHint")}</small>
         <FeatureCostCard label={t("cost.beforeRun")} feature="i2i" />
+        </PromptAndParams>
       </div>
       <AccountAndRunButton
         label={batchCount > 1 ? f("generate.batchRun", { count: batchCount }) : t("i2i.run")}
@@ -3513,8 +3404,9 @@ function InpaintPanel({ openSettings }: { openSettings: () => void }) {
           includeModel={false}
           lockSizeToSource
           promptOverride={{ value: inpaintPositivePrompt, onChange: setInpaintPositivePrompt }}
-        />
+        >
         <FeatureCostCard label={t("cost.beforeRun")} feature="inpaint" />
+        </PromptAndParams>
       </div>
       <AccountAndRunButton label={t("inpaint.run")} onRun={() => void inpaint()} openSettings={openSettings} />
     </>

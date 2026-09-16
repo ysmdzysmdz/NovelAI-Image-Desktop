@@ -240,15 +240,12 @@ export function defaultSettings(): AppSettings {
     generationGroupId: "",
     modelMode: "anime" as const,
     lockStylePrompt: false,
-    lockNegativePrompt: false,
     savedStylePrompt: "",
-    savedNegativePrompt: "",
     imageNameTemplate: "{date}_{seq}_{model}",
     promptTemplates: [],
     stylePromptPresets: [],
     stylePromptPresetGroups: ["Default"],
     positivePromptPresets: [],
-    promptChunks: [],
     lastGenerationState: null,
     persistGenerateParams: true,
     persistI2IParams: true,
@@ -396,6 +393,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             id: typeof preset.id === "string" ? preset.id : "",
             name: typeof preset.name === "string" ? preset.name.trim() : "",
             prompt: typeof preset.prompt === "string" ? preset.prompt : "",
+            negativePrompt: typeof preset.negativePrompt === "string" ? preset.negativePrompt : "",
             createdAt:
               typeof preset.createdAt === "string"
                 ? preset.createdAt
@@ -403,19 +401,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             previewImages,
           };
         })
-        .filter((preset) => preset.id && preset.name && preset.prompt.trim())
-    : [];
-  settings.promptChunks = Array.isArray(settings.promptChunks)
-    ? settings.promptChunks
-        .filter((chunk) => chunk && typeof chunk === "object")
-        .map((chunk) => ({
-          id: typeof chunk.id === "string" ? chunk.id : "",
-          name: typeof chunk.name === "string" ? chunk.name.trim() : "",
-          content: typeof chunk.content === "string" ? chunk.content.trim() : "",
-          createdAt: typeof chunk.createdAt === "string" ? chunk.createdAt : new Date(0).toISOString(),
-          updatedAt: typeof chunk.updatedAt === "string" ? chunk.updatedAt : new Date(0).toISOString(),
-        }))
-        .filter((chunk) => chunk.id && chunk.name && chunk.content)
+        .filter((preset) => preset.id && preset.name && (preset.prompt.trim() || preset.negativePrompt.trim()))
     : [];
   for (const preset of settings.stylePromptPresets) {
     if (!settings.stylePromptPresetGroups.includes(preset.group)) {

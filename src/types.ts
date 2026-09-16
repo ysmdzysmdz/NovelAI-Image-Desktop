@@ -1187,19 +1187,9 @@ export interface PositivePromptPreset {
   id: string;
   name: string;
   prompt: string;
+  negativePrompt?: string;
   createdAt: string;
   previewImages?: StylePromptPreviewImage[];
-}
-
-/** A reusable text fragment inserted into the prompt being edited. Unlike a
- * positive prompt preset it never replaces the complete positive prompt and
- * carries no preview images or generation state. */
-export interface PromptChunk {
-  id: string;
-  name: string;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export type ReferencePresetKind = "vibe" | "precise";
@@ -1482,24 +1472,18 @@ export interface AppSettings {
   // Saved/locked style + negative prompts. When locked, they persist across
   // sessions and are protected from reset / template overwrites.
   lockStylePrompt: boolean;
-  lockNegativePrompt: boolean;
   savedStylePrompt: string;
-  savedNegativePrompt: string;
   // Filename template for saved images. Tokens: {date} {time} {seq} {seed} {model} {ext}
   imageNameTemplate: string;
   // Prompt templates
   promptTemplates: PromptTemplate[];
   // Named style-prompt presets available from the generation panel.
   stylePromptPresets: StylePromptPreset[];
-  characterPromptPresets?: import('./character-presets').CharacterPromptPreset[];
   // Stored separately so empty user-created groups survive restarts.
   stylePromptPresetGroups: string[];
   // Positive-only reusable prompt presets shared by Generate and compatible
   // artist-string tools. Optional images are view-only notes (maximum three).
   positivePromptPresets: PositivePromptPreset[];
-  // Small reusable phrases inserted into any positive/character prompt. These
-  // are intentionally stored separately from whole-prompt presets.
-  promptChunks: PromptChunk[];
   lastGenerationState: LastGenerationState | null;
   // Per-tool opt-out for restoring lastGenerationState across restarts.
   // All default true (today's behavior); turning one off means that tool
@@ -1978,10 +1962,6 @@ export interface NaiDesktopApi {
     offset: number,
     limit: number,
   ) => Promise<ArtistStyleCatalogResult>;
-  translate: (
-    text: string,
-    target?: string,
-  ) => Promise<{ ok: boolean; text?: string; error?: string }>;
   checkUpdate: () => Promise<UpdateInfo>;
   isPortable: () => Promise<boolean>;
   downloadUpdate: () => Promise<{ ok: boolean; message: string }>;

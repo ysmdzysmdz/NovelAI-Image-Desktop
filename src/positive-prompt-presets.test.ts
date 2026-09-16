@@ -40,3 +40,10 @@ describe("positive prompt presets", () => {
     expect(positivePromptPresetStorageId("abc")).toBe("positive-prompt-abc");
   });
 });
+
+it("distinguishes negative prompts and treats legacy missing negatives as empty", () => {
+  const base = {name: "Pair", prompt: " blue coat "};
+  expect(samePositivePromptPreset(base, {...base, negativePrompt: ""})).toBe(true);
+  expect(samePositivePromptPreset(base, {...base, negativePrompt: "red coat"})).toBe(false);
+  expect(samePositivePromptPreset({...base, negativePrompt: " red "}, {...base, negativePrompt: "red"})).toBe(false);
+});

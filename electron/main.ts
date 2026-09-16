@@ -59,7 +59,6 @@ import {
   searchTagServer,
   suggestTags,
   testTagServer,
-  translateText,
   upscaleImg,
   verifyToken,
 } from "./ipc/nai";
@@ -1103,9 +1102,6 @@ function registerIpc() {
   ipcMain.handle("resource-database:clear-cache", () => clearResourceQueryCache());
   ipcMain.handle("resource-database:related-tags", (_event, tags: string[], limit?: number) =>
     relatedResourceTags(Array.isArray(tags) ? tags : [], limit),
-  );
-  ipcMain.handle("nai:translate", (_event, text: string, target?: string) =>
-    translateText(text, target),
   );
   ipcMain.handle("nai:cancel", () => cancelGeneration());
 

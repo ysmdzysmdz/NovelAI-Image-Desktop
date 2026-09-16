@@ -521,8 +521,8 @@ interface AppState {
   // Character Prompt
   addCharCaption: () => void;
   removeCharCaption: (id: string) => void;
+  moveCharCaption: (id: string, direction: -1 | 1) => void;
   updateCharCaption: (id: string, patch: Partial<Omit<CharCaption, "id">>) => void;
-  clearCharCaptions: () => void;
   setCharCaptions: (captions: CharCaptionItem[]) => void;
   // Batch img2img project
   setBatchRedraw: (updater: (prev: BatchRedrawProject) => BatchRedrawProject) => void;
@@ -1207,7 +1207,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     // Locks only protect fields from template/reset overwrites; persistence uses lastGenerationState.
     const restored: Partial<GenerateParams> = {};
     if (settings.lockStylePrompt) restored.stylePrompt = settings.savedStylePrompt ?? "";
-    if (settings.lockNegativePrompt) restored.negativePrompt = settings.savedNegativePrompt ?? "";
     set((state) => ({ params: { ...state.params, ...restored } }));
     set({
       bootDone: true,
@@ -1785,8 +1784,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     persistGenerationState(get);
   },
 
-  clearCharCaptions() {
-    set({ charCaptions: [] });
+  moveCharCaption(id, direction) {
+    const captions = [...get().charCaptions];
+    const index = captions.findIndex((caption) => caption.id === id);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= captions.length) return;
+    [captions[index], captions[target]] = [captions[target], captions[index]];
+    set({ charCaptions: captions });
     persistGenerationState(get);
   },
 
