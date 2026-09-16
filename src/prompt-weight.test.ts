@@ -34,9 +34,10 @@ describe("serializeWeightedTag", () => {
 });
 
 describe("formatMultiplier", () => {
-  it("is empty at neutral and signed elsewhere", () => {
-    expect(formatMultiplier(0)).toBe("");
+  it("always displays two decimals, including neutral", () => {
+    expect(formatMultiplier(0)).toBe("×1.00");
     expect(formatMultiplier(1)).toBe("×1.05");
+    expect(formatMultiplier(-1)).toBe("×0.95");
   });
 });
 

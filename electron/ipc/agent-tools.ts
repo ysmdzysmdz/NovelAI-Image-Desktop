@@ -22,7 +22,6 @@ import {
   applyAgentPromptLocks,
   buildAgentGenerationInput,
   defaultAgentInpaintModel,
-  resolveAgentPromptLocks,
 } from "../../src/agent/generation-input";
 import {
   DEFAULT_AUGMENT_OPTIONS,
@@ -219,9 +218,7 @@ function generationInput(request: AgentToolBridgeRequest, args: Record<string, u
       return readBase64(attachment.filePath);
     },
   );
-  result.params = applyAgentPromptLocks(result.params, resolveAgentPromptLocks({
-    ...(settings.lockStylePrompt ? { stylePrompt: settings.savedStylePrompt } : {}),
-  }, request.promptLocks));
+  result.params = applyAgentPromptLocks(result.params, request.promptLocks ?? {});
   return result;
 }
 
@@ -288,7 +285,6 @@ export async function executeAgentTool(
           params,
           modelMode: settings.modelMode,
           generationGroupId: settings.generationGroupId,
-          lockedStylePrompt: settings.lockStylePrompt ? settings.savedStylePrompt : "",
           streamPreviewEnabled: settings.streamPreviewEnabled,
           referenceCapabilities: {
             maxCharacterPrompts: maxNAICharacterPrompts(params.model),

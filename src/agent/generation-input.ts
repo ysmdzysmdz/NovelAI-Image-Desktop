@@ -32,7 +32,7 @@ export interface AgentPromptLocks {
   negativePrompt?: string;
 }
 
-/** Keep the Studio's explicit prompt locks authoritative over model arguments. */
+/** Keep trusted caller-owned prompt values authoritative over model arguments. */
 export function applyAgentPromptLocks(
   params: GenerateParams,
   locks: AgentPromptLocks,
@@ -42,15 +42,6 @@ export function applyAgentPromptLocks(
     ...(locks.stylePrompt !== undefined ? { stylePrompt: locks.stylePrompt } : {}),
     ...(locks.negativePrompt !== undefined ? { negativePrompt: locks.negativePrompt } : {}),
   };
-}
-
-/** A trusted operation-specific lock set replaces, rather than merges with,
- * Studio-wide locks. Empty strings are intentional and must remain empty. */
-export function resolveAgentPromptLocks(
-  studioLocks: AgentPromptLocks,
-  operationLocks?: AgentPromptLocks,
-): AgentPromptLocks {
-  return operationLocks ?? studioLocks;
 }
 
 /** Match a generation model to its compatible NovelAI inpaint endpoint. */

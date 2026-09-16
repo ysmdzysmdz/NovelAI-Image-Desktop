@@ -666,8 +666,8 @@ describe("desktop UI consistency guards", () => {
 
   it("keeps compact prompt and tavern controls easy to hit without changing layout", () => {
     const css = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
-    expect(css).toMatch(/\.lock-btn,\s*button\.prompt-chip-head,\s*\.tavern-image-status > button\s*\{\s*position:\s*relative;/s);
-    expect(css).toMatch(/\.lock-btn::after,\s*button\.prompt-chip-head::after,\s*\.tavern-image-status > button::after\s*\{[^}]*content:\s*"";[^}]*position:\s*absolute;[^}]*inset:\s*-4px 0;/s);
+    expect(css).toMatch(/button\.prompt-chip-head,\s*\.tavern-image-status > button\s*\{\s*position:\s*relative;/s);
+    expect(css).toMatch(/button\.prompt-chip-head::after,\s*\.tavern-image-status > button::after\s*\{[^}]*content:\s*"";[^}]*position:\s*absolute;[^}]*inset:\s*-4px 0;/s);
   });
 
   it("names high stacking layers by height instead of misleading dialog semantics", () => {

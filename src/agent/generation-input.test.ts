@@ -4,7 +4,6 @@ import {
   applyAgentPromptLocks,
   buildAgentGenerationInput,
   defaultAgentInpaintModel,
-  resolveAgentPromptLocks,
 } from "./generation-input";
 
 describe("agent generation input", () => {
@@ -86,7 +85,7 @@ describe("agent generation input", () => {
     }, {}, () => "base64")).toThrow("不支持精准参考图");
   });
 
-  it("keeps explicit Studio locks authoritative", () => {
+  it("keeps trusted caller-owned prompt values authoritative", () => {
     const params = applyAgentPromptLocks({
       ...DEFAULT_PARAMS,
       stylePrompt: "model style",
@@ -100,11 +99,8 @@ describe("agent generation input", () => {
     expect(params.negativePrompt).toBe("locked negative");
   });
 
-  it("lets Tavern right-panel locks replace Studio locks, including intentional blanks", () => {
-    const locks = resolveAgentPromptLocks(
-      { stylePrompt: "studio style", negativePrompt: "studio negative" },
-      { stylePrompt: "", negativePrompt: "tavern negative" },
-    );
+  it("preserves intentional blanks in Tavern right-panel prompts", () => {
+    const locks = { stylePrompt: "", negativePrompt: "tavern negative" };
     expect(locks).toEqual({ stylePrompt: "", negativePrompt: "tavern negative" });
     expect(applyAgentPromptLocks(DEFAULT_PARAMS, locks)).toMatchObject({
       stylePrompt: "",

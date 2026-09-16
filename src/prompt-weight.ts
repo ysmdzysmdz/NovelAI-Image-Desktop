@@ -55,9 +55,8 @@ export function weightMultiplier(level: number): number {
   return Math.pow(PER_BRACE, level);
 }
 
-/** Human-readable multiplier like "×1.16" / "×0.91" / "" for neutral. */
+/** Always show two decimals, including the neutral multiplier "×1.00". */
 export function formatMultiplier(level: number): string {
-  if (level === 0) return "";
   return `×${weightMultiplier(level).toFixed(2)}`;
 }
 

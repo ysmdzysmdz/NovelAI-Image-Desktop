@@ -725,10 +725,6 @@ type GeneratePanelText = {
     stylePresetDropImages: string;
     stylePresetImagesImported: string;
     stylePresetImageLimit: string;
-    locked: string;
-    lock: string;
-    lockSavedTitle: string;
-    lockCurrentTitle: string;
     positivePrompt: string;
     negativePrompt: string;
     positivePlaceholder: string;
@@ -796,10 +792,6 @@ const GENERATE_PANEL_TEXT = {
       stylePresetDropImages: "将图片拖到这里，或点击选择图片",
       stylePresetImagesImported: "已导入 {count} 张风格参考图。",
       stylePresetImageLimit: "该风格已达到 3 张图片上限。",
-      locked: "已锁定",
-      lock: "锁定",
-      lockSavedTitle: "已锁定：重置/模板不会改动，重启保留。点击解锁",
-      lockCurrentTitle: "锁定并保存当前提示词，使其固定不变",
       positivePrompt: "正面提示词",
       negativePrompt: "负面提示词",
       positivePlaceholder: "输入正面提示词...",
@@ -867,10 +859,6 @@ const GENERATE_PANEL_TEXT = {
       stylePresetDropImages: "將圖片拖到這裡，或點擊選擇圖片",
       stylePresetImagesImported: "已匯入 {count} 張風格參考圖。",
       stylePresetImageLimit: "此風格已達到 3 張圖片上限。",
-      locked: "已鎖定",
-      lock: "鎖定",
-      lockSavedTitle: "已鎖定：重置/範本不會改動，重啟保留。點擊解鎖",
-      lockCurrentTitle: "鎖定並保存目前提示詞，使其固定不變",
       positivePrompt: "正面提示詞",
       negativePrompt: "負面提示詞",
       positivePlaceholder: "輸入正面提示詞...",
@@ -938,11 +926,6 @@ const GENERATE_PANEL_TEXT = {
       stylePresetDropImages: "Drop images here, or click to choose files",
       stylePresetImagesImported: "Imported {count} style reference image(s).",
       stylePresetImageLimit: "This style already has the 3-image maximum.",
-      locked: "Locked",
-      lock: "Lock",
-      lockSavedTitle:
-        "Locked: resets/templates will not change it, and it persists after restart. Click to unlock.",
-      lockCurrentTitle: "Lock and save the current prompt so it stays fixed.",
       positivePrompt: "Positive Prompt",
       negativePrompt: "Negative Prompt",
       positivePlaceholder: "Enter positive prompt...",
@@ -1013,11 +996,6 @@ const GENERATE_PANEL_TEXT = {
       stylePresetDropImages: "画像をここにドロップするか、クリックして選択",
       stylePresetImagesImported: "スタイル参考画像を{count}枚読み込みました。",
       stylePresetImageLimit: "このスタイルは3枚の上限に達しています。",
-      locked: "ロック中",
-      lock: "ロック",
-      lockSavedTitle:
-        "ロック中：リセット/テンプレートで変更されず、再起動後も保持されます。クリックで解除。",
-      lockCurrentTitle: "現在のプロンプトをロックして固定します。",
       positivePrompt: "ポジティブプロンプト",
       negativePrompt: "ネガティブプロンプト",
       positivePlaceholder: "ポジティブプロンプトを入力...",
@@ -1087,11 +1065,6 @@ const GENERATE_PANEL_TEXT = {
       stylePresetDropImages: "이미지를 여기에 놓거나 클릭하여 선택하세요",
       stylePresetImagesImported: "스타일 참조 이미지 {count}장을 가져왔습니다.",
       stylePresetImageLimit: "이 스타일은 이미지 3장 한도에 도달했습니다.",
-      locked: "잠김",
-      lock: "잠금",
-      lockSavedTitle:
-        "잠김: 초기화/템플릿으로 바뀌지 않고 재시작 후에도 유지됩니다. 클릭하면 해제됩니다.",
-      lockCurrentTitle: "현재 프롬프트를 잠그고 저장해 고정합니다.",
       positivePrompt: "긍정 프롬프트",
       negativePrompt: "부정 프롬프트",
       positivePlaceholder: "긍정 프롬프트 입력...",
@@ -1747,8 +1720,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "prompt.autocompleteOffToast": "已关闭输入提词",
     "prompt.modeFurryToast": "已切换到 Furry 模式",
     "prompt.modeAnimeToast": "已切换到动漫模式",
-    "prompt.lockedToast": "已锁定并保存为默认（重置/模板不会改动）",
-    "prompt.unlockedToast": "已解锁",
     "prompt.emptyTranslate": "提示词为空，无需翻译",
     "prompt.alreadyEnglish": "当前提示词已是英文",
     "prompt.translatePartialFailed":
@@ -2038,8 +2009,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "prompt.autocompleteOffToast": "已關閉輸入提詞",
     "prompt.modeFurryToast": "已切換到 Furry 模式",
     "prompt.modeAnimeToast": "已切換到動漫模式",
-    "prompt.lockedToast": "已鎖定並保存為預設（重置/範本不會改動）",
-    "prompt.unlockedToast": "已解鎖",
     "prompt.emptyTranslate": "提示詞為空，無需翻譯",
     "prompt.alreadyEnglish": "目前提示詞已是英文",
     "prompt.translatePartialFailed":
@@ -2342,9 +2311,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "prompt.autocompleteOffToast": "Input autocomplete disabled",
     "prompt.modeFurryToast": "Switched to Furry mode",
     "prompt.modeAnimeToast": "Switched to Anime mode",
-    "prompt.lockedToast":
-      "Locked and saved as default; resets/templates will not change it",
-    "prompt.unlockedToast": "Unlocked",
     "prompt.emptyTranslate": "Prompt is empty; no translation needed",
     "prompt.alreadyEnglish": "The current prompt is already English",
     "prompt.translatePartialFailed":
@@ -2649,9 +2615,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "prompt.autocompleteOffToast": "入力補完を無効にしました",
     "prompt.modeFurryToast": "Furry モードに切り替えました",
     "prompt.modeAnimeToast": "アニメモードに切り替えました",
-    "prompt.lockedToast":
-      "ロックして既定値として保存しました（リセット/テンプレートでは変更されません）",
-    "prompt.unlockedToast": "ロック解除しました",
     "prompt.emptyTranslate": "プロンプトが空です。翻訳不要です",
     "prompt.alreadyEnglish": "現在のプロンプトはすでに英語です",
     "prompt.translatePartialFailed":
@@ -2956,9 +2919,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "prompt.autocompleteOffToast": "입력 자동완성 꺼짐",
     "prompt.modeFurryToast": "Furry 모드로 전환됨",
     "prompt.modeAnimeToast": "애니메이션 모드로 전환됨",
-    "prompt.lockedToast":
-      "잠그고 기본값으로 저장됨(초기화/템플릿이 변경하지 않음)",
-    "prompt.unlockedToast": "잠금 해제됨",
     "prompt.emptyTranslate": "프롬프트가 비어 있어 번역할 필요가 없습니다",
     "prompt.alreadyEnglish": "현재 프롬프트는 이미 영어입니다",
     "prompt.translatePartialFailed":

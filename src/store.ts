@@ -1204,10 +1204,6 @@ export const useAppStore = create<AppState>((set, get) => ({
           : state.augmentOptions,
       }));
     }
-    // Locks only protect fields from template/reset overwrites; persistence uses lastGenerationState.
-    const restored: Partial<GenerateParams> = {};
-    if (settings.lockStylePrompt) restored.stylePrompt = settings.savedStylePrompt ?? "";
-    set((state) => ({ params: { ...state.params, ...restored } }));
     set({
       bootDone: true,
       settings,

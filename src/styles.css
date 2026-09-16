@@ -6407,32 +6407,13 @@ button.prompt-chip-head {
 .theme-dark .model-mode-switch button,
 .theme-dark .seed-mode-switch button { background: rgba(23, 20, 42, 0.55); }
 
-/* ── Lock (save/pin) button for style + negative prompts ─────────────────────── */
+/* Prompt field labels */
 .field-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.lock-btn {
-  border: 1px solid rgba(124, 58, 237, 0.2);
-  border-radius: var(--radius-md);
-  padding: 2px 8px;
-  background: rgba(255, 255, 255, 0.6);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.lock-btn:hover { border-color: rgba(124, 58, 237, 0.45); color: var(--accent); }
-.lock-btn.locked {
-  background: rgba(245, 158, 11, 0.16);
-  border-color: rgba(245, 158, 11, 0.5);
-  color: #b45309;
-}
-.theme-dark .lock-btn { background: rgba(23, 20, 42, 0.55); }
-.theme-dark .lock-btn.locked { color: #fbbf24; }
-
 .style-preset-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -6930,6 +6911,8 @@ button.prompt-chip-head {
 .weight-editor-hint { font-size: 11px; color: var(--text-muted); margin-bottom: 8px; }
 .weight-tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .weight-tag {
+  flex: 0 0 auto;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -6942,6 +6925,7 @@ button.prompt-chip-head {
 .weight-tag.up { border-color: rgba(16, 185, 129, 0.5); background: rgba(16,185,129,0.08); }
 .weight-tag.down { border-color: rgba(239, 68, 68, 0.5); background: rgba(239,68,68,0.07); }
 .weight-tag-core {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -6954,7 +6938,25 @@ button.prompt-chip-head {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.weight-tag-core em { font-style: normal; font-size: 10px; color: var(--accent); font-weight: 800; }
+.weight-tag-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.weight-tag-core em {
+  flex: 0 0 5ch;
+  min-width: 5ch;
+  margin-right: 4px;
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--accent);
+  font-weight: 800;
+  text-align: right;
+}
+.weight-tag .weight-btn { flex: 0 0 22px; }
 .weight-btn {
   width: 22px;
   height: 22px;
@@ -18139,12 +18141,10 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
 /* Preserve the compact visuals while giving short controls a reliable vertical
    hit area. Horizontal expansion stays at zero so adjacent status buttons never
    steal one another's clicks. */
-.lock-btn,
 button.prompt-chip-head,
 .tavern-image-status > button {
   position: relative;
 }
-.lock-btn::after,
 button.prompt-chip-head::after,
 .tavern-image-status > button::after {
   content: "";

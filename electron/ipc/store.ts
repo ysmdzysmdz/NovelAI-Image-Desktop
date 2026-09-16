@@ -239,8 +239,6 @@ export function defaultSettings(): AppSettings {
     activeHistoryGroupId: "",
     generationGroupId: "",
     modelMode: "anime" as const,
-    lockStylePrompt: false,
-    savedStylePrompt: "",
     imageNameTemplate: "{date}_{seq}_{model}",
     promptTemplates: [],
     stylePromptPresets: [],

@@ -756,7 +756,6 @@ function AdvancedParamsModal({ onClose }: { onClose: () => void }) {
           <Button
             onClick={() => {
               for (const [key, value] of Object.entries(DEFAULT_PARAMS) as [keyof GenerateParams, any][]) {
-                if (key === "stylePrompt" && settings?.lockStylePrompt) continue;
                 setParam(key, value);
               }
             }}
@@ -1122,8 +1121,8 @@ function PromptTools({ promptValue, setPromptValue, positiveValue, negativeValue
                 <button type="button" className="weight-btn" title={generateText.prompt.decreaseWeight} onClick={() => bumpWeight(i, -1)}><Icon name="minus" /></button>
                 <button type="button" className="weight-btn" title={generateText.prompt.increaseWeight} onClick={() => bumpWeight(i, 1)}><Icon name="plus" /></button>
                 <span className="weight-tag-core" title={wt.raw}>
-                  {wt.core || generateText.prompt.emptyTag}
-                  {wt.level !== 0 && <em>{formatMultiplier(wt.level)}</em>}
+                  <span className="weight-tag-text">{wt.core || generateText.prompt.emptyTag}</span>
+                  <em>{formatMultiplier(wt.level)}</em>
                 </span>
               </div>
             ))}
@@ -1623,6 +1622,7 @@ function PromptAndParams({
   const refreshSettings = useAppStore((state) => state.refreshSettings);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showVibeModal, setShowVibeModal] = useState(false);
+  const populatedCharacterCount = charCaptions.filter((character) => character.prompt.trim() || character.negativePrompt?.trim()).length;
   const [promptSection, setPromptSection] = useState<"settings" | "basic" | "characters">("basic");
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const [selectedStylePresetId, setSelectedStylePresetId] = useState("");
@@ -1815,7 +1815,7 @@ function PromptAndParams({
     if (!preset) return;
     setStylePresetMenuOpen(false);
     setHoveredStylePresetId("");
-    setLockedAwareParam("stylePrompt", preset.prompt);
+    setParam("stylePrompt", preset.prompt);
     setToast(f("prompt.stylePresetApplied", { name: preset.name }));
   }
 
@@ -2040,33 +2040,6 @@ function PromptAndParams({
     setToast(mode === "furry" ? t("prompt.modeFurryToast") : t("prompt.modeAnimeToast"));
   }
 
-  // Save + lock the style / negative prompt so it persists and survives
-  // resets / template applies.
-  async function toggleLock() {
-    const lockKey = "lockStylePrompt";
-    const savedKey = "savedStylePrompt";
-    const next = !(settings?.[lockKey] ?? false);
-    if (next) {
-      await window.naiDesktop.setSetting(savedKey, params.stylePrompt);
-    }
-    await window.naiDesktop.setSetting(lockKey, next);
-    await refreshSettings();
-    setToast(next ? t("prompt.lockedToast") : t("prompt.unlockedToast"));
-  }
-  // Keep the saved copy in sync while a field is locked.
-  function setLockedAwareParam(key: "stylePrompt" | "positivePrompt" | "negativePrompt", value: string) {
-    if (key === "positivePrompt") {
-      setPositivePromptValue(value);
-      return;
-    }
-    setParam(key, value);
-    if (key === "stylePrompt" && settings?.lockStylePrompt) {
-      void window.naiDesktop.setSetting("savedStylePrompt", value);
-
-    }
-  }
-  const styleLocked = settings?.lockStylePrompt ?? false;
-
   return (
     <>
       <div className="seed-mode-switch">
@@ -2097,14 +2070,6 @@ function PromptAndParams({
       <label className="field">
         <span className="field-label-row">
           {generateText.prompt.stylePrompt}
-          <button
-            type="button"
-            className={clsx("lock-btn", styleLocked && "locked")}
-            title={styleLocked ? generateText.prompt.lockSavedTitle : generateText.prompt.lockCurrentTitle}
-            onClick={() => void toggleLock()}
-          >
-            {styleLocked ? <><Icon name="lock" /> {generateText.prompt.locked}</> : <><Icon name="unlock" /> {generateText.prompt.lock}</>}
-          </button>
         </span>
         <input
           ref={stylePresetPickerRef}
@@ -2115,7 +2080,7 @@ function PromptAndParams({
           onFocus={openStylePresetMenu}
           onClick={openStylePresetMenu}
           onKeyDown={(event) => { if (event.key === "Escape") { setStylePresetMenuOpen(false); setHoveredStylePresetId(""); } }}
-          onChange={(e) => { setLockedAwareParam("stylePrompt", e.target.value); openStylePresetMenu(); }}
+          onChange={(e) => { setParam("stylePrompt", e.target.value); openStylePresetMenu(); }}
         />
       </label>
       <div className="style-preset-row">
@@ -2255,7 +2220,7 @@ function PromptAndParams({
       <div className="prompt-tabs prompt-section-tabs">
         <button type="button" className={clsx(promptSection === "settings" && "active")} onClick={() => setPromptSection("settings")}>设置及信息</button>
         <button type="button" className={clsx(promptSection === "basic" && "active")} onClick={() => setPromptSection("basic")}>基本提示词</button>
-        <button type="button" className={clsx(promptSection === "characters" && "active")} onClick={() => setPromptSection("characters")}>角色提示词{charCaptions.length > 0 ? ` · ${charCaptions.length}` : ""}</button>
+        <button type="button" className={clsx(promptSection === "characters" && "active")} onClick={() => setPromptSection("characters")}>角色提示词{populatedCharacterCount > 0 ? ` · ${populatedCharacterCount}` : ""}</button>
       </div>
       {promptSection === "characters" && <CharCaptionsPanel />}
       {promptSection === "basic" && <>

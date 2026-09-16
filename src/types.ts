@@ -1469,10 +1469,6 @@ export interface AppSettings {
   generationGroupId: string;
   // Anime vs Furry model family (official site offers both; anime is default).
   modelMode: ModelMode;
-  // Saved/locked style + negative prompts. When locked, they persist across
-  // sessions and are protected from reset / template overwrites.
-  lockStylePrompt: boolean;
-  savedStylePrompt: string;
   // Filename template for saved images. Tokens: {date} {time} {seq} {seed} {model} {ext}
   imageNameTemplate: string;
   // Prompt templates

@@ -407,7 +407,7 @@ export interface AgentToolBridgeRequest {
   sessionId?: string;
   callId?: string;
   /** Trusted caller-owned prompt values. Tavern generation uses this to keep
-   * its right-panel style/negative fields independent from Studio locks. */
+   * its right-panel style/negative fields authoritative over model arguments. */
   promptLocks?: {
     stylePrompt?: string;
     negativePrompt?: string;
