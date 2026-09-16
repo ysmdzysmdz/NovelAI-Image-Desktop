@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { Icon } from "../components/icons";
 import { IconText } from "../components/ui";
@@ -9,10 +9,32 @@ const DOCS_URL = "https://docs.novelai.net/en/image/";
 const APP_ICON_URL = "./icon.png";
 
 export function AppTitleBar() {
+  const titleBarRef = useRef<HTMLElement>(null);
+  const nativeControls = window.naiDesktop.platform === "win32";
   const account = useAppStore((state) => state.account);
   const refreshAccount = useAppStore((state) => state.refreshAccount);
   const language = useAppStore((state) => state.settings?.language);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
+
+  useEffect(() => {
+    const titleBar = titleBarRef.current;
+    if (!nativeControls || !titleBar) return;
+    let previous = "";
+    const syncOverlay = () => {
+      const symbolColor = document.documentElement.classList.contains("theme-dark") ? "#e5e5ef" : "#454052";
+      const height = Math.max(24, Math.min(100, Math.round(titleBar.getBoundingClientRect().height)));
+      const key = `${symbolColor}:${height}`;
+      if (key === previous) return;
+      previous = key;
+      void window.naiDesktop.setTitleBarOverlay({ symbolColor, height }).catch(console.error);
+    };
+    const themeObserver = new MutationObserver(syncOverlay);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    const sizeObserver = new ResizeObserver(syncOverlay);
+    sizeObserver.observe(titleBar);
+    syncOverlay();
+    return () => { themeObserver.disconnect(); sizeObserver.disconnect(); };
+  }, [nativeControls]);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("uiCapture") === "opusUsage") return;
@@ -24,7 +46,7 @@ export function AppTitleBar() {
   }, [account.hasToken, account.tierLevel, refreshAccount]);
 
   return (
-    <header className="title-bar">
+    <header ref={titleBarRef} className={clsx("title-bar", nativeControls && "title-bar-native")}>
       <div className="window-title">
         <img className="title-icon" src={APP_ICON_URL} alt="" />
       </div>
@@ -34,13 +56,13 @@ export function AppTitleBar() {
           ? `${account.tierName ?? t("title.connected")} · Anlas ${account.anlasBalance ?? t("common.unknown")}${account.stale ? t("title.cached") : ""}`
           : t("title.notConnected")}
       </div>
-      <div className="window-controls">
+      {!nativeControls && <div className="window-controls">
         <button aria-label="Minimize" onClick={() => window.naiDesktop.minimize()}><Icon name="minimize" /></button>
         <button aria-label="Maximize" onClick={() => window.naiDesktop.maximize()}><Icon name="maximize" /></button>
         <button aria-label="Close" className="close" onClick={() => window.naiDesktop.close()}>
           <Icon name="close" />
         </button>
-      </div>
+      </div>}
     </header>
   );
 }

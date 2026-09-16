@@ -1963,6 +1963,7 @@ export interface NaiDesktopApi {
   downloadUpdate: () => Promise<{ ok: boolean; message: string }>;
   installUpdate: () => Promise<void>;
   onUpdateEvent: (callback: (event: UpdateProgressEvent) => void) => () => void;
+  setTitleBarOverlay: (options: { symbolColor: string; height: number }) => Promise<void>;
   minimize: () => Promise<void>;
   maximize: () => Promise<void>;
   close: () => Promise<void>;

@@ -348,7 +348,12 @@ function createWindow() {
     minWidth: 1120,
     minHeight: 720,
     show: false,
-    frame: false,
+    ...(process.platform === "win32"
+      ? {
+          titleBarStyle: "hidden" as const,
+          titleBarOverlay: { color: "#00000000", symbolColor: "#333333", height: 38 },
+        }
+      : { frame: false }),
     backgroundColor: "#f0eff9",
     title: "NovelAI Image Desktop",
     icon: iconPath,
@@ -1368,6 +1373,12 @@ function registerIpc() {
     return { ok: true };
   });
 
+  ipcMain.handle("window:setTitleBarOverlay", (event, options: { symbolColor: string; height: number }) => {
+    if (process.platform !== "win32" || !mainWindow || event.sender !== mainWindow.webContents) return;
+    if (!options || !/^#[0-9a-f]{6}$/i.test(options.symbolColor)
+      || !Number.isInteger(options.height) || options.height < 24 || options.height > 100) return;
+    mainWindow.setTitleBarOverlay({ color: "#00000000", symbolColor: options.symbolColor, height: options.height });
+  });
   ipcMain.handle("window:minimize", () => mainWindow?.minimize());
   ipcMain.handle("window:maximize", () => {
     if (!mainWindow) return;

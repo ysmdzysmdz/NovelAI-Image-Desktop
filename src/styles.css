@@ -256,6 +256,10 @@ button { user-select: none; }
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
 }
+.title-bar.title-bar-native {
+  /* Reserve the native caption controls, including Windows DPI-dependent sizing. */
+  padding-right: max(138px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))));
+}
 .window-title {
   display: flex;
   align-items: center;
