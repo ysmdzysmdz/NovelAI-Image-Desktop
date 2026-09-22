@@ -431,11 +431,6 @@ function createWindow() {
           })()`);
           await new Promise((resolve) => setTimeout(resolve, 1200));
           await new Promise((resolve) => setTimeout(resolve, 450));
-          if (normalizedUiCapturePath.includes("/dark/")) {
-            await mainWindow?.webContents.executeJavaScript(
-              "document.documentElement.classList.add('theme-dark')",
-            );
-          }
           if (normalizedUiCapturePath.includes("settings-") && normalizedUiCapturePath.includes("-bottom")) {
             const scrollSettingsBottom = () => mainWindow?.webContents.executeJavaScript(`new Promise((resolve) => {
               const startedAt = Date.now();
@@ -659,9 +654,6 @@ function createWindow() {
   if (isDev) {
     void mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL!);
   } else {
-    const captureTheme = normalizedUiCapturePath.includes("/dark/")
-      ? "dark"
-      : normalizedUiCapturePath.includes("/mist/") ? "mist" : "light";
     const captureTab = [
       ["01-generate", "generate"],
       ["02-inpaint", "inpaint"],
@@ -724,7 +716,7 @@ function createWindow() {
     void mainWindow.loadFile(
       path.join(__dirname, "../../dist/index.html"),
       uiCapturePath
-        ? { query: { uiCapture: captureSurface, uiTheme: captureTheme, uiSettingsSection: captureSettingsSection ?? "", uiCatalogState: captureCatalogState, uiPresetSection: capturePresetSection, uiSelectOpen: normalizedUiCapturePath.includes("select-open") ? "1" : "0", uiPresetPicker: normalizedUiCapturePath.includes("preset-picker") ? "1" : "0", uiPresetCreate: normalizedUiCapturePath.includes("preset-create") ? "1" : "0", uiStylePresetOpen: normalizedUiCapturePath.includes("style-preset-menu") || normalizedUiCapturePath.includes("style-preset-images") ? "1" : "0", uiStylePresetActions: normalizedUiCapturePath.includes("style-preset-actions") ? "1" : "0", uiStylePresetImages: normalizedUiCapturePath.includes("style-preset-images") ? "1" : "0" } }
+        ? { query: { uiCapture: captureSurface, uiSettingsSection: captureSettingsSection ?? "", uiCatalogState: captureCatalogState, uiPresetSection: capturePresetSection, uiSelectOpen: normalizedUiCapturePath.includes("select-open") ? "1" : "0", uiPresetPicker: normalizedUiCapturePath.includes("preset-picker") ? "1" : "0", uiPresetCreate: normalizedUiCapturePath.includes("preset-create") ? "1" : "0", uiStylePresetOpen: normalizedUiCapturePath.includes("style-preset-menu") || normalizedUiCapturePath.includes("style-preset-images") ? "1" : "0", uiStylePresetActions: normalizedUiCapturePath.includes("style-preset-actions") ? "1" : "0", uiStylePresetImages: normalizedUiCapturePath.includes("style-preset-images") ? "1" : "0" } }
         : undefined,
     );
   }

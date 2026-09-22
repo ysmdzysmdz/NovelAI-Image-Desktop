@@ -346,8 +346,8 @@ describe("desktop UI consistency guards", () => {
     const preview = fs.readFileSync(path.join(projectRoot, "src", "components", "WeightDistributionControls.tsx"), "utf8");
     const app = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
     const i18n = fs.readFileSync(path.join(projectRoot, "src", "i18n.ts"), "utf8");
-    expect(css.match(/--text-muted\s*:/g)).toHaveLength(3);
-    expect(css).toContain("--text-muted:     #736a82");
+    expect(css.match(/--text-muted\s*:/g)).toHaveLength(1);
+    expect(css).toContain("--text-muted:     #555e57");
     expect(css).toContain("--muted:          var(--text-muted)");
     expect(css).toContain("select:not(:disabled) { cursor: pointer; }");
     expect(preview).toContain('preserveAspectRatio="xMidYMid meet"');
@@ -384,7 +384,7 @@ describe("desktop UI consistency guards", () => {
     expect(css).not.toMatch(/font:\s*[^;]*var\(--font-sans/);
     expect(css).not.toMatch(/animation:\s*[^;]*var\(--ease-in-out/);
     expect(css.match(/^:root\s*\{/gm)).toHaveLength(1);
-    expect(css.match(/^\.theme-dark\s*\{/gm)).toHaveLength(1);
+    expect(css).not.toContain(".theme-dark");
   });
 
   it("keeps shorthand variables defined and theme tokens unique per scope", () => {
@@ -398,10 +398,8 @@ describe("desktop UI consistency guards", () => {
       }
     }
 
-    for (const selector of [":root", ".theme-dark"]) {
-      const pattern = selector === ":root"
-        ? /^:root\s*\{([^}]*)\}/gm
-        : /^\.theme-dark\s*\{([^}]*)\}/gm;
+    for (const selector of [":root"]) {
+      const pattern = /^:root\s*\{([^}]*)\}/gm;
       const blocks = [...css.matchAll(pattern)];
       expect(blocks, selector).toHaveLength(1);
       const names = [...blocks[0][1].matchAll(/^\s*(--[\w-]+)\s*:/gm)].map((match) => match[1]);
@@ -529,7 +527,7 @@ describe("desktop UI consistency guards", () => {
     expect(css).not.toMatch(/\.persistent-tools-view\.is-hidden\s*\{[^}]*visibility\s+0s\s+\.?\d+s/s);
     expect(css).toMatch(/\.persistent-canvas-surface\s*>\s*\.canvas-area\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;/s);
     expect(tabs).toContain("startTransition(() => setActiveTab(value))");
-    expect(tabs).toContain("tab-active-indicator");
+    expect(tabs).toContain('aria-current={activeTab === value ? "page" : undefined}');
     expect(tabs).toContain("export default memo(AppTabBar)");
   });
 
@@ -561,8 +559,6 @@ describe("desktop UI consistency guards", () => {
   it("lets the tag comic workspace follow the active theme", () => {
     const css = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
     expect(css).toMatch(/\.tag-comic\s*\{[^}]*color:\s*var\(--text-primary\)[^}]*background:\s*var\(--bg-window\)/s);
-    expect(css).not.toMatch(/\.theme-dark \.tag-comic[^}]*background:\s*#fff/s);
-    expect(css).not.toMatch(/\.theme-dark \.tag-comic-(?:card|header|panel-editor)[^}]*background:\s*#fff/s);
   });
 
   it("keeps feature controls out of broad descendant sizing rules", () => {

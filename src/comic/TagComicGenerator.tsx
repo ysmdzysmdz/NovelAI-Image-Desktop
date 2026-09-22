@@ -1617,7 +1617,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
         </div>
         <div className="tag-comic-header-actions">
           {onBack && (
-            <Button variant="ghost" onClick={onBack}>
+            <Button className="tool-local-back" variant="ghost" onClick={onBack}>
               {text(language, "back")}
             </Button>
           )}

@@ -865,7 +865,7 @@ export default function V5ArtistWeightRepair({
           <h2>{drawMode ? text.drawPageTitle : text.title}</h2>
           <p>{drawMode ? text.drawPageSubtitle : text.subtitle}</p>
         </div>
-        <Button onClick={onBack}>{text.back}</Button>
+        <Button className="tool-local-back" onClick={onBack}>{text.back}</Button>
       </header>
 
       {!drawMode && (

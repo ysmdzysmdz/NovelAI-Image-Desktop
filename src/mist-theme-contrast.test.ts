@@ -6,11 +6,11 @@ import { describe, expect, it } from "vitest";
 
 type Rgb = { r: number; g: number; b: number; a?: number };
 
-function extractLastDarkThemeVariables(): Record<string, string> {
+function extractThemeVariables(): Record<string, string> {
   const css = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
-  const blocks = [...css.matchAll(/\.theme-dark\s*\{([^{}]*)\}/g)].map((match) => match[1] ?? "");
+  const blocks = [...css.matchAll(/:root\s*\{([^{}]*)\}/g)].map((match) => match[1] ?? "");
   const block = blocks.at(-1);
-  if (!block) throw new Error("Missing .theme-dark token block");
+  if (!block) throw new Error("Missing :root token block");
   const entries = [...block.matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/gi)].map((match) => [
     match[1],
     match[2].trim(),
@@ -60,9 +60,9 @@ function contrast(a: Rgb, b: Rgb): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-describe("desktop dark theme contrast", () => {
-  it("keeps the dark palette calm while preserving readable text contrast", () => {
-    const vars = extractLastDarkThemeVariables();
+describe("desktop mist theme contrast", () => {
+  it("preserves readable text on panel and input surfaces", () => {
+    const vars = extractThemeVariables();
     const window = parseRgb(vars["bg-window"]);
     const panel = composite(parseRgb(vars["bg-panel"]), window);
     const input = composite(parseRgb(vars["bg-input"]), window);
@@ -70,16 +70,9 @@ describe("desktop dark theme contrast", () => {
     const secondaryText = parseRgb(vars["text-secondary"]);
     const mutedText = parseRgb(vars["text-muted"]);
 
-    expect(luminance(window)).toBeLessThan(0.006);
-    expect(luminance(panel)).toBeLessThan(0.012);
-    expect(luminance(input)).toBeLessThan(0.008);
-
-    expect(primaryText.r).toBeLessThan(245);
-    expect(primaryText.g).toBeLessThan(245);
-    expect(primaryText.b).toBeLessThan(250);
-
     expect(contrast(primaryText, panel)).toBeGreaterThanOrEqual(10);
-    expect(contrast(secondaryText, panel)).toBeGreaterThanOrEqual(6);
-    expect(contrast(mutedText, panel)).toBeGreaterThanOrEqual(3);
+    expect(contrast(primaryText, input)).toBeGreaterThanOrEqual(10);
+    expect(contrast(secondaryText, panel)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(mutedText, panel)).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -1360,7 +1360,7 @@ export interface AppSettings {
   proxyForTranslate: boolean;
   /** Preferred app update/download mirror. The other source remains fallback. */
   updateSource: "github" | "gitee";
-  theme: "light" | "mist" | "dark" | "system";
+  theme: "mist";
   /** Explicit accessibility preference. It is intentionally independent from
    * Windows' generic animation-effects flag so performance tuning does not
    * silently disable every product transition. */

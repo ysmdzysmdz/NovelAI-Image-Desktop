@@ -1,6 +1,7 @@
 import { createElement, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import { getToolsHubText } from "./i18n";
 import { useAppStore } from "./store";
+import { Button } from "./components/ui";
 import { Icon, type IconName } from "./components/icons";
 
 type ToolScreenProps = { onBack: () => void };
@@ -156,10 +157,38 @@ export default function ToolsHub() {
     onPointerDown: () => warmTool(tool),
   }), [warmTool]);
 
-  const back = () => setActiveTool("hub");
+  const back = useCallback(() => setActiveTool("hub"), []);
+  useEffect(() => {
+    if (activeTool === "hub") return;
+    const handleBack = (event: MouseEvent) => {
+      // Chromium exposes the mouse Back side button as button 3.
+      // Check live tab state because tool pages remain mounted when hidden.
+      if (event.button !== 3 || useAppStore.getState().activeTab !== "tools") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "mouseup") back();
+    };
+    window.addEventListener("mousedown", handleBack, true);
+    window.addEventListener("mouseup", handleBack, true);
+    window.addEventListener("auxclick", handleBack, true);
+    return () => {
+      window.removeEventListener("mousedown", handleBack, true);
+      window.removeEventListener("mouseup", handleBack, true);
+      window.removeEventListener("auxclick", handleBack, true);
+    };
+  }, [activeTool, back]);
+  const backLabel = language === "en-US" ? "Back to tools"
+    : language === "zh-TW" ? "返回工具首頁"
+    : language === "ja-JP" ? "ツール一覧に戻る"
+    : language === "ko-KR" ? "도구 홈으로" : "返回工具首页";
   if (activeTool !== "hub") {
     const title = activeTool === "promptCodex" ? codexText.title : text.title;
     return (
+      <div className="tool-screen-shell">
+      <div className="tool-screen-navigation">
+        <Button className="tool-home-back" onClick={back}>← {backLabel}</Button>
+      </div>
+      <div className="tool-screen-content">
       <Suspense fallback={<ToolLoading title={title} />}>
         {activeTool === "comic" ? <TagComicGenerator onBack={back} /> : null}
         {activeTool === "redraw" ? <BatchRedraw onBack={back} /> : null}
@@ -168,6 +197,8 @@ export default function ToolsHub() {
         {activeTool === "v5ArtistRepair" ? <V5ArtistWeightRepair onBack={back} /> : null}
         {activeTool === "artistStringDraw" ? <ArtistStringWeightDraw onBack={back} /> : null}
       </Suspense>
+      </div>
+      </div>
     );
   }
 

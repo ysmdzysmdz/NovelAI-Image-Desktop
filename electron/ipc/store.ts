@@ -168,7 +168,7 @@ export function defaultSettings(): AppSettings {
     proxyForUpdate: true,
     proxyForTranslate: true,
     updateSource: "github",
-    theme: "light",
+    theme: "mist",
     reduceMotion: false,
     fontFamily: "",
     textareaFontSize: 0,
@@ -257,6 +257,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  settings.theme = "mist";
   settings.fontFamily = typeof settings.fontFamily === "string" ? settings.fontFamily.slice(0, 256) : defaults.fontFamily;
   settings.textareaFontSize = Number.isInteger(settings.textareaFontSize) && settings.textareaFontSize >= 10 && settings.textareaFontSize <= 32
     ? settings.textareaFontSize : defaults.textareaFontSize;
@@ -606,7 +607,7 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K]):
   if ((SENSITIVE_SETTING_KEYS as readonly string[]).includes(key)) credentialVault.forget(key);
   data.settings = {
     ...data.settings,
-    [key]: key === "language" ? normalizeLanguage(value) : value,
+    [key]: key === "theme" ? "mist" : key === "language" ? normalizeLanguage(value) : value,
   };
   writeStore(data);
   return data.settings[key];

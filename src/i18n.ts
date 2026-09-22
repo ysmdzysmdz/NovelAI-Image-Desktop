@@ -1205,16 +1205,9 @@ const SETTINGS_SECTION_TEXT = {
   "zh-CN": {
     appearance: {
       theme: "主题",
-      themeLight: "浅色",
       themeMist: "雾灰紫",
-      themeDark: "深色",
-      themeSystem: "跟随系统",
       reduceMotion: "减少动态效果",
       reduceMotionHint: "关闭页面转场、弹层和反馈动画。默认关闭，不跟随 Windows 的“动画效果”开关。",
-      workspaceLayout: "工作台布局",
-      resetWorkspace: "恢复默认分栏宽度",
-      workspaceHint:
-        "把左右两栏宽度恢复默认。也可直接在工作台拖动两栏之间的分隔条调整，双击分隔条或点其上的 ⟲ 也能恢复。",
     },
     language: {
       language: "界面语言",
@@ -1246,16 +1239,9 @@ const SETTINGS_SECTION_TEXT = {
   "zh-TW": {
     appearance: {
       theme: "主題",
-      themeLight: "淺色",
       themeMist: "霧灰紫",
-      themeDark: "深色",
-      themeSystem: "跟隨系統",
       reduceMotion: "減少動態效果",
       reduceMotionHint: "關閉頁面轉場、彈層與回饋動畫。預設關閉，不跟隨 Windows 的「動畫效果」開關。",
-      workspaceLayout: "工作台版面",
-      resetWorkspace: "恢復預設分欄寬度",
-      workspaceHint:
-        "把左右兩欄寬度恢復預設。也可直接在工作台拖動兩欄之間的分隔條調整，雙擊分隔條或點其上的 ⟲ 也能恢復。",
     },
     language: {
       language: "介面語言",
@@ -1287,16 +1273,9 @@ const SETTINGS_SECTION_TEXT = {
   "en-US": {
     appearance: {
       theme: "Theme",
-      themeLight: "Light",
       themeMist: "Misty Violet",
-      themeDark: "Dark",
-      themeSystem: "System",
       reduceMotion: "Reduce motion",
       reduceMotionHint: "Disable page, overlay, and feedback motion. Off by default and independent from Windows Animation effects.",
-      workspaceLayout: "Workspace Layout",
-      resetWorkspace: "Reset column widths",
-      workspaceHint:
-        "Restore the left and right workspace columns to their defaults. You can also drag the splitters directly, double-click a splitter, or click its ⟲ control.",
     },
     language: {
       language: "Interface language",
@@ -1333,16 +1312,9 @@ const SETTINGS_SECTION_TEXT = {
   "ja-JP": {
     appearance: {
       theme: "テーマ",
-      themeLight: "ライト",
       themeMist: "ミストバイオレット",
-      themeDark: "ダーク",
-      themeSystem: "システムに合わせる",
       reduceMotion: "モーションを減らす",
       reduceMotionHint: "ページ遷移、ポップアップ、フィードバックのアニメーションを無効にします。既定はオフで、Windows のアニメーション設定とは連動しません。",
-      workspaceLayout: "ワークスペース配置",
-      resetWorkspace: "列幅を初期値に戻す",
-      workspaceHint:
-        "左右の列幅を初期値に戻します。ワークスペースの区切り線をドラッグ、ダブルクリック、または ⟲ ボタンでも復元できます。",
     },
     language: {
       language: "表示言語",
@@ -1378,16 +1350,9 @@ const SETTINGS_SECTION_TEXT = {
   "ko-KR": {
     appearance: {
       theme: "테마",
-      themeLight: "라이트",
       themeMist: "미스트 바이올렛",
-      themeDark: "다크",
-      themeSystem: "시스템 설정",
       reduceMotion: "동작 줄이기",
       reduceMotionHint: "페이지 전환, 팝업, 피드백 애니메이션을 끕니다. 기본값은 꺼짐이며 Windows 애니메이션 효과 설정과 독립적입니다.",
-      workspaceLayout: "작업공간 레이아웃",
-      resetWorkspace: "열 너비 초기화",
-      workspaceHint:
-        "왼쪽/오른쪽 작업공간 열 너비를 기본값으로 되돌립니다. 구분선을 드래그하거나 더블 클릭하거나 ⟲ 버튼을 눌러도 복원할 수 있습니다.",
     },
     language: {
       language: "인터페이스 언어",
@@ -1424,15 +1389,9 @@ const SETTINGS_SECTION_TEXT = {
   {
     appearance: Record<
       | "theme"
-      | "themeLight"
       | "themeMist"
-      | "themeDark"
-      | "themeSystem"
       | "reduceMotion"
-      | "reduceMotionHint"
-      | "workspaceLayout"
-      | "resetWorkspace"
-      | "workspaceHint",
+      | "reduceMotionHint",
       string
     >;
     language: Record<"language" | "hint", string>;
@@ -5235,8 +5194,7 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "update.installRestart": "重启并安装",
     "update.autoRestarting": "正在自动重启安装…",
     "update.later": "稍后",
-    "workspace.resizeTitle": "拖动调整宽度 · 双击恢复默认",
-    "workspace.resetTitle": "恢复默认布局宽度",
+    "workspace.resizeTitle": "拖动调整宽度",
     "tool.loadingTools": "正在加载工具…",
     "tool.loadingInpaint": "正在加载重绘…",
   },
@@ -5318,8 +5276,7 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "update.installRestart": "重啟並安裝",
     "update.autoRestarting": "正在自動重新啟動安裝…",
     "update.later": "稍後",
-    "workspace.resizeTitle": "拖曳調整寬度 · 雙擊恢復預設",
-    "workspace.resetTitle": "恢復預設版面寬度",
+    "workspace.resizeTitle": "拖曳調整寬度",
     "tool.loadingTools": "正在載入工具…",
     "tool.loadingInpaint": "正在載入重繪…",
   },
@@ -5405,8 +5362,7 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "update.installRestart": "Restart and install",
     "update.autoRestarting": "Restarting to install…",
     "update.later": "Later",
-    "workspace.resizeTitle": "Drag to resize · double-click to reset",
-    "workspace.resetTitle": "Reset workspace column width",
+    "workspace.resizeTitle": "Drag to resize",
     "tool.loadingTools": "Loading tools…",
     "tool.loadingInpaint": "Loading inpaint…",
   },
@@ -5491,8 +5447,7 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "update.installRestart": "再起動してインストール",
     "update.autoRestarting": "自動的に再起動してインストール中…",
     "update.later": "後で",
-    "workspace.resizeTitle": "ドラッグで幅調整 · ダブルクリックでリセット",
-    "workspace.resetTitle": "ワークスペース列幅をリセット",
+    "workspace.resizeTitle": "ドラッグで幅調整",
     "tool.loadingTools": "ツールを読み込み中…",
     "tool.loadingInpaint": "インペイントを読み込み中…",
   },
@@ -5575,8 +5530,7 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "update.installRestart": "재시작 후 설치",
     "update.autoRestarting": "자동으로 다시 시작해 설치하는 중…",
     "update.later": "나중에",
-    "workspace.resizeTitle": "드래그로 너비 조정 · 더블 클릭으로 초기화",
-    "workspace.resetTitle": "작업 공간 열 너비 초기화",
+    "workspace.resizeTitle": "드래그로 너비 조정",
     "tool.loadingTools": "도구 불러오는 중…",
     "tool.loadingInpaint": "인페인트 불러오는 중…",
   },

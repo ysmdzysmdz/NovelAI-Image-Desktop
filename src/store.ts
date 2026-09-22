@@ -460,7 +460,6 @@ interface AppState {
   setPromptTab: (tab: PromptTab) => void;
   setWsWidth: (edge: "left" | "right", px: number) => void;
   saveWsWidths: () => void;
-  resetWsWidths: () => void;
   setParam: <K extends keyof GenerateParams>(key: K, value: GenerateParams[K]) => void;
   applyParams: (patch: Partial<GenerateParams>) => void;
   restoreImportedMetadata: (
@@ -1262,15 +1261,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       localStorage.setItem("langbai.ws.left", String(wsLeftWidth));
       localStorage.setItem("langbai.ws.right", String(wsRightWidth));
-    } catch {
-      /* ignore persistence failure */
-    }
-  },
-  resetWsWidths() {
-    set({ wsLeftWidth: WS_LEFT_DEFAULT, wsRightWidth: WS_RIGHT_DEFAULT });
-    try {
-      localStorage.setItem("langbai.ws.left", String(WS_LEFT_DEFAULT));
-      localStorage.setItem("langbai.ws.right", String(WS_RIGHT_DEFAULT));
     } catch {
       /* ignore persistence failure */
     }

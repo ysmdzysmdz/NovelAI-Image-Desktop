@@ -489,7 +489,7 @@ function sourceLabel(report: ImageMetadataReport, text: MetadataText) {
   return text.sourceUnknown;
 }
 
-export default function MetadataInspector({ onBack }: { onBack: () => void }) {
+export default function MetadataInspector() {
   const language = normalizeAppLanguage(useAppStore((state) => state.settings?.language));
   const metadataRequest = useAppStore(state => state.metadataRequest);
   const activeTab = useAppStore((state) => state.activeTab);
@@ -587,7 +587,6 @@ export default function MetadataInspector({ onBack }: { onBack: () => void }) {
           <h2>{text.title}</h2>
           <p>{text.subtitle}</p>
         </div>
-        <Button onClick={onBack} variant="secondary">{text.back}</Button>
       </header>
 
       <section

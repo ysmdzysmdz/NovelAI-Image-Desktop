@@ -1457,7 +1457,7 @@ export function BatchRedraw({ onBack }: { onBack?: () => void }) {
 
       <div className="comic-step-actions redraw-header-actions">
         {onBack ? (
-          <Button onClick={onBack} variant="ghost">
+          <Button className="tool-local-back" onClick={onBack} variant="ghost">
             {t("batch.back")}
           </Button>
         ) : null}

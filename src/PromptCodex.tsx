@@ -322,7 +322,7 @@ export default function PromptCodex({ onBack }: { onBack: () => void }) {
     <main className="prompt-codex">
       <header className="prompt-codex-header">
         <div>
-          <Button variant="ghost" onClick={onBack}>
+          <Button className="tool-local-back" variant="ghost" onClick={onBack}>
             ← {text.back}
           </Button>
           <h2>{text.title}</h2>

@@ -910,6 +910,8 @@ function ExternalGallery({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<OnlineGalleryDetail | null>(null);
+  const backToResults = useCallback(() => setSelected(null), []);
+  useGalleryMouseBack(Boolean(selected), backToResults);
   const [selectedMedia, setSelectedMedia] = useState(0);
   const [detailPreviewOpen, setDetailPreviewOpen] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
@@ -1063,7 +1065,7 @@ function ExternalGallery({
       <main className="aitag-page aitag-detail-page">
         <header className="aitag-header">
           <div>
-            <button type="button" className="btn secondary compact" onClick={() => setSelected(null)}>{text.detailBack}</button>
+            <button type="button" className="btn secondary compact" onClick={backToResults}>{text.detailBack}</button>
             <h2>{selected.item.title || `#${selected.item.id}`}</h2>
             <p>{info.label} · {selected.item.createdAt || "—"}</p>
           </div>
@@ -1300,6 +1302,26 @@ function WorkCard({
   );
 }
 
+function useGalleryMouseBack(enabled: boolean, onBack: () => void) {
+  useEffect(() => {
+    if (!enabled) return;
+    const handleBack = (event: MouseEvent) => {
+      if (event.button !== 3 || useAppStore.getState().activeTab !== "onlineGallery") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "mouseup") onBack();
+    };
+    window.addEventListener("mousedown", handleBack, true);
+    window.addEventListener("mouseup", handleBack, true);
+    window.addEventListener("auxclick", handleBack, true);
+    return () => {
+      window.removeEventListener("mousedown", handleBack, true);
+      window.removeEventListener("mouseup", handleBack, true);
+      window.removeEventListener("auxclick", handleBack, true);
+    };
+  }, [enabled, onBack]);
+}
+
 export default function AitagGallery({ onBack }: { onBack?: () => void }) {
   const pageRef = useRef<HTMLElement>(null);
   const language = normalizeAppLanguage(useAppStore((state) => state.settings?.language));
@@ -1319,6 +1341,8 @@ export default function AitagGallery({ onBack }: { onBack?: () => void }) {
   const [loading, setLoading] = useState(!gallerySession.loaded);
   const [error, setError] = useState<Error | null>(null);
   const [selected, setSelected] = useState<AitagWorkDetail | null>(gallerySession.selected);
+  const backToResults = useCallback(() => setSelected(null), []);
+  useGalleryMouseBack(gallerySource === "aitag" && Boolean(selected), backToResults);
   const [selectedImage, setSelectedImage] = useState(gallerySession.selectedImage);
   const [detailPreviewOpen, setDetailPreviewOpen] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
@@ -1569,7 +1593,7 @@ export default function AitagGallery({ onBack }: { onBack?: () => void }) {
       <main className="aitag-page aitag-detail-page">
         <header className="aitag-header">
           <div>
-            <button type="button" className="btn secondary compact" onClick={() => setSelected(null)}>{text.detailBack}</button>
+            <button type="button" className="btn secondary compact" onClick={backToResults}>{text.detailBack}</button>
             <div className="online-gallery-title-line">
               <h2>{selected.work.title || `#${selected.work.id}`}</h2>
               <GallerySourcePicker value={gallerySource} onChange={setGallerySource} text={text} />

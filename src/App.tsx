@@ -60,7 +60,7 @@ import { Button, IconText, AppPortal, Toggle, NumberInput, CommittedNumberInput,
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { confirmAction } from "./components/confirm";
 import { Icon, type IconName } from "./components/icons";
-import { AppMenuBar, AppTitleBar } from "./app/AppChrome";
+import { AppTitleBar } from "./app/AppChrome";
 import AppTabBar from "./app/AppTabBar";
 import { isActiveTab } from "./app/navigation";
 import { QualityPresetControl } from "./components/QualityPresetControl";
@@ -2067,46 +2067,7 @@ function PromptAndParams({
             </div>
         </div>
       </div>
-      <label className="field">
-        <span className="field-label-row">
-          {generateText.prompt.stylePrompt}
-        </span>
-        <input
-          ref={stylePresetPickerRef}
-          value={params.stylePrompt}
-          placeholder={generateText.prompt.stylePlaceholder}
-          aria-haspopup="listbox"
-          aria-expanded={stylePresetMenuOpen}
-          onFocus={openStylePresetMenu}
-          onClick={openStylePresetMenu}
-          onKeyDown={(event) => { if (event.key === "Escape") { setStylePresetMenuOpen(false); setHoveredStylePresetId(""); } }}
-          onChange={(e) => { setParam("stylePrompt", e.target.value); openStylePresetMenu(); }}
-        />
-      </label>
-      <div className="style-preset-row">
-        <div className="style-preset-actions">
-          <Button type="button" variant="secondary" onClick={saveStylePromptPreset}>
-            <Icon name="pin" /> {generateText.prompt.stylePresetSave}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!selectedStylePreset}
-            onClick={() => selectedStylePreset && setStyleImageManagerPresetId(selectedStylePreset.id)}
-          >
-            <Icon name="eye" /> {generateText.prompt.stylePresetImages} {selectedStylePreset ? `${(selectedStylePreset.previewImages ?? []).length}/3` : ""}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={!selectedStylePresetId}
-            onClick={() => void deleteStylePromptPreset()}
-          >
-            <Icon name="trash" /> {generateText.prompt.stylePresetDelete}
-          </Button>
-        </div>
-      </div>
-      {stylePresetMenuOpen && (
+      {promptSection === "basic" && stylePresetMenuOpen && (
         <AppPortal>
           <div
             ref={stylePresetMenuRef}
@@ -2217,13 +2178,54 @@ function PromptAndParams({
           onClose={() => setStyleImageManagerPresetId("")}
         />
       )}
+      <div className="prompt-section-card">
       <div className="prompt-tabs prompt-section-tabs">
         <button type="button" className={clsx(promptSection === "settings" && "active")} onClick={() => setPromptSection("settings")}>设置及信息</button>
         <button type="button" className={clsx(promptSection === "basic" && "active")} onClick={() => setPromptSection("basic")}>基本提示词</button>
         <button type="button" className={clsx(promptSection === "characters" && "active")} onClick={() => setPromptSection("characters")}>角色提示词{populatedCharacterCount > 0 ? ` · ${populatedCharacterCount}` : ""}</button>
       </div>
+      <div className="prompt-section-content">
       {promptSection === "characters" && <CharCaptionsPanel />}
       {promptSection === "basic" && <>
+        <label className="field">
+          <span className="field-label-row">
+            {generateText.prompt.stylePrompt}
+          </span>
+          <input
+            ref={stylePresetPickerRef}
+            value={params.stylePrompt}
+            placeholder={generateText.prompt.stylePlaceholder}
+            aria-haspopup="listbox"
+            aria-expanded={stylePresetMenuOpen}
+            onFocus={openStylePresetMenu}
+            onClick={openStylePresetMenu}
+            onKeyDown={(event) => { if (event.key === "Escape") { setStylePresetMenuOpen(false); setHoveredStylePresetId(""); } }}
+            onChange={(e) => { setParam("stylePrompt", e.target.value); openStylePresetMenu(); }}
+          />
+        </label>
+        <div className="style-preset-row">
+          <div className="style-preset-actions">
+            <Button type="button" variant="secondary" onClick={saveStylePromptPreset}>
+              <Icon name="pin" /> {generateText.prompt.stylePresetSave}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!selectedStylePreset}
+              onClick={() => selectedStylePreset && setStyleImageManagerPresetId(selectedStylePreset.id)}
+            >
+              <Icon name="eye" /> {generateText.prompt.stylePresetImages} {selectedStylePreset ? `${(selectedStylePreset.previewImages ?? []).length}/3` : ""}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={!selectedStylePresetId}
+              onClick={() => void deleteStylePromptPreset()}
+            >
+              <Icon name="trash" /> {generateText.prompt.stylePresetDelete}
+            </Button>
+          </div>
+        </div>
         <div className="prompt-preset-row">
           <PositivePromptPresetControl value={effectivePositivePrompt} negativeValue={params.negativePrompt}
             onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
@@ -2248,6 +2250,8 @@ function PromptAndParams({
           onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
       </>}
       {promptSection === "settings" && <>
+      <section className="prompt-settings-group">
+      <h3 className="prompt-group-heading">模型与提示</h3>
       {includeModel && (
         <label className="field prompt-model-field">
           <SelectMenuCompat value={params.model} onChange={(e) => setParam("model", e.target.value as GenerateParams["model"])}>
@@ -2281,6 +2285,9 @@ function PromptAndParams({
           ? generateText.prompt.helperOn
           : generateText.prompt.helperOff}
       </div>
+      </section>
+      <section className="prompt-settings-group">
+      <h3 className="prompt-group-heading">图像参考</h3>
       <div className="quick-actions">
         <Button onClick={() => setShowVibeModal(true)}>
           <IconText icon="◒">{generateText.prompt.vibeTransfer}{vibeImages.length > 0 ? ` · ${vibeImages.length}` : ""}</IconText>
@@ -2305,6 +2312,9 @@ function PromptAndParams({
           </div>
         )}
       </div>
+      </section>
+      <section className="prompt-settings-group">
+      <h3 className="prompt-group-heading">画面尺寸</h3>
       {imageToImage && workbenchImage && !lockSizeToSource && (
         <div className="i2i-size-control">
           <div className="i2i-size-mode" role="group" aria-label={t("i2i.sizeMode")}>
@@ -2396,6 +2406,7 @@ function PromptAndParams({
           </div>
         </>
       )}
+      </section>
       </>}
       {promptSection === "settings" && supportsNAIVariety(params.model) && (
         <label className="checkbox-line">
@@ -2412,12 +2423,15 @@ function PromptAndParams({
           onClose={() => setStyleGroupPromptOpen(false)}
         />
       )}
-      {promptSection === "settings" && <>
+      {promptSection === "settings" && <section className="prompt-settings-group">
+      <h3 className="prompt-group-heading">生成与输出</h3>
       <Button className="full" onClick={() => setShowAdvanced(true)}>
         <IconText icon="settings">{generateText.prompt.advancedParams}</IconText>
       </Button>
       {children}
-      </>}
+      </section>}
+      </div>
+      </div>
       {showAdvanced && <AdvancedParamsModal onClose={() => setShowAdvanced(false)} />}
       {showVibeModal && <VibeTransferModal onClose={() => setShowVibeModal(false)} />}
 
@@ -5878,10 +5892,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                 <label className="field">
                   <span>{settingsSectionText.appearance.theme}</span>
                   <SelectMenuCompat value={settings.theme} onChange={(e) => void update("theme", e.target.value as AppSettings["theme"])}>
-                    <option value="light">{settingsSectionText.appearance.themeLight}</option>
                     <option value="mist">{settingsSectionText.appearance.themeMist}</option>
-                    <option value="dark">{settingsSectionText.appearance.themeDark}</option>
-                    <option value="system">{settingsSectionText.appearance.themeSystem}</option>
                   </SelectMenuCompat>
                 </label>
                 <Toggle
@@ -5891,15 +5902,6 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                   description={settingsSectionText.appearance.reduceMotionHint}
                 />
                 <TypographySettings settings={settings} update={update} />
-                <div className="field">
-                  <span>{settingsSectionText.appearance.workspaceLayout}</span>
-                  <div className="row-actions">
-                    <Button onClick={() => useAppStore.getState().resetWsWidths()}>
-                      <IconText icon="⟲">{settingsSectionText.appearance.resetWorkspace}</IconText>
-                    </Button>
-                  </div>
-                  <p className="field-hint">{settingsSectionText.appearance.workspaceHint}</p>
-                </div>
               </div>
             )}
             {section === "language" && (
@@ -6682,13 +6684,12 @@ function WorkspaceMigrationNotice() {
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
-// Draggable splitter between workspace rails. Drag = resize; double-click = reset.
+// Draggable splitter between workspace rails.
 // Width changes apply live (store) and persist to localStorage on release.
 function WorkspaceResizer({ edge }: { edge: "left" | "right" }) {
   const width = useAppStore((s) => (edge === "left" ? s.wsLeftWidth : s.wsRightWidth));
   const setWsWidth = useAppStore((s) => s.setWsWidth);
   const saveWsWidths = useAppStore((s) => s.saveWsWidths);
-  const resetWsWidths = useAppStore((s) => s.resetWsWidths);
   const language = useAppStore((s) => s.settings?.language);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const drag = useRef<{ startX: number; startW: number } | null>(null);
@@ -6715,21 +6716,8 @@ function WorkspaceResizer({ edge }: { edge: "left" | "right" }) {
         e.currentTarget.releasePointerCapture(e.pointerId);
         saveWsWidths();
       }}
-      onDoubleClick={() => resetWsWidths()}
     >
       <span className="ws-resizer-grip" />
-      <button
-        type="button"
-        className="ws-resizer-reset"
-        title={t("workspace.resetTitle")}
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          e.stopPropagation();
-          resetWsWidths();
-        }}
-      >
-        <Icon name="refresh" />
-      </button>
     </div>
   );
 }
@@ -6797,7 +6785,6 @@ function MainPage() {
   const wsLeftWidth = useAppStore((state) => state.wsLeftWidth);
   const wsRightWidth = useAppStore((state) => state.wsRightWidth);
   const uiCaptureParams = useMemo(() => new URLSearchParams(window.location.search), []);
-  const uiCaptureTheme = uiCaptureParams.get("uiTheme");
   // Final render-boundary guard: even if a future IPC path forgets to sanitize
   // an upstream HTML error page, it can never expand across the application.
   const displayStatusText = useMemo(
@@ -6846,23 +6833,6 @@ function MainPage() {
     return () => applyTypography(document.documentElement, undefined, undefined);
   }, [settings?.fontFamily, settings?.textareaFontSize]);
 
-  // Apply theme class
-  useEffect(() => {
-    if (!settings) return;
-    if (uiCaptureTheme === "dark" || uiCaptureTheme === "light" || uiCaptureTheme === "mist") {
-      document.documentElement.classList.toggle("theme-dark", uiCaptureTheme === "dark");
-      document.documentElement.classList.toggle("theme-mist", uiCaptureTheme === "mist");
-      return;
-    }
-    const resolved =
-      settings.theme === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : settings.theme;
-    document.documentElement.classList.toggle("theme-dark", resolved === "dark");
-    document.documentElement.classList.toggle("theme-mist", resolved === "mist");
-  }, [settings?.theme, uiCaptureTheme]);
 
   // Motion is an explicit in-app accessibility choice. Do not inherit Windows'
   // broad "Animation effects" performance flag: on this machine it is off for
@@ -6885,13 +6855,12 @@ function MainPage() {
 
   return (
     <div className="app-shell">
-      <AppTitleBar />
+      <AppTitleBar openSettings={() => setShowSettings(true)} />
       <div className="app-notice-slot">
         <div className="update-banner-slot" />
         <WorkspaceMigrationNotice />
       </div>
       <V5MigrationNotice />
-      <AppMenuBar openSettings={() => setShowSettings(true)} />
       <AppTabBar />
       <div
         className="workspace"
@@ -6931,7 +6900,7 @@ function MainPage() {
         </PersistentTabView>
         <PersistentTabView active={activeTab === "metadata"} scope="tab:metadata">
           <Suspense fallback={<div className="lazy-tool-loading">{t("tool.loadingTools")}</div>}>
-            <MetadataInspector onBack={() => useAppStore.getState().setActiveTab("generate")} />
+            <MetadataInspector />
           </Suspense>
         </PersistentTabView>
         <PersistentTabView active={activeTab === "onlineGallery"} scope="tab:onlineGallery">
