@@ -238,6 +238,7 @@ button { user-select: none; }
 /* ── App shell ───────────────────────────────────────────────────────────────── */
 .app-shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   /* Rows: title · update-banner (auto, collapses to 0 when hidden) · menu · tabs · workspace · status */
   grid-template-rows: 32px auto 36px 38px 1fr 22px;
   width: 100%;
@@ -446,7 +447,7 @@ button { user-select: none; }
 .workspace {
   position: relative;
   display: grid;
-  grid-template-columns: 320px minmax(420px, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr);
   /* A definite single row so each column (incl. the canvas) has a definite
      height — needed for the image stage's max-height to actually constrain. */
   grid-template-rows: minmax(0, 1fr);
@@ -2269,14 +2270,15 @@ button { user-select: none; }
   color: var(--danger);
 }
 
-/* ── Advanced modal ──────────────────────────────────────────────────────────── */
-.advanced-modal { width: 720px; }
-.advanced-grid {
+/* Inline generation controls retain their two-column reading order. */
+.generation-parameters { display: grid; gap: 12px; min-width: 0; }
+.generation-parameters-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 18px;
-  padding: 18px 22px 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
+.generation-parameters .field { min-width: 0; margin-bottom: 0; }
+.generation-parameters .field input { min-width: 0; width: 100%; }
 
 /* ── Vibe Transfer modal ─────────────────────────────────────────────────────── */
 .vibe-modal { width: 760px; }
@@ -3323,7 +3325,6 @@ html, body, #root {
 }
 
 .workspace {
-  grid-template-columns: 344px minmax(460px, 1fr) 306px;
   gap: 16px;
   padding: 6px 18px 16px;
   background: transparent;
@@ -3854,13 +3855,8 @@ html, body, #root {
 }
 
 .workspace {
-  /* 5 tracks: left rail | resizer | centre | resizer | right rail. Rail widths come
-     from --ws-left / --ws-right (set inline from the store + persisted to
-     localStorage); the centre fills the rest. The resizers live in their own tracks
-     so gap is 0. Drag a resizer to resize. */
-  grid-template-columns:
-    var(--ws-left, 380px) var(--ws-handle, 14px) minmax(320px, 1fr)
-    var(--ws-handle, 14px) var(--ws-right, 340px);
+  /* Each retained tab fills one track. Only the workbench owns rail widths. */
+  container: workspace / inline-size;
   gap: 0;
   min-width: 0;
 }
@@ -3897,10 +3893,6 @@ html, body, #root {
 
 /* Narrow: drop the right rail and its resizer → left rail | resizer | centre. */
 @media (max-width: 1200px) {
-  .workspace {
-    grid-template-columns: var(--ws-left, 360px) var(--ws-handle, 14px) minmax(340px, 1fr);
-  }
-
   .history-panel,
   .ws-resizer.right {
     display: none;
@@ -3914,10 +3906,6 @@ html, body, #root {
 
   .title-account {
     display: none;
-  }
-
-  .workspace {
-    grid-template-columns: 1fr;
   }
 
   .ws-resizer {
@@ -6080,6 +6068,24 @@ button.prompt-chip-head {
 }
 
 /* Prompt field labels */
+.prompt-field-heading,
+.prompt-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.field-label-row.prompt-field-heading { justify-content: flex-start; }
+.prompt-field-heading .btn,
+.prompt-field-heading .positive-preset-field-trigger {
+  width: auto;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+}
 .field-label-row {
   display: flex;
   align-items: center;
@@ -19104,8 +19110,10 @@ details > summary:hover > svg { color: var(--accent); }
 .output-rename-dialog input { width: 100%; padding: 10px; }
 .output-rename-dialog > div { display: flex; gap: 12px; justify-content: flex-end; }
 
-/* Fixed assistant rail alongside the image preview. */
-.workspace .persistent-workbench-view { grid-template-columns: min(var(--ws-left, 380px), 36vw) 12px minmax(0, 1fr) 12px min(var(--ws-right, 340px), 36vw); }
+/* Bound saved rail widths by the actual content width, including theme padding. */
+.workspace .persistent-workbench-view {
+  grid-template-columns: min(var(--ws-left, 380px), 34%) 12px minmax(0, 1fr) 12px min(var(--ws-right, 340px), 28%);
+}
 .preview-sidebar { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg-panel); }
 .preview-sidebar-tabs { display: flex; border-bottom: 1px solid var(--border); }
 .preview-sidebar-tabs button { flex: 1; padding: 14px 8px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-secondary); cursor: pointer; font-weight: 600; }
@@ -19123,6 +19131,27 @@ details > summary:hover > svg { color: var(--accent); }
 .translation-webview webview { display: flex; width: 100%; height: 100%; background: #fff; }
 .translation-status { position: absolute; inset: 44px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; background: var(--bg-panel); color: var(--text-secondary); }
 .workspace .persistent-workbench-view > .ws-resizer { display: flex; }
+
+/* Keep the assistant reachable below the editor/preview when three columns no
+   longer fit. Container queries also account for zoom and workspace margins. */
+@container workspace (max-width: 1100px) {
+  .workspace .persistent-workbench-view {
+    grid-template-columns: min(var(--ws-left, 380px), 48%) 12px minmax(0, 1fr);
+    grid-template-rows: minmax(480px, 1fr) 360px;
+    row-gap: 12px;
+    overflow-y: auto;
+  }
+  .workspace .persistent-workbench-view > .ws-resizer.right { display: none; }
+  .persistent-workbench-view > .preview-sidebar { grid-column: 1 / -1; }
+}
+
+@container workspace (max-width: 700px) {
+  .workspace .persistent-workbench-view {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 560px 480px 360px;
+  }
+  .workspace .persistent-workbench-view > .ws-resizer { display: none; }
+}
 
 /* Keep the main preview clear while retaining keyboard focus and paste targeting. */
 .canvas-area[data-image-paste-active="true"],
@@ -19448,19 +19477,27 @@ html.custom-textarea-size textarea {
   border-top: 0;
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
+/* Match character prompts: one gap, without accumulated field/action margins. */
+.basic-prompt-content { gap: 12px; }
+.basic-prompt-content > .field,
+.basic-prompt-content > .prompt-actions-row { margin: 0; }
+.basic-prompt-content .prompt-field-heading { height: auto; min-height: 26px; }
+.prompt-field-heading > label { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
 .prompt-settings-group {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 5px;
   min-width: 0;
 }
+.prompt-settings-group > .prompt-model-field,
+.prompt-settings-group > .quick-actions { margin-top: 0; }
 .prompt-settings-group + .prompt-settings-group {
   border-top: 1px solid #dde1d7;
   padding-top: 16px;
   margin-top: 4px;
 }
 .prompt-group-heading {
-  margin: 0 0 3px;
+  margin: 0;
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 700;
@@ -19478,6 +19515,63 @@ html.custom-textarea-size textarea {
 .prompt-settings-group .preset-row button:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+
+/* One heading and compact-action style across all three prompt sections. */
+.prompt-section-content :is(
+  .prompt-group-heading,
+  .prompt-field-heading > label,
+  .basic-prompt-field > span:not(.prompt-field-heading),
+  .char-row-title > strong,
+  .char-row-title > .char-row-position-summary
+) {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 26px;
+  letter-spacing: normal;
+  color: var(--text-primary);
+}
+.prompt-section-content .char-panel .char-row-head {
+  height: auto;
+  min-height: 26px;
+  flex-wrap: wrap;
+}
+.prompt-section-content :is(.prompt-field-heading, .char-row-head) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  height: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: none;
+}
+.prompt-section-content :is(.prompt-field-heading, .char-row-head) button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.prompt-section-content :is(.prompt-field-heading, .char-row-head) button:disabled {
+  color: var(--text-muted);
+  opacity: .6;
+  cursor: not-allowed;
+}
+.prompt-section-content :is(.prompt-field-heading, .char-row-head) button :is(span, .ui-icon) {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 /* One persistent return location for every tool screen. */

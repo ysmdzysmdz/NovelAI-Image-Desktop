@@ -10,7 +10,7 @@ import { normalizeAppLanguage } from "./i18n";
 import { MetadataApplyPanel } from "./MetadataApplyPanel";
 import { ImageSaveFeedback } from "./components/ImageSaveFeedback";
 import { imagePasteProps } from "./image-paste";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 import { format } from "date-fns";
@@ -63,7 +63,6 @@ import { Icon, type IconName } from "./components/icons";
 import { AppTitleBar } from "./app/AppChrome";
 import AppTabBar from "./app/AppTabBar";
 import { isActiveTab } from "./app/navigation";
-import { QualityPresetControl } from "./components/QualityPresetControl";
 import { PositivePromptPresetControl } from "./PositivePromptPresets";
 import ReferencePresetManager, {
   ReferencePresetQuickSaveDialog,
@@ -88,7 +87,6 @@ import {
 } from "./prompt-data";
 import {
   APP_NAME,
-  DEFAULT_PARAMS,
   DIRECTOR_TOOLS,
   EMOTION_OPTIONS,
   MAX_NAI_DIRECTOR_INPUT_PIXELS,
@@ -410,6 +408,7 @@ function caretCoordinates(el: HTMLTextAreaElement, position: number): { top: num
 // ── PromptTextarea: textarea with Danbooru tag autocomplete ───────────────────
 const capsuleInsertions = new WeakMap<HTMLTextAreaElement, (tag: string) => void>();
 function PromptTextarea({
+  id,
   value,
   onChange,
   model,
@@ -425,6 +424,7 @@ function PromptTextarea({
   placeholder?: string;
   className?: string;
   capsuleTarget?: string;
+  id?: string;
 }) {
   const language = useAppStore((state) => state.settings?.language);
   const [suggestions, setSuggestions] = useState<TagSuggestion[]>([]);
@@ -579,6 +579,7 @@ function PromptTextarea({
   return (
     <div className="prompt-ac-wrap">
       <textarea
+        id={id}
         ref={taRef}
         data-capsule-prompt={capsuleTarget}
         onSelect={rememberSelection}
@@ -678,39 +679,16 @@ function SplashPage() {
 
 // ── Title bar ─────────────────────────────────────────────────────────────────
 
-function QualityAndTransparencyControls({ compact = false }: { compact?: boolean }) {
-  const params = useAppStore((state) => state.params);
-  const setParam = useAppStore((state) => state.setParam);
-  const language = useAppStore((state) => state.settings?.language);
-  return (
-    <QualityPresetControl
-      language={language}
-      model={params.model}
-      value={params.qualityPreset}
-      transparentBackground={params.transparentBackground}
-      compact={compact}
-      onChange={(value) => setParam("qualityPreset", value)}
-      onTransparentChange={(value) => setParam("transparentBackground", value)}
-    />
-  );
-}
-
-// ── Advanced params modal ─────────────────────────────────────────────────────
-function AdvancedParamsModal({ onClose }: { onClose: () => void }) {
+// ── Inline generation parameters ─────────────────────────────────────────────
+function GenerationParameters() {
   const params = useAppStore((state) => state.params);
   const setParam = useAppStore((state) => state.setParam);
   const settings = useAppStore((state) => state.settings);
   const t = useCallback((key: string) => desktopUiText(settings?.language, key), [settings?.language]);
 
   return (
-    <AppPortal>
-      <div className="modal-backdrop">
-      <div className="modal advanced-modal">
-        <header>
-          <h2>{t("advanced.title")}</h2>
-          <button aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
-        </header>
-        <div className="advanced-grid">
+    <div className="generation-parameters">
+        <div className="generation-parameters-grid">
           <NumberInput label={t("advanced.steps")} value={params.steps} min={1} max={50} onChange={(v) => setParam("steps", v)} />
           <NumberInput label={t("advanced.cfgScale")} value={params.cfgScale} min={1} max={10} step={0.1} onChange={(v) => setParam("cfgScale", Math.min(10, Math.max(1, v)))} />
           <NumberInput label={t("advanced.cfgRescale")} value={params.cfgRescale} min={0} max={1} step={0.01} onChange={(v) => setParam("cfgRescale", v)} />
@@ -722,16 +700,17 @@ function AdvancedParamsModal({ onClose }: { onClose: () => void }) {
               ))}
             </SelectMenuCompat>
           </label>
-          {supportsNAINoiseScheduleControl(params.model) && (
-            <label className="field">
-              <span>{t("advanced.noiseSchedule")}</span>
-              <SelectMenuCompat value={params.noiseSchedule} onChange={(e) => setParam("noiseSchedule", e.target.value)}>
-                <option value="native">{localizedDesktopOptionLabel(settings?.language, "native", "Native")}</option>
-                <option value="karras">{localizedDesktopOptionLabel(settings?.language, "karras", "Karras")}</option>
-                <option value="exponential">{localizedDesktopOptionLabel(settings?.language, "exponential", "Exponential")}</option>
-              </SelectMenuCompat>
-            </label>
-          )}
+          <label className="field">
+            <span>{t("quality.label")}</span>
+            <SelectMenuCompat
+              value={!isNAIV5Model(params.model) && params.qualityPreset === "light" ? "standard" : params.qualityPreset}
+              onChange={(e) => setParam("qualityPreset", e.target.value as GenerateParams["qualityPreset"])}
+            >
+              <option value="standard">{t("quality.standardShort")}</option>
+              <option value="light" disabled={!isNAIV5Model(params.model)}>{t("quality.lightShort")}</option>
+              <option value="none">{t("quality.noneShort")}</option>
+            </SelectMenuCompat>
+          </label>
           <label className="field">
             <span>{t("advanced.ucPreset")}</span>
             <SelectMenuCompat value={params.ucPreset} onChange={(e) => setParam("ucPreset", Number(e.target.value) as GenerateParams["ucPreset"])}>
@@ -741,8 +720,19 @@ function AdvancedParamsModal({ onClose }: { onClose: () => void }) {
             </SelectMenuCompat>
           </label>
         </div>
-        <div className="toggle-list compact">
-          <QualityAndTransparencyControls compact />
+        {supportsNAINoiseScheduleControl(params.model) && (
+          <label className="field">
+            <span>{t("advanced.noiseSchedule")}</span>
+            <SelectMenuCompat value={params.noiseSchedule} onChange={(e) => setParam("noiseSchedule", e.target.value)}>
+              <option value="native">{localizedDesktopOptionLabel(settings?.language, "native", "Native")}</option>
+              <option value="karras">{localizedDesktopOptionLabel(settings?.language, "karras", "Karras")}</option>
+              <option value="exponential">{localizedDesktopOptionLabel(settings?.language, "exponential", "Exponential")}</option>
+            </SelectMenuCompat>
+          </label>
+        )}
+        {isNAIV5Model(params.model) && (
+          <Toggle checked={params.transparentBackground} onChange={(v) => setParam("transparentBackground", v)} label={t("quality.transparent")} description={t("quality.transparentDesc")} />
+        )}
           {/* SMEA / SMEA Dyn only exist on V3-era models; V4/V4.5/V5 ignore them, so
               we hide the toggles there instead of showing a control with no effect. */}
           {!isNAIV4PlusModel(params.model) && (
@@ -751,24 +741,7 @@ function AdvancedParamsModal({ onClose }: { onClose: () => void }) {
               <Toggle checked={params.smeaDyn} onChange={(v) => setParam("smeaDyn", v)} label={t("advanced.smeaDyn")} description={t("advanced.smeaDynDesc")} />
             </>
           )}
-        </div>
-        <footer>
-          <Button
-            onClick={() => {
-              for (const [key, value] of Object.entries(DEFAULT_PARAMS) as [keyof GenerateParams, any][]) {
-                setParam(key, value);
-              }
-            }}
-          >
-            <IconText icon="↺">{t("advanced.reset")}</IconText>
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            <IconText icon="✓">{t("advanced.confirm")}</IconText>
-          </Button>
-        </footer>
-      </div>
-      </div>
-    </AppPortal>
+    </div>
   );
 }
 
@@ -1620,9 +1593,10 @@ function PromptAndParams({
   const settings = useAppStore((state) => state.settings);
   const setToast = useAppStore((state) => state.setToast);
   const refreshSettings = useAppStore((state) => state.refreshSettings);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [showVibeModal, setShowVibeModal] = useState(false);
   const populatedCharacterCount = charCaptions.filter((character) => character.prompt.trim() || character.negativePrompt?.trim()).length;
+  const styleInputId = useId();
+  const positiveInputId = useId();
   const [promptSection, setPromptSection] = useState<"settings" | "basic" | "characters">("basic");
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const [selectedStylePresetId, setSelectedStylePresetId] = useState("");
@@ -2019,13 +1993,6 @@ function PromptAndParams({
     );
   }
 
-  async function toggleAutoComplete() {
-    const next = !(settings?.autoComplete ?? true);
-    await window.naiDesktop.setSetting("autoComplete", next);
-    await refreshSettings();
-    setToast(next ? t("prompt.autocompleteOnToast") : t("prompt.autocompleteOffToast"));
-  }
-
   const modelMode: ModelMode = settings?.modelMode ?? "anime";
   async function switchModelMode(mode: ModelMode) {
     if (mode === modelMode) return;
@@ -2184,27 +2151,13 @@ function PromptAndParams({
         <button type="button" className={clsx(promptSection === "basic" && "active")} onClick={() => setPromptSection("basic")}>基本提示词</button>
         <button type="button" className={clsx(promptSection === "characters" && "active")} onClick={() => setPromptSection("characters")}>角色提示词{populatedCharacterCount > 0 ? ` · ${populatedCharacterCount}` : ""}</button>
       </div>
-      <div className="prompt-section-content">
+      <div className={clsx("prompt-section-content", promptSection === "basic" && "basic-prompt-content")}>
       {promptSection === "characters" && <CharCaptionsPanel />}
       {promptSection === "basic" && <>
-        <label className="field">
-          <span className="field-label-row">
-            {generateText.prompt.stylePrompt}
-          </span>
-          <input
-            ref={stylePresetPickerRef}
-            value={params.stylePrompt}
-            placeholder={generateText.prompt.stylePlaceholder}
-            aria-haspopup="listbox"
-            aria-expanded={stylePresetMenuOpen}
-            onFocus={openStylePresetMenu}
-            onClick={openStylePresetMenu}
-            onKeyDown={(event) => { if (event.key === "Escape") { setStylePresetMenuOpen(false); setHoveredStylePresetId(""); } }}
-            onChange={(e) => { setParam("stylePrompt", e.target.value); openStylePresetMenu(); }}
-          />
-        </label>
-        <div className="style-preset-row">
-          <div className="style-preset-actions">
+        <div className="field">
+          <span className="field-label-row prompt-field-heading">
+            <label htmlFor={styleInputId}>{generateText.prompt.stylePrompt}</label>
+            <span className="prompt-heading-actions">
             <Button type="button" variant="secondary" onClick={saveStylePromptPreset}>
               <Icon name="pin" /> {generateText.prompt.stylePresetSave}
             </Button>
@@ -2224,18 +2177,31 @@ function PromptAndParams({
             >
               <Icon name="trash" /> {generateText.prompt.stylePresetDelete}
             </Button>
-          </div>
+            </span>
+          </span>
+          <input
+            id={styleInputId}
+            ref={stylePresetPickerRef}
+            value={params.stylePrompt}
+            placeholder={generateText.prompt.stylePlaceholder}
+            aria-haspopup="listbox"
+            aria-expanded={stylePresetMenuOpen}
+            onFocus={openStylePresetMenu}
+            onClick={openStylePresetMenu}
+            onKeyDown={(event) => { if (event.key === "Escape") { setStylePresetMenuOpen(false); setHoveredStylePresetId(""); } }}
+            onChange={(e) => { setParam("stylePrompt", e.target.value); openStylePresetMenu(); }}
+          />
         </div>
-        <div className="prompt-preset-row">
-          <PositivePromptPresetControl value={effectivePositivePrompt} negativeValue={params.negativePrompt}
+        <div className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
+          <span className="prompt-field-heading">
+            <label htmlFor={positiveInputId}>{generateText.prompt.positivePrompt}</label>
+          <PositivePromptPresetControl variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
             onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
-        </div>
-        <label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
-          <span>{generateText.prompt.positivePrompt}</span>
-          <PromptTextarea value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
+          </span>
+          <PromptTextarea id={positiveInputId} value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
             onChange={(value) => { setPositivePromptValue(value); }} model={params.model} enabled={settings?.autoComplete ?? true}
             placeholder={generateText.prompt.positivePlaceholder} />
-        </label>
+        </div>
         <PromptTools showPreset={false} promptValue={effectivePositivePrompt} setPromptValue={(value) => { setPositivePromptValue(value); }}
           positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
           onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
@@ -2270,21 +2236,6 @@ function PromptAndParams({
 
         </label>
       )}
-      <div className="prompt-toolbar-row">
-          <button
-            type="button"
-            className={clsx("prompt-tool-btn prompt-autocomplete-toggle", (settings?.autoComplete ?? true) && "tool-on")}
-            title={generateText.prompt.autocompleteTitle}
-            onClick={() => void toggleAutoComplete()}
-          >
-            <Icon name="bulb" /> {(settings?.autoComplete ?? true) ? generateText.prompt.autocompleteOn : generateText.prompt.autocompleteOff}
-          </button>
-      </div>
-      <div className="prompt-helper">
-        {settings?.autoComplete ?? true
-          ? generateText.prompt.helperOn
-          : generateText.prompt.helperOff}
-      </div>
       </section>
       <section className="prompt-settings-group">
       <h3 className="prompt-group-heading">图像参考</h3>
@@ -2425,14 +2376,11 @@ function PromptAndParams({
       )}
       {promptSection === "settings" && <section className="prompt-settings-group">
       <h3 className="prompt-group-heading">生成与输出</h3>
-      <Button className="full" onClick={() => setShowAdvanced(true)}>
-        <IconText icon="settings">{generateText.prompt.advancedParams}</IconText>
-      </Button>
+      <GenerationParameters />
       {children}
       </section>}
       </div>
       </div>
-      {showAdvanced && <AdvancedParamsModal onClose={() => setShowAdvanced(false)} />}
       {showVibeModal && <VibeTransferModal onClose={() => setShowVibeModal(false)} />}
 
     </>
