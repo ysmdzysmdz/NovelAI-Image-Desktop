@@ -103,11 +103,10 @@ describe("main generation queue", () => {
     const image = deferred<ReturnType<typeof generationResult>>();
     const generate = vi.fn().mockReturnValue(image.promise);
     const naiDesktop = {
-      hasToken: vi
-        .fn()
-        .mockImplementationOnce(() => account.promise)
-        .mockResolvedValue({ hasToken: true, anlasBalance: 100, tierName: "Opus" }),
-      quoteAnlas: vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 }),
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100, tierName: "Opus" }),
+      quoteAnlas: vi.fn(async () => ({
+        ok: true, amount: 0, balance: 100, account: await account.promise,
+      })),
       generate,
       getHistoryDates: vi.fn().mockResolvedValue(["2026-06-21"]),
       getHistoryGroups: vi.fn().mockResolvedValue([]),
@@ -123,6 +122,9 @@ describe("main generation queue", () => {
 
     const running = useAppStore.getState().generate();
     expect(useAppStore.getState().generationPhase).toBe("preparing");
+    expect(naiDesktop.quoteAnlas).toHaveBeenCalledWith(expect.objectContaining({ refreshAccount: true }));
+    expect(naiDesktop.hasToken).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
 
     account.resolve({ hasToken: true, anlasBalance: 100, tierName: "Opus" });
     await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
@@ -132,6 +134,30 @@ describe("main generation queue", () => {
     await running;
     expect(useAppStore.getState().generationPhase).toBe("idle");
     expect(useAppStore.getState().isGenerating).toBe(false);
+    expect(naiDesktop.quoteAnlas).toHaveBeenCalledTimes(1);
+    expect(naiDesktop.hasToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not generate or overwrite the account when cancelled during preflight", async () => {
+    const quote = deferred<any>();
+    const generate = vi.fn();
+    const naiDesktop = {
+      quoteAnlas: vi.fn(() => quote.promise),
+      generate,
+      hasToken: vi.fn(),
+    };
+    vi.stubGlobal("window", { naiDesktop });
+    useAppStore.setState((state) => ({
+      account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, positivePrompt: "1girl" },
+    }));
+    const running = useAppStore.getState().generate();
+    useAppStore.setState({ activeGenerationRunId: null, isGenerating: false });
+    quote.resolve({ ok: true, amount: 1, account: { hasToken: true, anlasBalance: 50 } });
+    await running;
+    expect(generate).not.toHaveBeenCalled();
+    expect(useAppStore.getState().account.anlasBalance).toBe(100);
+    expect(naiDesktop.hasToken).not.toHaveBeenCalled();
   });
 
   it("keeps the decoded final stream frame visible until the saved image is decoded", async () => {

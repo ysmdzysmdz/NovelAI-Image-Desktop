@@ -759,8 +759,9 @@ async function ensureAnlasBeforeRun(
   request: AnlasQuoteRequest,
   actionLabel: string,
   settings?: AppSettings | null,
+  preparedQuote?: AnlasQuoteResult,
 ): Promise<AnlasQuoteResult | null> {
-  const quote = await window.naiDesktop.quoteAnlas(request);
+  const quote = preparedQuote ?? await window.naiDesktop.quoteAnlas(request);
   if (!quote.ok || typeof quote.amount !== "number") {
     const fallbackMessage = storeFormat(settings, "quote.readFailedTry", { action: actionLabel });
     const message = compactStoreError(settings, quote.message, fallbackMessage);
@@ -2255,8 +2256,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const initialParams = { ...state.params };
     const initialExtras = buildExtras(state);
     const initialSeed = initialParams.seed;
-    // Instant feedback: enter the generating state BEFORE the balance refresh and
-    // price quote (two network round-trips). Without this the button looks frozen
+    // Instant feedback: enter the generating state BEFORE the parallel balance
+    // refresh and price quote. Without this the button looks frozen
     // for a second or two after a click. A cancel during prep clears the run id,
     // which we honor below so the click can still be aborted.
     const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -2276,8 +2277,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     let freshAccount: AccountSummary;
     let quote: AnlasQuoteResult | null;
     try {
-      freshAccount = await get().refreshAccount();
+      const preparedQuote = await window.naiDesktop.quoteAnlas({
+        feature: "generate",
+        params: initialParams,
+        extras: initialExtras,
+        batchCount: initialTotal,
+        refreshAccount: true,
+      });
       if (get().activeGenerationRunId !== runId) return; // cancelled during prep
+      freshAccount = preparedQuote.account ?? state.account;
+      set({ account: freshAccount });
       quote = await ensureAnlasBeforeRun(
         set,
         {
@@ -2291,6 +2300,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ? storeFormat(state.settings, "action.batchGenerate", { count: initialTotal })
           : storeText(state.settings, "action.generateImage"),
         state.settings,
+        preparedQuote,
       );
     } catch (error) {
       if (get().activeGenerationRunId === runId) {

@@ -14,7 +14,7 @@ describe("normalizePrompt", () => {
   });
 
   it("converts full-width punctuation and newlines to a comma list", () => {
-    expect(normalizePrompt("1girl，solo\nblue eyes", opts())).toBe("1girl, solo, blue eyes");
+    expect(normalizePrompt("1girl，solo\nblue eyes", opts({ newlineToComma: true }))).toBe("1girl, solo, blue eyes");
   });
 
   it("strips decorative brackets but keeps NovelAI weight braces", () => {
@@ -66,3 +66,17 @@ describe("normalizePrompt", () => {
     expect(normalizePrompt("   \n  ", opts())).toBe("");
   });
 });
+
+ it("retains line breaks and comma boundaries by default", () => {
+   expect(DEFAULT_NORMALIZE_OPTIONS.newlineToComma).toBe(false);
+   expect(normalizePrompt("From_Side,\nIndoors, Multiple_Girls,\n\nSolo", opts()))
+     .toBe("from side,\nindoors, multiple girls,\n\nsolo");
+ });
+ it("retains CRLF even with ASCII filtering and global deduplication", () => {
+   expect(normalizePrompt("Blue_Eyes, 蓝色\r\nblue eyes, Solo\r\n城市", opts({stripNonAscii: true, dedupe: true})))
+     .toBe("blue eyes\r\nsolo\r\n");
+ });
+ it("preserves multiline wildcards and separates tags on adjacent lines", () => {
+   expect(normalizePrompt("{RED|\nBLUE}\nLong_Hair", opts())).toBe("{RED|\nBLUE}\nlong hair");
+   expect(normalizePrompt("solo\nblue eyes", opts())).toBe("solo\nblue eyes");
+ });

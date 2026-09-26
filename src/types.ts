@@ -938,10 +938,13 @@ export interface AnlasQuoteRequest {
   account?: AccountSummary;
   /** Vibe refs already covered by the active run / earlier queued jobs (encoded once). */
   alreadyQueuedVibes?: number;
+  /** Refresh the account alongside official pricing before a generation run. */
+  refreshAccount?: boolean;
 }
 
 export interface AnlasQuoteResult {
   ok: boolean;
+  account?: AccountSummary;
   amount?: number;
   source?: AnlasQuoteSource;
   reason?: AnlasQuoteUnavailableReason;
@@ -1367,6 +1370,8 @@ export interface AppSettings {
   reduceMotion: boolean;
   fontFamily: string;
   textareaFontSize: number;
+  promptLineColors: string[];
+  promptSelectionColor: string;
   autoComplete: boolean;
   weightHighlight: boolean;
   promptRandomizer: boolean;
