@@ -15,3 +15,6 @@ node .\node_modules\electron\install.js
 
 # 上一步成功后再启动
 npm run dev
+
+# 如果还是出现问题,使用这个,会在当前目录下生成错误日志
+npm run dev > error.log 2>&1
