@@ -19196,7 +19196,7 @@ html.custom-font body #root,
 html.custom-font :is(button, input, select, textarea) {
   font-family: var(--app-font-family, var(--font-sans)) !important;
 }
-html.custom-textarea-size textarea {
+html.custom-textarea-size textarea, html.custom-textarea-size .prompt-cm {
   font-size: var(--textarea-font-size, inherit) !important;
 }
 
@@ -19373,6 +19373,53 @@ html.custom-textarea-size textarea {
   border-color: transparent;
   box-shadow: none;
 }
+
+/* CodeMirror keeps the prompt fields' theme, resizable viewport and typography. */
+.prompt-box.prompt-cm {
+  height: 238px;
+  min-height: 100px;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  resize: vertical;
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+.prompt-box.prompt-cm.char-prompt { height: 238px; min-height: 100px; }
+.prompt-cm .cm-editor { height: 100%; background: transparent; }
+.prompt-cm .cm-editor.cm-focused { outline: none; }
+.prompt-cm.is-insertion-target .cm-editor:not(.cm-focused) .cm-cursorLayer {
+  visibility: visible;
+  animation: none !important;
+  opacity: .65;
+}
+.prompt-cm .cm-cursor { border-left-color: var(--text-primary); }
+.prompt-cm.is-insertion-target .cm-editor:not(.cm-focused) .cm-cursor { display: block; }
+.char-body.char-panel, .char-panel .char-row-content {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+.char-panel .char-row-content > .field, .prompt-ac-wrap { min-width: 0; width: 100%; }
+.prompt-box.prompt-cm:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.prompt-cm .cm-scroller { overflow: auto; font: inherit; line-height: 1.55; }
+.prompt-cm .cm-content { padding: 10px 0; min-height: 100%; caret-color: var(--text-primary); }
+.prompt-cm .cm-line { padding: 0 12px; }
+.prompt-cm .cm-scroller, .prompt-cm .cm-content, .prompt-cm .cm-content * { cursor: text; }
+.prompt-cm .cm-prompt-line-text {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.prompt-cm .cm-prompt-line-tone-0 { background: var(--prompt-line-color-0, #77A669); }
+.prompt-cm .cm-prompt-line-tone-1 { background: var(--prompt-line-color-1, #5B9BCD); }
+.prompt-cm .cm-prompt-line-tone-2 { background: var(--prompt-line-color-2, #C49D4A); }
+.prompt-cm .cm-prompt-line-tone-3 { background: var(--prompt-line-color-3, #A97BB9); }
+/* The placeholder is a span inside a field label; reset label typography. */
+.prompt-cm .cm-placeholder { font: inherit; letter-spacing: inherit; color: var(--text-muted); }
+html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .theme-mist .btn-primary:active:not(:disabled),
 .theme-mist .title-toolbar .stream-preview-toggle.active:hover:not(:disabled) {
   background: #9db692;
@@ -19604,4 +19651,15 @@ html.custom-textarea-size textarea {
 .theme-mist .seed-mode-switch .fixed-seed-control.active .fixed-seed-select:hover {
   background: transparent;
   color: var(--accent);
+}
+
+.prompt-color-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.prompt-color-grid input[aria-invalid="true"] { border-color: #bb4444; }
+.prompt-color-swatch { height: 22px; border-radius: 4px; }
+
+/* Selected text overrides opaque line marks; whitespace uses the same selection color. */
+.prompt-cm .cm-prompt-line-text.cm-prompt-selected { background: var(--prompt-selection-color, #B8CFF5); border-radius: 0; }
+.prompt-cm .cm-editor .cm-selectionBackground,
+.prompt-cm .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--prompt-selection-color, #B8CFF5);
 }

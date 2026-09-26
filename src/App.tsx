@@ -1,3 +1,5 @@
+import { PromptColorSettings } from "./features/settings/PromptColorSettings";
+import { applyPromptColors } from "./prompt-colors";
 import { PreviewSidebar } from "./components/PreviewSidebar";
 import { TypographySettings } from "./features/settings/TypographySettings";
 import { applyTypography } from "./appearance";
@@ -31,7 +33,9 @@ const MetadataInspector = lazy(loadMetadataInspector);
 import { useAppStore } from "./store";
 import { relatedTags } from "./related-tags";
 import { completePromptTag, insertPromptTag, fmtCount, wordAtCursor } from "./text-utils";
-import { editPromptText } from "./prompt-text-edit";
+import { PromptEditor, replacePrompt } from "./PromptEditor";
+import { insertIntoPrompt, registerPromptInsertion } from "./prompt-insertion-target";
+import type { EditorView } from "@codemirror/view";
 import { promptAutocompletePosition } from "./prompt-autocomplete-position";
 import { inspectImageMetadata, parseImageMeta } from "./png-meta";
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "./inpaint-brush";
@@ -365,49 +369,19 @@ function CapsuleTaxonomy({ onPick, language }: { onPick: (tag: string) => void; 
   );
 }
 
-// Pixel position of the caret inside a textarea (relative to the textarea's own
-// top-left), via a hidden mirror element — used to anchor the autocomplete
-// dropdown beside the current line instead of covering the text being edited.
-function caretCoordinates(el: HTMLTextAreaElement, position: number): { top: number; left: number; height: number } {
-  const computed = window.getComputedStyle(el);
-  const div = document.createElement("div");
-  const copyProps = [
-    "boxSizing", "width", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth",
-    "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
-    "fontStyle", "fontVariant", "fontWeight", "fontStretch", "fontSize", "fontSizeAdjust",
-    "lineHeight", "fontFamily", "textAlign", "textTransform", "textIndent", "letterSpacing", "wordSpacing", "tabSize",
-  ] as const;
-  div.style.position = "absolute";
-  div.style.visibility = "hidden";
-  div.style.whiteSpace = "pre-wrap";
-  div.style.wordWrap = "break-word";
-  div.style.overflow = "hidden";
-  for (const prop of copyProps) {
-    (div.style as unknown as Record<string, string>)[prop] = computed.getPropertyValue(
-      prop.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()),
-    );
-  }
-  // Match the actual text area, excluding its vertical scrollbar. Otherwise
-  // long prompts wrap differently in the mirror and report the wrong line.
-  div.style.boxSizing = "border-box";
-  div.style.width = `${el.clientWidth + parseFloat(computed.borderLeftWidth || "0") + parseFloat(computed.borderRightWidth || "0")}px`;
-  div.textContent = el.value.slice(0, position);
-  const span = document.createElement("span");
-  span.textContent = el.value.slice(position) || ".";
-  div.appendChild(span);
-  document.body.appendChild(div);
-  const lineHeight = parseFloat(computed.lineHeight) || parseFloat(computed.fontSize) * 1.3;
-  const result = {
-    top: span.offsetTop + parseFloat(computed.borderTopWidth || "0"),
-    left: span.offsetLeft + parseFloat(computed.borderLeftWidth || "0"),
-    height: lineHeight,
-  };
-  document.body.removeChild(div);
-  return result;
+// Keep the style picker beside its input, with the menu inside the viewport.
+function stylePresetMenuPositionFor(rect: DOMRect) {
+  const margin = 12, gap = 8;
+  const availableRight = window.innerWidth - rect.right - gap - margin;
+  const preferredWidth = Math.min(420, Math.max(280, rect.width));
+  const width = Math.max(0, Math.min(preferredWidth, window.innerWidth - margin * 2,
+    availableRight >= 240 ? availableRight : preferredWidth));
+  const left = Math.max(margin, Math.min(rect.right + gap, window.innerWidth - width - margin));
+  const top = Math.max(margin, Math.min(rect.top, window.innerHeight - 360 - margin));
+  return { left, top, width };
 }
 
-// ── PromptTextarea: textarea with Danbooru tag autocomplete ───────────────────
-const capsuleInsertions = new WeakMap<HTMLTextAreaElement, (tag: string) => void>();
+// CodeMirror prompt editors share the existing bilingual tag menu.
 function PromptTextarea({
   id,
   value,
@@ -432,39 +406,38 @@ function PromptTextarea({
   const [acPosition, setAcPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
   const composingRef = useRef(false);
-  const taRef = useRef<HTMLTextAreaElement>(null);
+  const taRef = useRef<EditorView | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestRef = useRef(0);
+  const queryRef = useRef<{ text: string; cursor: number } | null>(null);
   const selectionRef = useRef<{ start: number; end: number; value: string; target: string } | null>(null);
   const rememberSelection = () => {
     const ta = taRef.current;
+    const query = queryRef.current;
+    if (ta && query && (ta.state.doc.toString() !== query.text || ta.state.selection.main.head !== query.cursor)) clearSuggestions();
     if (ta && capsuleTarget) selectionRef.current = {
-      start: ta.selectionStart, end: ta.selectionEnd, value: ta.value, target: capsuleTarget,
+      start: ta.state.selection.main.from, end: ta.state.selection.main.to, value: ta.state.doc.toString(), target: capsuleTarget,
     };
   };
   useEffect(() => {
     const ta = taRef.current;
     if (!ta || !capsuleTarget) return;
     selectionRef.current = null;
-    ta.addEventListener("select", rememberSelection);
-    ta.addEventListener("blur", rememberSelection);
-    return () => {
-      ta.removeEventListener("select", rememberSelection);
-      ta.removeEventListener("blur", rememberSelection);
-    };
   }, [capsuleTarget]);
   useEffect(() => {
     const ta = taRef.current;
     if (!ta || !capsuleTarget) return;
-    capsuleInsertions.set(ta, (tag) => {
+    const host = ta.dom.parentElement!;
+    return registerPromptInsertion(host, (tag) => {
       const saved = selectionRef.current;
       const selection = saved?.target === capsuleTarget && saved.value === value ? saved : undefined;
       const next = insertPromptTag(value, tag, selection);
-      editPromptText(ta, next, onChange);
+      replacePrompt(ta, next.value, next.cursor);
+      ta.focus();
       clearSuggestions();
       selectionRef.current = { start: next.cursor, end: next.cursor, value: next.value, target: capsuleTarget };
     });
-    return () => { capsuleInsertions.delete(ta); };
   }, [capsuleTarget, value, onChange]);
 
   useEffect(() => {
@@ -484,22 +457,29 @@ function PromptTextarea({
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      requestRef.current++;
     };
   }, []);
 
-  function clearSuggestions() { setSuggestions([]); setAcPosition(null); }
+  function clearSuggestions() {
+    queryRef.current = null;
+    requestRef.current++;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setSuggestions([]); setAcPosition(null);
+  }
+
+  useEffect(() => { clearSuggestions(); }, [enabled, model, capsuleTarget]);
 
   useLayoutEffect(() => {
     if (!suggestions.length) return;
     const update = () => {
       const ta = taRef.current;
-      if (!ta || document.activeElement !== ta || !ta.getClientRects().length) { clearSuggestions(); return; }
-      const rect = ta.getBoundingClientRect();
-      const caret = caretCoordinates(ta, ta.selectionStart);
-      const scale = rect.height / (ta.offsetHeight || 1);
+      if (!ta || !ta.hasFocus || !ta.dom.getClientRects().length) { clearSuggestions(); return; }
+      const rect = ta.dom.getBoundingClientRect();
+      const caret = ta.coordsAtPos(ta.state.selection.main.head);
+      if (!caret) { clearSuggestions(); return; }
       setAcPosition(promptAutocompletePosition(rect, {
-        top: rect.top + (caret.top - ta.scrollTop) * scale,
-        height: caret.height * scale,
+        top: caret.top, height: caret.bottom - caret.top,
       }, { width: window.innerWidth, height: window.innerHeight }));
     };
     let frame = 0;
@@ -513,7 +493,7 @@ function PromptTextarea({
     };
     update();
     const observer = new ResizeObserver(scheduleUpdate);
-    if (taRef.current) observer.observe(taRef.current);
+    if (taRef.current) observer.observe(taRef.current.dom);
     // Selection changes include arrow keys, clicks and typing. Reposition after
     // native caret scrolling, independently of the debounced suggestion request.
     document.addEventListener("selectionchange", scheduleUpdate);
@@ -528,9 +508,8 @@ function PromptTextarea({
     };
   }, [suggestions, value]);
 
-  function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
-    const text = e.target.value;
-    const cursor = e.target.selectionStart ?? text.length;
+  function handleChange(text: string, cursor: number) {
+    clearSuggestions();
     onChange(text);
     setActiveIdx(0);
     if (!enabled || composingRef.current) {
@@ -547,13 +526,15 @@ function PromptTextarea({
     }
 
     if (timerRef.current) clearTimeout(timerRef.current);
+    const request = requestRef.current;
+    queryRef.current = { text, cursor };
     timerRef.current = setTimeout(async () => {
       try {
         const res = await window.naiDesktop.suggestTags(model, word);
         const ta = taRef.current;
-        if (ta && document.activeElement === ta && ta.value === text) setSuggestions(res.slice(0, 8));
+        if (request === requestRef.current && ta && ta.hasFocus && ta.state.doc.toString() === text && ta.state.selection.main.head === cursor && !composingRef.current) setSuggestions(res.slice(0, 8));
       } catch {
-        setSuggestions([]);
+        if (request === requestRef.current) setSuggestions([]);
       }
     }, 160);
   }
@@ -561,15 +542,16 @@ function PromptTextarea({
   function applyTag(tag: string) {
     const ta = taRef.current;
     if (!ta) return;
-    const cursor = ta.selectionStart ?? value.length;
+    const cursor = ta.state.selection.main.head;
     const completion = completePromptTag(value, cursor, tag);
-    editPromptText(ta, completion, onChange);
+    replacePrompt(ta, completion.value, completion.cursor);
+    ta.focus();
     clearSuggestions();
     rememberSelection();
   }
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.nativeEvent.isComposing || composingRef.current) return;
+  function handleKeyDown(e: KeyboardEvent) {
+    if (e.isComposing || composingRef.current) return;
     if (!suggestions.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setActiveIdx((i) => Math.min(i + 1, suggestions.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActiveIdx((i) => Math.max(i - 1, 0)); }
@@ -579,15 +561,12 @@ function PromptTextarea({
 
   return (
     <div className="prompt-ac-wrap">
-      <textarea
+      <PromptEditor
         id={id}
-        ref={taRef}
-        data-capsule-prompt={capsuleTarget}
-        onSelect={rememberSelection}
-        onFocus={rememberSelection}
-        onPointerUp={rememberSelection}
-        onKeyUp={rememberSelection}
-        className={clsx("prompt-box", className)}
+        onReady={(view) => { taRef.current = view; }}
+        capsuleTarget={capsuleTarget}
+        onSelection={rememberSelection}
+        className={className}
         value={value}
         placeholder={placeholder}
         onChange={handleChange}
@@ -597,11 +576,12 @@ function PromptTextarea({
           clearSuggestions();
           if (timerRef.current) clearTimeout(timerRef.current);
         }}
-        onCompositionEnd={(event) => {
+        onCompositionEnd={() => {
           composingRef.current = false;
-          handleChange(event as unknown as React.ChangeEvent<HTMLTextAreaElement>);
+          const view = taRef.current;
+          if (view) handleChange(view.state.doc.toString(), view.state.selection.main.head);
         }}
-        onBlur={() => { rememberSelection(); if (timerRef.current) clearTimeout(timerRef.current); setTimeout(clearSuggestions, 180); }}
+        onBlur={() => { rememberSelection(); if (timerRef.current) clearTimeout(timerRef.current); clearSuggestions(); }}
       />
       {suggestions.length > 0 && acPosition && (
         <AppPortal><div
@@ -1284,6 +1264,7 @@ function CharCaptionsPanel() {
               <div className="char-row-content" id={contentId}>
                 <PromptTextarea
                   value={cc.prompt}
+                  capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:character:${cc.id}:positive`}
                   model={params.model}
                   enabled={settings?.autoComplete ?? true}
                   placeholder={t("character.placeholder")}
@@ -1301,6 +1282,7 @@ function CharCaptionsPanel() {
                   <span>{t("character.negative")}</span>
                   <PromptTextarea
                     value={cc.negativePrompt ?? ""}
+                    capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:character:${cc.id}:negative`}
                     model={params.model}
                     enabled={settings?.autoComplete ?? true}
                     placeholder={t("character.negativePlaceholder")}
@@ -1525,10 +1507,8 @@ function InspirationCapsule() {
   const related = databaseRelated.length > 0 ? databaseRelated : fallbackRelated;
 
   function appendChip(tag: string) {
-    const textarea = document.querySelector<HTMLTextAreaElement>(".persistent-workbench-view.is-active .left-panel textarea[data-capsule-prompt]");
-    const insert = textarea && capsuleInsertions.get(textarea);
-    if (insert) insert(tag);
-    else setPromptValue(insertPromptTag(promptValue, tag).value);
+    const scope = document.querySelector<HTMLElement>(".persistent-workbench-view.is-active");
+    if (!scope || !insertIntoPrompt(scope, tag)) setPromptValue(insertPromptTag(promptValue, tag).value);
   }
 
   return <div className="inspiration-sidebar-content">
@@ -1675,11 +1655,9 @@ function PromptAndParams({
         if (cancelled) return;
         const rect = stylePresetPickerRef.current?.getBoundingClientRect();
         if (!rect) return;
-        const width = Math.min(window.innerWidth - 24, Math.max(260, rect.width));
-        const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
         setSelectedStylePresetGroup(selectedStylePreset?.group || "Default");
     setExpandedStylePresetGroups(groups => new Set(groups).add(selectedStylePreset?.group || "Default"));
-        setStylePresetMenuPosition({ left, top: rect.bottom + 6, width });
+        setStylePresetMenuPosition(stylePresetMenuPositionFor(rect));
         setStylePresetMenuOpen(true);
         if (new URLSearchParams(window.location.search).get("uiStylePresetActions") === "1") {
           setStylePresetActionId("ui-style-3");
@@ -1775,9 +1753,7 @@ function PromptAndParams({
     if (stylePresetMenuOpen) return;
     const rect = stylePresetPickerRef.current?.getBoundingClientRect();
     if (rect) {
-      const width = Math.min(window.innerWidth - 24, Math.max(260, rect.width));
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      setStylePresetMenuPosition({ left, top: rect.bottom + 6, width });
+      setStylePresetMenuPosition(stylePresetMenuPositionFor(rect));
     }
     setSelectedStylePresetGroup(selectedStylePreset?.group || "Default");
     setExpandedStylePresetGroups(groups => new Set(groups).add(selectedStylePreset?.group || "Default"));
@@ -5859,6 +5835,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                   description={settingsSectionText.appearance.reduceMotionHint}
                 />
                 <TypographySettings settings={settings} update={update} />
+                <PromptColorSettings settings={settings} update={update} />
               </div>
             )}
             {section === "language" && (
@@ -6786,9 +6763,10 @@ function MainPage() {
 
   // Apply persisted typography throughout the app, including portal dialogs.
   useEffect(() => {
+    applyPromptColors(document.documentElement, settings?.promptLineColors, settings?.promptSelectionColor);
     applyTypography(document.documentElement, settings?.fontFamily, settings?.textareaFontSize);
     return () => applyTypography(document.documentElement, undefined, undefined);
-  }, [settings?.fontFamily, settings?.textareaFontSize]);
+  }, [settings?.fontFamily, settings?.textareaFontSize, settings?.promptLineColors, settings?.promptSelectionColor]);
 
 
   // Motion is an explicit in-app accessibility choice. Do not inherit Windows'

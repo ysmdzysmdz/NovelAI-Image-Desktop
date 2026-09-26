@@ -1,3 +1,4 @@
+import { DEFAULT_PROMPT_SELECTION_COLOR, DEFAULT_PROMPT_COLORS, normalizePromptColors, normalizeRgb } from "../../src/prompt-colors";
 import { CredentialVault, SENSITIVE_SETTING_KEYS } from "./credential-vault";
 import { assertSafeDataDirectory, PROTECTED_DIRECTORY_KEYS } from "./update-output-protection";
 import { migrateInstalledOutputData } from "./output-recovery";
@@ -172,6 +173,8 @@ export function defaultSettings(): AppSettings {
     reduceMotion: false,
     fontFamily: "",
     textareaFontSize: 0,
+    promptLineColors: [...DEFAULT_PROMPT_COLORS],
+    promptSelectionColor: DEFAULT_PROMPT_SELECTION_COLOR,
     autoComplete: true,
     weightHighlight: true,
     promptRandomizer: true,
@@ -258,6 +261,8 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
   settings.theme = "mist";
+  settings.promptSelectionColor = typeof settings.promptSelectionColor === "string" ? normalizeRgb(settings.promptSelectionColor) ?? DEFAULT_PROMPT_SELECTION_COLOR : DEFAULT_PROMPT_SELECTION_COLOR;
+  settings.promptLineColors = normalizePromptColors(settings.promptLineColors);
   settings.fontFamily = typeof settings.fontFamily === "string" ? settings.fontFamily.slice(0, 256) : defaults.fontFamily;
   settings.textareaFontSize = Number.isInteger(settings.textareaFontSize) && settings.textareaFontSize >= 10 && settings.textareaFontSize <= 32
     ? settings.textareaFontSize : defaults.textareaFontSize;
@@ -597,6 +602,8 @@ export function getSetting<K extends SettingKey>(key: K): AppSettings[K] {
 }
 
 export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K]): AppSettings[K] {
+  if (key === "promptSelectionColor" && (typeof value !== "string" || !normalizeRgb(value))) throw new Error("Invalid prompt selection color.");
+  if (key === "promptLineColors" && (!Array.isArray(value) || value.length !== 4 || !value.every(color => typeof color === "string" && normalizeRgb(color)))) throw new Error("Invalid prompt line colors.");
   if (key === "fontFamily" && (typeof value !== "string" || value.length > 256)) throw new Error("Invalid font family.");
   if (key === "textareaFontSize" && (typeof value !== "number" || !Number.isInteger(value) || (value !== 0 && (value < 10 || value > 32)))) throw new Error("Invalid textarea font size.");
   if (key === "outputDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择图片保存目录，保存位置不可留空。");

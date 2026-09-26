@@ -892,7 +892,7 @@ function registerIpc() {
           } satisfies GenerationPreviewEvent);
         }
       : undefined;
-    return generateImage(params, extras, { onPreview });
+    return generateImage(params, extras, { onPreview, deferAccountRefresh: Boolean(onPreview) });
   });
   ipcMain.handle("nai:generateArtistLab", (_event, params, extras, mode) =>
     generateArtistLabImage(params, extras, mode),

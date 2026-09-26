@@ -42,6 +42,16 @@ describe("formatMultiplier", () => {
 });
 
 describe("setTagLevelInPrompt", () => {
+  it("preserves line breaks, indentation, blank segments and trailing commas", () => {
+    const prompt = "  artist:foo,\r\n\r\n  [artist:bar],,\n\tsolo,  ";
+    const changed = setTagLevelInPrompt(prompt, 1, 1);
+    expect(changed).toBe("  artist:foo,\r\n\r\n  {artist:bar},,\n\tsolo,  ");
+    expect(setTagLevelInPrompt(changed, 1, -1)).toBe(prompt);
+    expect(setTagLevelInPrompt(prompt, 2, 1)).toBe("  artist:foo,\r\n\r\n  [artist:bar],,\n\t{solo},  ");
+  });
+  it("edits only the selected occurrence of a repeated tag", () => {
+    expect(setTagLevelInPrompt("solo,\nsolo,\nsolo", 1, 1)).toBe("solo,\n{solo},\nsolo");
+  });
   it("bumps a single tag and clamps to 5", () => {
     expect(setTagLevelInPrompt("1girl, smile, solo", 1, 1)).toBe("1girl, {smile}, solo");
     expect(setTagLevelInPrompt("smile", 0, 99)).toBe("{{{{{smile}}}}}");

@@ -61,14 +61,20 @@ export function formatMultiplier(level: number): string {
 }
 
 /**
- * Rebuild a full prompt after changing one tag's level. `index` refers to the
+ * Replace only the selected tag in the original prompt. `index` refers to the
  * position within splitPromptTags(prompt). Clamps level to [-5, 5].
  */
 export function setTagLevelInPrompt(prompt: string, index: number, level: number): string {
-  const segs = splitPromptTags(prompt);
-  if (index < 0 || index >= segs.length) return prompt;
-  const { core } = parseWeightedTag(segs[index]);
+  if (!Number.isInteger(index) || index < 0) return prompt;
+  // Match the same non-empty comma segments as splitPromptTags, but retain
+  // source offsets. Joining trimmed tags used to erase newlines and spacing.
+  const segments = [...prompt.matchAll(/[^,]+/g)].filter(match => match[0].trim());
+  const segment = segments[index];
+  if (!segment) return prompt;
+  const raw = segment[0];
+  const from = segment.index! + raw.length - raw.trimStart().length;
+  const to = segment.index! + raw.trimEnd().length;
+  const { core } = parseWeightedTag(raw);
   const clamped = Math.max(-5, Math.min(5, level));
-  segs[index] = serializeWeightedTag(core, clamped);
-  return segs.join(", ");
+  return prompt.slice(0, from) + serializeWeightedTag(core, clamped) + prompt.slice(to);
 }

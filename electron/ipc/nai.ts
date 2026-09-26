@@ -1493,9 +1493,17 @@ export async function quoteAnlasCost(
     };
   }
 
-  const account = request.account?.hasToken
-    ? request.account
-    : await refreshStoredAccount();
+  const hasVibes = (request.extras?.vibeImages?.length ?? 0) > 0;
+  // Pricing does not depend on the balance. Fetch both before calculating the
+  // fallback quote so it uses the refreshed subscription and balance as well.
+  const [account, officialPerRequest] = await Promise.all([
+    !request.refreshAccount && request.account?.hasToken
+      ? Promise.resolve(request.account)
+      : refreshStoredAccount(),
+    request.feature === "generate" && request.params && !hasVibes
+      ? requestOfficialGenerationPrice(request.params, request.extras)
+      : Promise.resolve(undefined),
+  ]);
   let image: Pick<WorkingImage, "width" | "height"> | null =
     request.image ?? null;
   if (request.feature === "upscale" || request.feature === "inpaint") {
@@ -1531,17 +1539,8 @@ export async function quoteAnlasCost(
       ),
     ),
   });
-  if (!calculated.ok) return calculated;
-
-  const hasVibes = (request.extras?.vibeImages?.length ?? 0) > 0;
-  if (request.feature !== "generate" || !request.params || hasVibes)
-    return calculated;
-
-  const officialPerRequest = await requestOfficialGenerationPrice(
-    request.params,
-    request.extras,
-  );
-  if (officialPerRequest == null) return calculated;
+  if (!calculated.ok || officialPerRequest == null)
+    return { ...calculated, account };
 
   const amount =
     officialPerRequest * Math.max(1, Math.floor(request.batchCount ?? 1));
@@ -1550,6 +1549,7 @@ export async function quoteAnlasCost(
     ok: true,
     amount,
     source: "official-api",
+    account,
     balance,
     insufficient: typeof balance === "number" && amount > balance,
     message: `生成前官方报价：${amount} Anlas。`,
@@ -4471,6 +4471,8 @@ export async function generateImage(
     temporary?: boolean;
     outputSubdirectory?: "V5 random";
     onPreview?: GenerationPreviewCallback;
+    /** The main generation queue refreshes once when the entire run settles. */
+    deferAccountRefresh?: boolean;
   },
 ): Promise<GenerateResult> {
   params = normalizeGenerateParams(params);
@@ -4550,7 +4552,7 @@ export async function generateImage(
       undefined,
       ordinarySaveOptions,
     );
-    void refreshStoredAccount();
+    if (!saveOptions?.deferAccountRefresh) void refreshStoredAccount();
     return {
       ok: true,
       message: `生成完成，已保存 ${items.length} 张图片。`,

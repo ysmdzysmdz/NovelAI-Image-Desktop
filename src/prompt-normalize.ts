@@ -30,7 +30,7 @@ export const DEFAULT_NORMALIZE_OPTIONS: NormalizeOptions = {
   halfWidthPunct: true,
   stripDecorative: true,
   underscoreToSpace: true,
-  newlineToComma: true,
+  newlineToComma: false,
   // These transforms can change the intended prompt rather than merely tidy
   // its formatting, so they remain explicit opt-ins.
   dedupe: false,
@@ -82,7 +82,7 @@ export function normalizePrompt(input: string, opts: NormalizeOptions): string {
   }
 
   // 2. Whole-string transforms.
-  if (opts.newlineToComma) text = text.replace(/[\r\n]+/g, ", ");
+  if (opts.newlineToComma) text = text.replace(/[\r\n\u2028\u2029]+/g, ", ");
   if (opts.halfWidthPunct) {
     text = text
       .replace(/[，、､]/g, ",")
@@ -99,31 +99,30 @@ export function normalizePrompt(input: string, opts: NormalizeOptions): string {
   if (opts.underscoreToSpace) text = text.replace(/_/g, " ");
   if (opts.lowercase) text = text.toLowerCase();
 
-  // 3. Per-tag cleanup.
-  let tags = text.split(",").map((t) => t.trim());
-  if (opts.stripNonAscii) {
-    tags = tags.map((t) => t.replace(/[^ -~]/g, "").trim());
-  }
-  // collapse runs of whitespace inside each tag
-  tags = tags.map((t) => t.replace(/\s+/g, " ").trim());
-
-  if (opts.stripQualityPrefix) {
-    tags = tags.filter((t) => !QUALITY_TAGS.has(t.toLowerCase()) && !/^(artist:|by\s)/i.test(t));
-  }
-
-  tags = tags.filter(Boolean);
-
-  if (opts.dedupe) {
-    const seen = new Set<string>();
-    tags = tags.filter((t) => {
-      const key = t.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }
-
-  let out = tags.join(", ");
+  // 3. Clean each line separately when newlines are retained. In particular,
+  // tag trimming, ASCII filtering and whitespace collapsing must not eat EOLs.
+  const seen = new Set<string>();
+  const cleanLine = (line: string, keepTrailingComma: boolean) => {
+    let tags = line.split(",").map((tag) => tag.trim());
+    if (opts.stripNonAscii) tags = tags.map((tag) => tag.replace(/[^ -~]/g, "").trim());
+    tags = tags.map((tag) => tag.replace(/\s+/g, " ").trim());
+    if (opts.stripQualityPrefix) {
+      tags = tags.filter((tag) => !QUALITY_TAGS.has(tag.toLowerCase()) && !/^(artist:|by\s)/i.test(tag));
+    }
+    tags = tags.filter(Boolean);
+    if (opts.dedupe) {
+      tags = tags.filter((tag) => {
+        const key = tag.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+    const result = tags.join(", ");
+    return result && keepTrailingComma && /,\s*$/.test(line) ? result + "," : result;
+  };
+  const parts = opts.newlineToComma ? [text] : text.split(/(\r\n|[\r\n\u2028\u2029])/);
+  let out = parts.map((part, index) => index % 2 ? part : cleanLine(part, index < parts.length - 1)).join("");
 
   // 4. Restore shielded wildcard groups.
   if (opts.keepWildcards) {
