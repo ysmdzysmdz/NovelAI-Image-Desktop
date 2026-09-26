@@ -425,6 +425,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   pruneMissingReverseHistoryItem: (id: string) =>
     ipcRenderer.invoke("texttool:pruneMissingReverseHistoryItem", id),
   selectOutputDir: () => ipcRenderer.invoke("storage:selectDir"),
+  openImage: (filePathOrUrl: string) => ipcRenderer.invoke("image:open", filePathOrUrl),
   startImageDrag: (filePath: string) =>
     ipcRenderer.send("image:startDrag", filePath),
 

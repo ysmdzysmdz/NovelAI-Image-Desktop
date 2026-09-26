@@ -3,6 +3,7 @@ import { TypographySettings } from "./features/settings/TypographySettings";
 import { applyTypography } from "./appearance";
 import { adjacentPreviewImage, movePreviewImage } from "./image-order";
 import {PreviewImageViewer} from './components/PreviewImageViewer';
+import {zoomImageAt, type ImageView} from './image-zoom';
 import {HistoryImagePicker, historyPickerText} from './components/HistoryImagePicker';
 import { credentialIssueMessage } from "./credential-status";
 import { StorageDirectoryInput } from "./components/StorageDirectoryInput";
@@ -4399,8 +4400,8 @@ function ZoomableImageStage({
   const pendingComparePositionRef = useRef(50);
   const compareAnimationFrameRef = useRef<number | null>(null);
   const panStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const panMovedRef = useRef(false);
+  const [{ zoom, pan }, setView] = useState<ImageView>({ zoom: 1, pan: { x: 0, y: 0 } });
   const [shellSize, setShellSize] = useState({ width: 0, height: 0 });
   const [intrinsicSize, setIntrinsicSize] = useState({ width: 0, height: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -4425,8 +4426,7 @@ function ZoomableImageStage({
   }, [image.height, image.width, intrinsicSize.height, intrinsicSize.width, shellSize.height, shellSize.width]);
 
   useEffect(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    setView({ zoom: 1, pan: { x: 0, y: 0 } });
     comparePositionRef.current = 50;
     pendingComparePositionRef.current = 50;
     if (compareAnimationFrameRef.current !== null) {
@@ -4458,23 +4458,16 @@ function ZoomableImageStage({
     }
   }, []);
 
-  function resetView() {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  }
-
   function clampPanForZoom(nextPan: { x: number; y: number }, nextZoom: number) {
     if (!frameSize || shellSize.width <= 0 || shellSize.height <= 0) return nextPan;
     const baseLeft = (shellSize.width - frameSize.width) / 2;
     const baseTop = (shellSize.height - frameSize.height) / 2;
     const scaledWidth = frameSize.width * nextZoom;
     const scaledHeight = frameSize.height * nextZoom;
-    const centeredX = (shellSize.width - scaledWidth) / 2 - baseLeft;
-    const centeredY = (shellSize.height - scaledHeight) / 2 - baseTop;
-    const minX = scaledWidth > shellSize.width ? shellSize.width - baseLeft - scaledWidth : centeredX;
-    const maxX = scaledWidth > shellSize.width ? -baseLeft : centeredX;
-    const minY = scaledHeight > shellSize.height ? shellSize.height - baseTop - scaledHeight : centeredY;
-    const maxY = scaledHeight > shellSize.height ? -baseTop : centeredY;
+    const minX = Math.min(frameSize.width - scaledWidth, shellSize.width - baseLeft - scaledWidth);
+    const maxX = Math.max(0, -baseLeft);
+    const minY = Math.min(frameSize.height - scaledHeight, shellSize.height - baseTop - scaledHeight);
+    const maxY = Math.max(0, -baseTop);
     return {
       x: clampNumber(nextPan.x, minX, maxX),
       y: clampNumber(nextPan.y, minY, maxY),
@@ -4521,45 +4514,49 @@ function ZoomableImageStage({
     }
   }
 
-  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    event.preventDefault();
-    const rect = frameRef.current?.getBoundingClientRect();
-    const next = clampNumber(zoom * (event.deltaY < 0 ? 1.16 : 1 / 1.16), 1, 8);
-    if (!rect || next === 1) {
-      setZoom(next);
-      setPan({ x: 0, y: 0 });
-      return;
-    }
-    const baseLeft = rect.left - pan.x;
-    const baseTop = rect.top - pan.y;
-    const imageX = clampNumber((event.clientX - rect.left) / zoom, 0, rect.width / zoom);
-    const imageY = clampNumber((event.clientY - rect.top) / zoom, 0, rect.height / zoom);
-    setZoom(next);
-    setPan(clampPanForZoom({
-      x: event.clientX - baseLeft - imageX * next,
-      y: event.clientY - baseTop - imageY * next,
-    }, next));
-  }
+  useEffect(() => {
+    const element = shellRef.current;
+    if (!element || !frameSize) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      const shell = element.getBoundingClientRect();
+      const anchor = {
+        x: event.clientX - shell.left - (shellSize.width - frameSize.width) / 2,
+        y: event.clientY - shell.top - (shellSize.height - frameSize.height) / 2,
+      };
+      const factor = event.deltaY < 0 ? 1.16 : 1 / 1.16;
+      setView(view => zoomImageAt(view, anchor, factor));
+    };
+    // React's delegated wheel listener is passive and cannot cancel scrolling.
+    element.addEventListener("wheel", handleWheel, { passive: false });
+    return () => element.removeEventListener("wheel", handleWheel);
+  }, [frameSize, shellSize.width, shellSize.height]);
 
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
     event.currentTarget.focus({preventScroll:true});
+    panMovedRef.current = false;
     if (zoom <= 1) return;
     if (event.button !== 0 && event.button !== 1) return;
     const target = event.target as HTMLElement;
     if (target.closest("button")) return;
-    event.preventDefault();
     panStartRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
-    setIsPanning(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (!isPanning || !panStartRef.current) return;
+    if (!panStartRef.current) return;
     const start = panStartRef.current;
-    setPan(clampPanForZoom({
+    if (!panMovedRef.current) {
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) return;
+      panMovedRef.current = true;
+      setIsPanning(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    event.preventDefault();
+    setView(view => ({ ...view, pan: clampPanForZoom({
       x: start.panX + event.clientX - start.x,
       y: start.panY + event.clientY - start.y,
-    }, zoom));
+    }, view.zoom) }));
   }
 
   function stopPanning(event: React.PointerEvent<HTMLDivElement>) {
@@ -4573,13 +4570,9 @@ function ZoomableImageStage({
   }
 
   return (
-    <div className="image-stage">
-      <div className="image-viewer-toolbar">
-        <span>{Math.round(zoom * 100)}%</span>
-        <button type="button" className="btn btn-ghost btn-mini" onClick={resetView} disabled={zoom === 1 && pan.x === 0 && pan.y === 0}>
-          {t("viewer.reset")}
-        </button>
-        {canCompare ? (
+    <div className={clsx("image-stage", canCompare && "has-compare-toolbar")}>
+      {canCompare && (
+        <div className="image-viewer-toolbar">
           <button
             type="button"
             className={clsx("btn btn-ghost btn-mini", compareEnabled && "active")}
@@ -4587,8 +4580,8 @@ function ZoomableImageStage({
           >
             {t("viewer.compare")}
           </button>
-        ) : null}
-      </div>
+        </div>
+      )}
       <div
         ref={shellRef}
         tabIndex={0}
@@ -4604,16 +4597,33 @@ function ZoomableImageStage({
           const next=adjacentPreviewImage(state.history,image.id,delta);if(next)state.selectImage(next);
         }}
         className={clsx("zoom-frame-shell", zoom > 1 && "is-zoomed", isPanning && "is-panning")}
-        onWheel={handleWheel}
+        onMouseDown={event => {
+          if (!(event.target as HTMLElement).closest("button")) event.preventDefault();
+        }}
+        onDragStartCapture={event => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={stopPanning}
         onPointerCancel={stopPanning}
+        onLostPointerCapture={stopPanning}
+        onPointerLeave={event => { if (!panMovedRef.current) stopPanning(event); }}
         onAuxClick={(event) => event.preventDefault()}
       >
         <div
           ref={frameRef}
           className={clsx("zoom-frame", compareEnabled && canCompare && "is-comparing")}
+          onDoubleClick={event => {
+            if (event.button !== 0 || panMovedRef.current || (event.target as HTMLElement).closest("button")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            void window.naiDesktop.openImage(image.fileUrl).then(result => {
+              if (!result.ok) useAppStore.getState().setToast(result.message || t("viewer.openFailed"));
+            }).catch(error => useAppStore.getState().setToast(`${t("viewer.openFailed")} ${String(error)}`));
+          }}
+          title={t("viewer.openHint")}
           style={{ ...frameSize, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
         >
           {compareEnabled && canCompare ? (
@@ -4654,15 +4664,11 @@ function ZoomableImageStage({
               className="zoom-image"
               src={image.fileUrl}
               alt={alt}
-              draggable={zoom === 1}
-              title={t("viewer.dragTitle")}
+              draggable={false}
+              title={t("viewer.openHint")}
               onLoad={(event) => {
                 const { naturalWidth, naturalHeight } = event.currentTarget;
                 if (naturalWidth > 0 && naturalHeight > 0) setIntrinsicSize({ width: naturalWidth, height: naturalHeight });
-              }}
-              onDragStart={(event) => {
-                event.preventDefault();
-                window.naiDesktop.startImageDrag(image.fileUrl);
               }}
               onError={() => {
                 if (image.id) void useAppStore.getState().dropMissingImage(image.id);
@@ -5214,7 +5220,7 @@ function OutputImageStrip() {
     try { await useAppStore.getState().refreshHistory(undefined, true); }
     catch { useAppStore.getState().setToast("无法读取输出目录，请检查目录和访问权限。"); }
   }
-  return <><div onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: Math.min(event.clientX, window.innerWidth - 160), y: Math.min(event.clientY, window.innerHeight - 185) }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
+  return <><div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: Math.min(event.clientX, window.innerWidth - 160), y: Math.min(event.clientY, window.innerHeight - 185) }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
     {history.length ? <div style={{ width: virtualizer.getTotalSize(), height: "100%", position: "relative", flexShrink: 0 }}>{virtualizer.getVirtualItems().map(entry => {
       const item = history[entry.index];
       const name = item.filePath.split(/[\\/]/).pop() ?? "图片";
@@ -5230,6 +5236,9 @@ function OutputImageStrip() {
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setMenu({ id: item.id, x: Math.min(event.clientX, window.innerWidth - 160), y: Math.min(event.clientY, window.innerHeight - 185) }); }}
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+          window.getSelection()?.removeAllRanges();
           suppressClick.current = false;
           const bounds = event.currentTarget.getBoundingClientRect();
           drag.current = { id: item.id, pointerId: event.pointerId, src: item.fileUrl, name, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, offsetX: event.clientX - bounds.left, offsetY: event.clientY - bounds.top, width: bounds.width, height: bounds.height, active: false };

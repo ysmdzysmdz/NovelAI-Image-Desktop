@@ -16,6 +16,7 @@ import {
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
+import { openImage } from "./ipc/open-image";
 import {
   LEGACY_USER_DATA_DIRS,
   migrateLegacyUserDataStore,
@@ -1189,6 +1190,10 @@ function registerIpc() {
   // file on disk. Some Windows chat clients reject a drag source whose original
   // file is still being indexed/written or whose path has non-shell-friendly
   // segments, so expose a stable ASCII-named temp copy for the OLE drag session.
+  ipcMain.handle("image:open", (event, filePathOrUrl: string) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return { ok: false, message: "Invalid sender" };
+    return openImage(filePathOrUrl);
+  });
   ipcMain.on("image:startDrag", (event, filePathOrUrl: string) => {
     try {
       if (!filePathOrUrl) return;

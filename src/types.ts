@@ -1839,6 +1839,7 @@ export interface NaiDesktopApi {
   ) => Promise<{ ok: boolean; message?: string; item?: HistoryItem }>;
   openInExplorer: (targetPath: string) => Promise<{ ok: boolean }>;
   /** Native OS drag-out of a saved image file (drag to desktop / Explorer / other apps). */
+  openImage: (filePathOrUrl: string) => Promise<{ ok: boolean; message?: string }>;
   startImageDrag: (filePath: string) => void;
   selectOutputDir: () => Promise<string | null>;
   getSetting: <K extends SettingKey>(key: K) => Promise<AppSettings[K]>;
