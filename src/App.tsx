@@ -1449,8 +1449,7 @@ function StylePresetImagesModal({
       </div>
       {preview && (
         <div className="style-image-lightbox" role="dialog" aria-modal="true" onMouseDown={() => setPreview(null)}>
-          <button type="button" aria-label={t("common.close")} onClick={() => setPreview(null)}><Icon name="close" /></button>
-          <PreviewImageViewer images={images.map(item=>({src:item.fileUrl,alt:`${preset.name} · ${item.name}`}))} index={Math.max(0,images.findIndex(item=>item.id===preview.id))} onIndex={index=>setPreview(images[index])}/>
+          <PreviewImageViewer fitToWindow onBackgroundClick={() => setPreview(null)} images={images.map(item=>({src:item.fileUrl,alt:`${preset.name} · ${item.name}`}))} index={Math.max(0,images.findIndex(item=>item.id===preview.id))} onIndex={index=>setPreview(images[index])}/>
         </div>
       )}
     </AppPortal>

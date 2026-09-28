@@ -6494,12 +6494,25 @@ button.prompt-chip-head {
 .style-image-lightbox {
   position: fixed;
   inset: 0;
-  z-index: var(--z-floating);
+  z-index: var(--z-overlay-raised);
   display: grid;
   place-items: center;
-  padding: 42px;
+  padding: 0;
   background: rgba(5, 4, 14, 0.92);
   cursor: zoom-out;
+}
+.style-image-lightbox .image-preview-viewer,
+.positive-preset-lightbox .image-preview-viewer { width: 100vw; height: 100dvh; }
+.style-image-lightbox .image-preview-stage,
+.positive-preset-lightbox .image-preview-stage { height: 100dvh; min-height: 0; }
+.style-image-lightbox .image-preview-controls,
+.positive-preset-lightbox .image-preview-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--z-raised);
+  max-width: calc(100vw - 32px);
+  margin: 0;
 }
 .style-image-lightbox > img {
   max-width: 100%;
@@ -14479,10 +14492,10 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   inset: 0;
   z-index: var(--z-overlay-top);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
-  gap: 10px;
-  padding: 18px;
+  gap: 0;
+  padding: 0;
   background: rgba(8, 8, 16, .82);
   backdrop-filter: blur(10px);
 }
@@ -19077,6 +19090,10 @@ details > summary:hover > svg { color: var(--accent); }
 /* Shared image inspection: fixed viewport, full aspect ratio, pointer pan. */
 .image-preview-viewer { width: min(84vw, 1200px); max-width: 100%; outline: none; }
 .image-preview-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 8px; width: fit-content; max-width: 100%; margin: 0 auto; color: var(--text-primary); background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.image-preview-navigation, .image-preview-zoom { display: contents; }
+.image-preview-controls-stacked { flex-direction: column; }
+.image-preview-controls-stacked > div { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.image-preview-controls-stacked > .image-preview-zoom { order: -1; }
 .image-preview-stage { height: min(70vh, 900px); min-height: 160px; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
 .image-preview-stage > img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; flex: none; object-fit: contain; user-select: none; transform-origin: center; }
 

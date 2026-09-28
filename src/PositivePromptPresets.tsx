@@ -619,9 +619,7 @@ export function PositivePromptPresetControl({
          </aside>
        )}
        {lightbox && <div className="positive-preset-lightbox" role="dialog" aria-modal="true" aria-label={text.viewLarge} onMouseDown={() => setLightbox(null)}>
-        <button type="button" aria-label={text.close} onClick={() => setLightbox(null)}><Icon name="close" /></button>
-        <PreviewImageViewer images={previewImages.map(image => ({src: image.fileUrl, alt: image.name}))} index={Math.max(0,previewImages.findIndex(image => image.id === lightbox.id))} onIndex={index => setLightbox(previewImages[index])} onBackgroundClick={() => setLightbox(null)} />
-        <span>{lightbox.name}</span>
+        <PreviewImageViewer fitToWindow images={previewImages.map(image => ({src: image.fileUrl, alt: image.name}))} index={Math.max(0,previewImages.findIndex(image => image.id === lightbox.id))} onIndex={index => setLightbox(previewImages[index])} onBackgroundClick={() => setLightbox(null)} />
       </div>}
     </AppPortal>}
   </>;
