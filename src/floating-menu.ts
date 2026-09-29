@@ -14,3 +14,13 @@ export function isScrollInsideFloatingMenu(
     return false;
   }
 }
+
+/** Include portalled submenus owned by controls inside this menu. */
+export function isInsideFloatingMenu(menu: HTMLElement | null, target: EventTarget | null): boolean {
+  if (isScrollInsideFloatingMenu(menu, target)) return true;
+  if (!menu || !target) return false;
+  return Array.from(menu.querySelectorAll("[aria-controls]")).some((trigger) => {
+    const ids = (trigger.getAttribute("aria-controls") ?? "").split(/\s+/).filter(Boolean);
+    return ids.some((id) => isScrollInsideFloatingMenu(menu.ownerDocument.getElementById(id), target));
+  });
+}

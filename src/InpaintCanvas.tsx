@@ -1,4 +1,6 @@
+import { exportInpaintCanvas, trackInpaintExport } from "./inpaint-export";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { zoomImageAt, type ImageView } from "./image-zoom";
 import { Icon } from "./components/icons";
 import { droppedImagePath, hasDraggedFiles } from "./drag-drop";
 import {
@@ -11,15 +13,10 @@ import {
   type InpaintBrushPoint,
 } from "./inpaint-brush";
 import {
-  buildBinaryInpaintMask,
   buildInpaintMaskPreview,
 } from "./inpaint-mask";
 import { desktopUiText } from "./i18n";
 import { useAppStore } from "./store";
-
-function clampZoom(value: number) {
-  return Math.min(8, Math.max(1, value));
-}
 
 function recolorMaskCanvas(
   canvas: HTMLCanvasElement,
@@ -76,13 +73,25 @@ export function InpaintCanvas() {
   const historyRef = useRef<ImageData[]>([]);
   const redoRef = useRef<ImageData[]>([]);
   const roundStampCacheRef = useRef(new Map<string, HTMLCanvasElement>());
-  const [cursor, setCursor] = useState({ x: 0, y: 0, size: brushSize, visible: false });
-  const [previewMaskUrl, setPreviewMaskUrl] = useState("");
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const cursorFrameRef = useRef<number | null>(null);
+  const cursorPositionRef = useRef({ x: 0, y: 0, size: 0 });
+  const hideCursor = () => {
+    if (cursorFrameRef.current !== null) cancelAnimationFrame(cursorFrameRef.current);
+    cursorFrameRef.current = null;
+    if (cursorRef.current) cursorRef.current.style.opacity = "0";
+  };
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const binaryMaskRef = useRef<ImageData | null>(null);
+  const exportVersionRef = useRef(0);
+  const [hasMask, setHasMask] = useState(false);
   const [showExportPreview, setShowExportPreview] = useState(false);
   const [historyCount, setHistoryCount] = useState(0);
   const [redoCount, setRedoCount] = useState(0);
-  const [stageZoom, setStageZoom] = useState(1);
-  const [stagePan, setStagePan] = useState({ x: 0, y: 0 });
+  const [stageView, setStageView] = useState<ImageView>({ zoom: 1, pan: { x: 0, y: 0 } });
+  const { zoom: stageZoom, pan: stagePan } = stageView;
+  const setStageZoom = (zoom: number) => setStageView(view => ({ ...view, zoom }));
+  const setStagePan = (pan: ImageView["pan"]) => setStageView(view => ({ ...view, pan }));
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [compareEnabled, setCompareEnabled] = useState(Boolean(comparisonBeforeImage));
@@ -103,6 +112,7 @@ export function InpaintCanvas() {
   useEffect(() => setBrushSizeDraft(String(brushSize)), [brushSize]);
 
   useEffect(() => {
+    exportVersionRef.current += 1;
     if (!canvasRef.current || !workbenchImage) return;
     const canvas = canvasRef.current;
     canvas.width = workbenchImage.width || 1;
@@ -116,7 +126,8 @@ export function InpaintCanvas() {
     setHistoryCount(0);
     setRedoCount(0);
     setInpaintMask(null);
-    setPreviewMaskUrl("");
+    binaryMaskRef.current = null;
+    setHasMask(false);
     setShowExportPreview(false);
   }, [workbenchImage, maskRevision, setInpaintMask]);
 
@@ -137,49 +148,51 @@ export function InpaintCanvas() {
   }, [canCompare, comparisonBeforeImage?.fileUrl, currentImage?.fileUrl]);
 
   useEffect(() => () => {
+    exportVersionRef.current += 1;
+    if (cursorFrameRef.current !== null) cancelAnimationFrame(cursorFrameRef.current);
     if (compareAnimationFrameRef.current !== null) {
       cancelAnimationFrame(compareAnimationFrameRef.current);
     }
   }, []);
 
   const exportMask = useCallback(() => {
+    const version = ++exportVersionRef.current;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const w = canvas.width;
-    const h = canvas.height;
+    trackInpaintExport(exportInpaintCanvas(canvas).then(result => {
+      if (version !== exportVersionRef.current) return;
+      binaryMaskRef.current = result.base64 ? new ImageData(result.rgba, result.width, result.height) : null;
+      setHasMask(Boolean(result.base64));
+      if (!result.base64) setShowExportPreview(false);
+      setInpaintMask(result.base64);
+    }).catch(error => {
+      if (version === exportVersionRef.current) {
+        setInpaintMask(null);
+        useAppStore.getState().setToast(String(error));
+      }
+    }));
+  }, [setInpaintMask]);
+
+  useEffect(() => {
+    if (!showExportPreview) return;
+    const canvas = previewCanvasRef.current;
+    const binary = binaryMaskRef.current;
+    if (!canvas || !binary) return;
+    canvas.width = binary.width;
+    canvas.height = binary.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const source = ctx.getImageData(0, 0, w, h);
-    const { rgba, any } = buildBinaryInpaintMask(source.data, w, h);
-    const maskCanvas = document.createElement("canvas");
-    maskCanvas.width = w;
-    maskCanvas.height = h;
-    const maskCtx = maskCanvas.getContext("2d");
-    if (!maskCtx) return;
-    if (!any) {
-      setInpaintMask(null);
-      setPreviewMaskUrl("");
-      setShowExportPreview(false);
-      return;
-    }
-    const binaryImage = maskCtx.createImageData(w, h);
-    binaryImage.data.set(rgba);
-    maskCtx.putImageData(binaryImage, 0, 0);
-    const dataUrl = maskCanvas.toDataURL("image/png");
-    setInpaintMask(dataUrl.split(",")[1] ?? null);
-    const previewImage = maskCtx.createImageData(w, h);
-    previewImage.data.set(buildInpaintMaskPreview(rgba, w, h, brushColor));
-    maskCtx.putImageData(previewImage, 0, 0);
-    setPreviewMaskUrl(maskCanvas.toDataURL("image/png"));
-  }, [brushColor, setInpaintMask]);
+    const preview = ctx.createImageData(binary.width, binary.height);
+    preview.data.set(buildInpaintMaskPreview(binary.data, binary.width, binary.height, brushColor));
+    ctx.putImageData(preview, 0, 0);
+  }, [showExportPreview, brushColor]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     recolorMaskCanvas(canvas, ctx, brushColor);
-    exportMask();
-  }, [brushColor, exportMask]);
+  }, [brushColor]);
 
   const getPoint = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -198,11 +211,21 @@ export function InpaintCanvas() {
       const rect = canvas.getBoundingClientRect();
       const stageRect = stageRef.current?.getBoundingClientRect() ?? rect;
       const displayScale = rect.width / Math.max(1, canvas.width);
-      setCursor({
+      cursorPositionRef.current = {
         x: clientX - stageRect.left,
         y: clientY - stageRect.top,
         size: Math.max(2, brushPixelSize * displayScale),
-        visible: true,
+      };
+      if (cursorFrameRef.current !== null) return;
+      cursorFrameRef.current = requestAnimationFrame(() => {
+        cursorFrameRef.current = null;
+        const element = cursorRef.current;
+        if (!element) return;
+        const { x, y, size } = cursorPositionRef.current;
+        element.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+        element.style.width = `${size}px`;
+        element.style.height = `${size}px`;
+        element.style.opacity = "1";
       });
     },
     [brushPixelSize],
@@ -421,25 +444,25 @@ export function InpaintCanvas() {
   const canvasZoomStyle = {
     transform: `translate(-50%, -50%) translate(${stagePan.x}px, ${stagePan.y}px) scale(${stageZoom})`,
   };
-  function handleStageWheel(event: React.WheelEvent<HTMLDivElement>) {
-    event.preventDefault();
-    const rect = canvasRef.current?.getBoundingClientRect();
-    const next = clampZoom(stageZoom * (event.deltaY < 0 ? 1.16 : 1 / 1.16));
-    if (!rect || next === 1) {
-      setStageZoom(next);
-      setStagePan({ x: 0, y: 0 });
-      return;
-    }
-    const baseLeft = rect.left - stagePan.x;
-    const baseTop = rect.top - stagePan.y;
-    const imageX = Math.min(rect.width / stageZoom, Math.max(0, (event.clientX - rect.left) / stageZoom));
-    const imageY = Math.min(rect.height / stageZoom, Math.max(0, (event.clientY - rect.top) / stageZoom));
-    setStageZoom(next);
-    setStagePan({
-      x: event.clientX - baseLeft - imageX * next,
-      y: event.clientY - baseTop - imageY * next,
-    });
-  }
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = stage.getBoundingClientRect();
+      // Layout sizes stay stable while the image and mask are transformed.
+      const anchor = {
+        x: event.clientX - rect.left - (stage.clientWidth - canvas.clientWidth) / 2,
+        y: event.clientY - rect.top - (stage.clientHeight - canvas.clientHeight) / 2,
+      };
+      setStageView(view => zoomImageAt(view, anchor, event.deltaY < 0 ? 1.16 : 1 / 1.16));
+    };
+    stage.addEventListener("wheel", handleWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", handleWheel);
+  }, [workbenchImage]);
 
   function updateComparePosition(clientX: number) {
     const rect = compareRectRef.current ?? canvasRef.current?.getBoundingClientRect() ?? stageRef.current?.getBoundingClientRect();
@@ -630,7 +653,7 @@ export function InpaintCanvas() {
         <button
           type="button"
           className={`btn ${showExportPreview ? "btn-primary" : "btn-ghost"}`}
-          disabled={!previewMaskUrl}
+          disabled={!hasMask}
           onClick={() => setShowExportPreview((value) => !value)}
           title={t("inpaint.previewMaskTitle")}
           aria-label={showExportPreview ? t("inpaint.backToPaint") : t("inpaint.previewMask")}
@@ -664,7 +687,7 @@ export function InpaintCanvas() {
           <Icon name="fitScreen" />
         </button>
       </div>
-      <div className="inpaint-stage" ref={stageRef} onWheel={handleStageWheel}>
+      <div className="inpaint-stage" ref={stageRef}>
         <img
           className="inpaint-base-img"
           src={compareEnabled && canCompare ? comparisonBeforeImage!.fileUrl : workbenchImage.fileUrl}
@@ -721,13 +744,14 @@ export function InpaintCanvas() {
                 y: stagePan.y,
               };
               setIsPanning(true);
-              setCursor((current) => ({ ...current, visible: false }));
+              hideCursor();
               return;
             }
             if (event.pointerType === "mouse" && event.button !== 0) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
             updateCursor(event.clientX, event.clientY);
+            exportVersionRef.current += 1;
             pushHistory();
             drawingRef.current = true;
             drawingPointerRef.current = event.pointerId;
@@ -752,22 +776,22 @@ export function InpaintCanvas() {
           onPointerUp={(event) => finishPointer(event)}
           onPointerCancel={(event) => finishPointer(event, true)}
           onPointerLeave={() => {
-            setCursor((current) => ({ ...current, visible: false }));
+            hideCursor();
           }}
         />
-        {showExportPreview && previewMaskUrl ? (
-          <img className="inpaint-export-preview" src={previewMaskUrl} alt={t("inpaint.maskPreviewAlt")} draggable={false} style={canvasZoomStyle} />
+        {showExportPreview && hasMask ? (
+          <canvas ref={previewCanvasRef} className="inpaint-export-preview" aria-label={t("inpaint.maskPreviewAlt")} style={canvasZoomStyle} />
         ) : null}
         <div
+          ref={cursorRef}
           className="inpaint-cursor soft"
           style={{
-            left: cursor.x,
-            top: cursor.y,
-            width: cursor.size,
-            height: cursor.size,
+            left: 0,
+            top: 0,
+            visibility: showExportPreview || spaceHeld || isPanning ? "hidden" : "visible",
             borderRadius: brushShape === "round" ? "999px" : "3px",
             borderColor: brushColor,
-            opacity: cursor.visible && !showExportPreview && !spaceHeld && !isPanning ? 1 : 0,
+            opacity: 0,
           }}
         />
       </div>

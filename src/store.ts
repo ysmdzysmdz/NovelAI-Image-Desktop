@@ -1,3 +1,4 @@
+import { waitForInpaintExport } from "./inpaint-export";
 import type { MetadataRestoreOptions } from "./metadata-selection";
 import {normalizeCharacterCaptions} from './character-presets';
 import { create } from "zustand";
@@ -2736,6 +2737,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async inpaint() {
+    await waitForInpaintExport();
     const state = get();
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
     if (!state.workbenchImage) {

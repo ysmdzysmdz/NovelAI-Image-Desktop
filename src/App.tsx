@@ -1,3 +1,4 @@
+import { WeightStepButton } from "./components/WeightStepButton";
 import { PromptColorSettings } from "./features/settings/PromptColorSettings";
 import { applyPromptColors } from "./prompt-colors";
 import { PreviewSidebar } from "./components/PreviewSidebar";
@@ -45,7 +46,7 @@ import { flushArtistFavoritePersistence, hydrateArtistFavoriteLibrary } from "./
 import { BackupRestoreSettings, DataPortabilitySettings } from "./features/settings/DataBackupSettings";
 import ResourceDatabaseSettings from "./features/settings/ResourceDatabaseSettings";
 import { collectPortableWorkspaceData } from "./features/settings/data-backup-workspace";
-import { splitPromptTags, parseWeightedTag, formatMultiplier, setTagLevelInPrompt } from "./prompt-weight";
+import { groupPromptTagsByLine, splitPromptTags, parseWeightedTag, formatMultiplier, setTagWeightInPrompt } from "./prompt-weight";
 import {
   normalizePrompt,
   DEFAULT_NORMALIZE_OPTIONS,
@@ -74,7 +75,7 @@ import ReferencePresetManager, {
   referencePresetTextFor,
   type QuickPresetSource,
 } from "./ReferencePresetManager";
-import { isScrollInsideFloatingMenu } from "./floating-menu";
+import { isInsideFloatingMenu } from "./floating-menu";
 import { importTavernSamplerPresetJson } from "./tavern/preset-import";
 import {
   imageTaskPromptPresetFromSampler,
@@ -1040,23 +1041,21 @@ function PromptTools({ promptValue, setPromptValue, positiveValue, negativeValue
     return () => window.removeEventListener("keydown", close);
   }, [showWeights]);
   const [showNormalize, setShowNormalize] = useState(false);
-  // Per-tag weight editor: parse the active prompt into { core, level } chips.
-  const weightTags = useMemo(
-    () => splitPromptTags(promptValue).map((seg) => parseWeightedTag(seg)),
-    [promptValue],
-  );
-  function bumpWeight(index: number, delta: number) {
-    const tag = weightTags[index];
+  const weightLines = useMemo(() => groupPromptTagsByLine(promptValue), [promptValue]);
+  const weightTagCount = weightLines.reduce((count, line) => count + line.tags.length, 0);
+  function bumpWeight(line: (typeof weightLines)[number], index: number, delta: number) {
+    const tag = line.tags[index];
     if (!tag) return;
-    setPromptValue(setTagLevelInPrompt(promptValue, index, tag.level + delta));
+    const updated = setTagWeightInPrompt(line.text, index, tag.weight + delta * 0.05);
+    setPromptValue(promptValue.slice(0, line.from) + updated + promptValue.slice(line.from + line.text.length));
   }
 
   return <>
     <div className={clsx("prompt-actions-row", !showPreset && "without-preset")}>
       {showPreset && <PositivePromptPresetControl value={positiveValue} negativeValue={negativeValue} onApply={onApplyPreset} />}
-        <button type="button" className="prompt-tool-btn weight-tool-btn" onClick={() => setShowWeights(true)} aria-haspopup="dialog" disabled={weightTags.length === 0}>
+        <button type="button" className="prompt-tool-btn weight-tool-btn" onClick={() => setShowWeights(true)} aria-haspopup="dialog" disabled={weightTagCount === 0}>
           <Icon name="sliders" />
-          <span>{generateText.prompt.weightAdjust}{weightTags.length ? ` (${weightTags.length})` : ""}</span>
+          <span>{generateText.prompt.weightAdjust}{weightTagCount ? ` (${weightTagCount})` : ""}</span>
         </button>
         <button type="button" className="prompt-tool-btn" onClick={() => setShowNormalize(true)} disabled={!promptValue.trim()}>
           <Icon name="sparkles" /> {generateText.prompt.normalize}
@@ -1069,16 +1068,22 @@ function PromptTools({ promptValue, setPromptValue, positiveValue, negativeValue
               <header><h2>{generateText.prompt.weightAdjust}</h2><button autoFocus aria-label={t("common.close")} onClick={() => setShowWeights(false)}><Icon name="close" /></button></header>
         <div className="weight-editor">
           <div className="weight-editor-hint">{generateText.prompt.weightHint}</div>
-          <div className="weight-tag-list">
-            {weightTags.map((wt, i) => (
-              <div key={`${wt.core}-${i}`} className={clsx("weight-tag", wt.level > 0 && "up", wt.level < 0 && "down")}>
-                <button type="button" className="weight-btn" title={generateText.prompt.decreaseWeight} onClick={() => bumpWeight(i, -1)}><Icon name="minus" /></button>
-                <button type="button" className="weight-btn" title={generateText.prompt.increaseWeight} onClick={() => bumpWeight(i, 1)}><Icon name="plus" /></button>
+          <div className="weight-line-list">
+            {weightLines.map(line => (
+              <section key={line.lineNumber} className={`weight-line-card cm-prompt-line-tone-${(line.lineNumber - 1) % 4}`}>
+                <div className="weight-tag-list">
+            {line.tags.map((wt, i) => (
+              <div key={`${wt.core}-${i}`} className={clsx("weight-tag", wt.weight > 1 && "up", wt.weight < 1 && "down")}>
+                <WeightStepButton direction="decrease" title={generateText.prompt.decreaseWeight} onStep={() => bumpWeight(line, i, -1)} />
+                <WeightStepButton direction="increase" title={generateText.prompt.increaseWeight} onStep={() => bumpWeight(line, i, 1)} />
                 <span className="weight-tag-core" title={wt.raw}>
                   <span className="weight-tag-text">{wt.core || generateText.prompt.emptyTag}</span>
-                  <em>{formatMultiplier(wt.level)}</em>
+                  <em>{formatMultiplier(wt.weight)}</em>
                 </span>
               </div>
+            ))}
+                </div>
+              </section>
             ))}
           </div>
         </div>
@@ -1725,14 +1730,14 @@ function PromptAndParams({
       const target = event.target as Node;
       if (
         !stylePresetPickerRef.current?.contains(target) &&
-        !stylePresetMenuRef.current?.contains(target)
+        !isInsideFloatingMenu(stylePresetMenuRef.current, target)
       ) {
         setStylePresetMenuOpen(false);
         setHoveredStylePresetId("");
       }
     };
     const closeFloatingMenu = (event: Event) => {
-      if (isScrollInsideFloatingMenu(stylePresetMenuRef.current, event.target)) {
+      if (isInsideFloatingMenu(stylePresetMenuRef.current, event.target)) {
         return;
       }
       setStylePresetMenuOpen(false);
@@ -2062,13 +2067,22 @@ function PromptAndParams({
                       {stylePresetActionId === preset.id && (
                         <div className="style-preset-item-popover">
                           <button type="button" onClick={() => {setStylePresetActionId(""); setStyleNamePrompt({stylePrompt: preset.prompt, fallbackName: preset.name, presetId: preset.id});}}>{stylePresetRenameLabel(settings?.language)}</button>
-                          <div className="style-move-instruction">从下方选择分组移动风格</div>
-                          {stylePromptPresetGroups.map((group) => (
-                            <button type="button" className="style-move-group" key={group} disabled={(preset.group || "Default") === group} onClick={() => void moveStylePromptPreset(preset.id, group)}>
-                              {(preset.group || "Default") === group && <Icon name="check" />}
-                              <span>{group === "Default" ? t("prompt.styleGroupDefault") : group}</span>
-                            </button>
-                          ))}
+                          <label className="style-move-field">
+                            <span>选择分组</span>
+                            <SelectMenuCompat
+                              aria-label="选择分组"
+                              value={preset.group || "Default"}
+                              onChange={(event) => {
+                                if (event.target.value !== (preset.group || "Default")) {
+                                  void moveStylePromptPreset(preset.id, event.target.value);
+                                }
+                              }}
+                            >
+                              {stylePromptPresetGroups.map((group) => (
+                                <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>
+                              ))}
+                            </SelectMenuCompat>
+                          </label>
                           <button type="button" className="danger" onClick={() => void deleteStylePromptPreset(preset.id)}><Icon name="trash" /><span>{generateText.prompt.stylePresetDelete}</span></button>
                         </div>
                       )}

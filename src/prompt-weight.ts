@@ -1,18 +1,30 @@
-// Helpers for the per-tag weight editor. NovelAI accepts brace weighting where
-// each surrounding {} multiplies a tag's strength by ~1.05 and each [] divides
-// it by ~1.05. We model a tag as { core, level } where level is the signed
-// number of braces (positive = {}, negative = []), and render the multiplier.
+// Numeric prompt weights; legacy braces are read for compatibility.
 
 export interface WeightedTag {
-  /** The bare tag text with all weight braces stripped. */
+  /** The tag text without its weight wrapper. */
   core: string;
-  /** Signed brace level: +n => n×"{}", -n => n×"[]", 0 => no weighting. */
-  level: number;
+  /** Explicit multiplier; unweighted tags default to 1. */
+  weight: number;
   /** Raw original segment (used to preserve anything we don't understand). */
   raw: string;
 }
 
 const PER_BRACE = 1.05;
+
+/** Keep physical editor lines and source offsets, including skipped blank lines. */
+export function groupPromptTagsByLine(prompt: string) {
+  return [...prompt.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)]
+    .map((match, index) => {
+      const text = match[0].replace(/[\r\n]+$/, "");
+      return {
+        lineNumber: index + 1,
+        from: match.index!,
+        text,
+        tags: splitPromptTags(text).map(parseWeightedTag),
+      };
+    })
+    .filter(line => line.tags.length > 0);
+}
 
 /** Split a prompt into comma-separated segments, keeping non-empty ones. */
 export function splitPromptTags(prompt: string): string[] {
@@ -22,7 +34,7 @@ export function splitPromptTags(prompt: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/** Parse one segment into { core, level }. */
+/** Read numeric weights and legacy brace weights. */
 export function parseWeightedTag(raw: string): WeightedTag {
   let s = raw.trim();
   let level = 0;
@@ -38,34 +50,29 @@ export function parseWeightedTag(raw: string): WeightedTag {
       break;
     }
   }
-  return { core: s, level, raw: raw.trim() };
+  const numeric = s.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))::([\s\S]*)::$/);
+  const weight = Math.pow(PER_BRACE, level) * (numeric ? Number(numeric[1]) : 1);
+  return { core: numeric ? numeric[2].trim() : s, weight, raw: raw.trim() };
 }
 
-/** Render { core, level } back into a prompt segment. */
-export function serializeWeightedTag(core: string, level: number): string {
+/** Serialize numeric weights without floating-point tails. */
+export function serializeWeightedTag(core: string, weight: number): string {
   const c = core.trim();
   if (!c) return "";
-  if (level > 0) return "{".repeat(level) + c + "}".repeat(level);
-  if (level < 0) return "[".repeat(-level) + c + "]".repeat(-level);
-  return c;
+  const rounded = Number(weight.toFixed(2));
+  return rounded === 1 ? c : `${rounded}::${c}::`;
 }
 
-/** Approximate strength multiplier for a brace level (1.00, 1.05, 0.95, ...). */
-export function weightMultiplier(level: number): number {
-  return Math.pow(PER_BRACE, level);
-}
-
-/** Always show two decimals, including the neutral multiplier "×1.00". */
-export function formatMultiplier(level: number): string {
-  return `×${weightMultiplier(level).toFixed(2)}`;
+export function formatMultiplier(weight: number): string {
+  return `×${weight.toFixed(2)}`;
 }
 
 /**
  * Replace only the selected tag in the original prompt. `index` refers to the
- * position within splitPromptTags(prompt). Clamps level to [-5, 5].
+ * position within splitPromptTags(prompt). Preserves whitespace and all other tags.
  */
-export function setTagLevelInPrompt(prompt: string, index: number, level: number): string {
-  if (!Number.isInteger(index) || index < 0) return prompt;
+export function setTagWeightInPrompt(prompt: string, index: number, weight: number): string {
+  if (!Number.isInteger(index) || index < 0 || !Number.isFinite(weight)) return prompt;
   // Match the same non-empty comma segments as splitPromptTags, but retain
   // source offsets. Joining trimmed tags used to erase newlines and spacing.
   const segments = [...prompt.matchAll(/[^,]+/g)].filter(match => match[0].trim());
@@ -75,6 +82,5 @@ export function setTagLevelInPrompt(prompt: string, index: number, level: number
   const from = segment.index! + raw.length - raw.trimStart().length;
   const to = segment.index! + raw.trimEnd().length;
   const { core } = parseWeightedTag(raw);
-  const clamped = Math.max(-5, Math.min(5, level));
-  return prompt.slice(0, from) + serializeWeightedTag(core, clamped) + prompt.slice(to);
+  return prompt.slice(0, from) + serializeWeightedTag(core, weight) + prompt.slice(to);
 }

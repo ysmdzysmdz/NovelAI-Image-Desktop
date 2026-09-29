@@ -13,7 +13,6 @@ import type {
   DataBackupInspectResult,
   DataBackupOperationResult,
   DataBackupStatus,
-  HistoryGroup,
   HistoryItem,
   PositivePromptPreset,
   ReferencePreset,
@@ -67,7 +66,6 @@ const ALL_CATEGORIES: DataBackupCategory[] = [
   "artistLibrary",
   "textHistory",
   "referencePresets",
-  "imageHistory",
   "promptPresets",
   "workspaceData",
 ];
@@ -521,19 +519,6 @@ async function buildArchive(
     ));
   }
 
-  if (selected.has("imageHistory")) {
-    const items: PortableHistoryItem[] = [];
-    for (const item of data.history) {
-      items.push(await portableHistory(item, zip, assetByHash, includeAssets));
-    }
-    zip.file("data/image-history.json", JSON.stringify({ groups: data.historyGroups, items }));
-    summaries.push(summary(
-      "imageHistory",
-      items.length,
-      items.reduce((total, item) => total + (item.asset?.bytes ?? 0), 0),
-    ));
-  }
-
   if (selected.has("textHistory")) {
     const reverse: PortableTextHistoryItem[] = [];
     for (const item of data.reverseHistory) {
@@ -767,7 +752,9 @@ export async function inspectDataBackup(): Promise<DataBackupInspectResult> {
       createdAt: manifest.createdAt,
       sourcePlatform: manifest.source?.platform,
       appVersion: manifest.source?.appVersion,
-      categories: Array.isArray(manifest.categories) ? manifest.categories : [],
+      categories: Array.isArray(manifest.categories)
+        ? manifest.categories.filter((item) => ALL_CATEGORIES.includes(item.category))
+        : [],
       requiresConfigurationConfirmation: manifest.categories.some((item) =>
         item.category === "configuration" || item.category === "apiCredentials"),
     };
@@ -917,34 +904,6 @@ async function historyHashIndex(items: HistoryItem[]) {
     if (digest && !index.has(digest)) index.set(digest, item);
   }
   return index;
-}
-
-function mergeGroups(existing: HistoryGroup[], incoming: HistoryGroup[]) {
-  const groups = [...existing];
-  const byId = new Map(groups.map((group) => [group.id, group]));
-  const byName = new Map(groups.map((group) => [group.name.trim().toLocaleLowerCase(), group]));
-  const idMap = new Map<string, string>();
-  for (const raw of incoming) {
-    if (!raw || typeof raw.name !== "string" || !raw.name.trim()) continue;
-    const name = raw.name.trim().slice(0, 120);
-    const matched = byName.get(name.toLocaleLowerCase());
-    if (matched) {
-      idMap.set(raw.id, matched.id);
-      continue;
-    }
-    let id = typeof raw.id === "string" && raw.id && !byId.has(raw.id) ? raw.id : randomUUID();
-    if (byId.has(id)) id = randomUUID();
-    const group: HistoryGroup = {
-      id,
-      name,
-      createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
-    };
-    groups.push(group);
-    byId.set(id, group);
-    byName.set(name.toLocaleLowerCase(), group);
-    idMap.set(raw.id, id);
-  }
-  return { groups, idMap };
 }
 
 function dateFolder(value: unknown) {
@@ -1356,39 +1315,21 @@ export async function importDataBackup(
     const current = readStore();
     const next = cloneJson(current);
     const outputDir = current.settings.outputDir;
-    const portableHistoryPayload = await readJsonEntry<{
-      groups?: HistoryGroup[];
-      items?: PortableHistoryItem[];
-    }>(archive.zip, "data/image-history.json", {});
     const artistPayload = await readJsonEntry<{ collections?: Record<string, unknown[]> }>(
       archive.zip,
       "data/artist-library.json",
       {},
     );
 
-    const incomingGroups = selected.has("imageHistory")
-      ? portableHistoryPayload.groups ?? []
-      : [];
-    // Artist favorites carry their own HistoryItem and group id. Add missing
-    // groups only when the full image-history category supplied group names;
-    // artist-only restores safely fall back to the ungrouped date folder.
-    const mergedGroups = mergeGroups(next.historyGroups, incomingGroups);
-    next.historyGroups = mergedGroups.groups;
     const storeState = {
       store: next,
       outputDir,
-      groupIdMap: mergedGroups.idMap,
+      groupIdMap: new Map<string, string>(),
       historyByHash: await historyHashIndex(next.history),
       historyBySourceId: new Map<string, HistoryItem>(),
       importedIds: new Set(next.history.map((item) => item.id)),
       imported: counters,
     };
-
-    if (selected.has("imageHistory")) {
-      for (const item of portableHistoryPayload.items ?? []) {
-        await restoreHistoryItem(archive.zip, item, storeState);
-      }
-    }
 
     if (selected.has("textHistory")) {
       const payload = await readJsonEntry<{

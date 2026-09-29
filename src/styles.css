@@ -1438,7 +1438,7 @@ button { user-select: none; }
   user-select: none;
   pointer-events: none;
   transform-origin: top left;
-  transition: transform 0.12s var(--ease-out);
+  transition: none;
 }
 .inpaint-mask-canvas {
   position: absolute;
@@ -1455,7 +1455,7 @@ button { user-select: none; }
   mix-blend-mode: normal;
   opacity: 1;
   transform-origin: top left;
-  transition: transform 0.12s var(--ease-out);
+  transition: none;
   image-rendering: pixelated;
 }
 .inpaint-cursor {
@@ -1483,7 +1483,7 @@ button { user-select: none; }
   object-fit: contain;
   border-radius: var(--radius-md);
   transform-origin: top left;
-  transition: transform 0.12s var(--ease-out);
+  transition: none;
   will-change: transform;
 }
 .inpaint-compare-after-clip {
@@ -1631,7 +1631,7 @@ button { user-select: none; }
   mix-blend-mode: normal;
   pointer-events: none;
   transform-origin: top left;
-  transition: transform 0.12s var(--ease-out);
+  transition: none;
 }
 .inpaint-empty {
   max-width: 420px;
@@ -6594,20 +6594,20 @@ button.prompt-chip-head {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  border: 1px solid rgba(124, 58, 237, 0.16);
+  border: 0;
+  background: #fff;
   border-radius: var(--radius-pill);
-  background: rgba(255,255,255,0.78);
   padding: 1px;
   overflow: hidden;
 }
-.weight-tag.up { border-color: rgba(16, 185, 129, 0.5); background: rgba(16,185,129,0.08); }
-.weight-tag.down { border-color: rgba(239, 68, 68, 0.5); background: rgba(239,68,68,0.07); }
+.weight-tag.up .weight-btn-increase,
+.weight-tag.down .weight-btn-decrease { background: var(--weight-line-color); }
 .weight-tag-core {
   min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 6px;
+  padding: 3px 12px 3px 6px;
   font-size: 11.5px;
   font-weight: 700;
   color: var(--text-primary);
@@ -12366,7 +12366,9 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   box-shadow: none;
   backdrop-filter: none;
   color: #353631;
-  transition: background 0.14s var(--ease-out), color 0.14s var(--ease-out);
+  /* The active shape mixes a gradient with SVG edge profiles. Switch these
+     atomically: fading the background exposes a rectangular intermediate fill. */
+  transition: flex-grow 180ms var(--ease-out);
 }
 .tab-bar button:hover {
   border-color: transparent;
@@ -14066,11 +14068,12 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
    ═══════════════════════════════════════════════════════════════════════════════ */
 .positive-preset-backdrop {
   z-index: var(--z-overlay-top);
-  padding: 24px;
+  padding: max(54px, env(titlebar-area-height, 38px)) 24px 24px;
+  background: rgba(0, 0, 0, .65);
 }
 .positive-preset-modal {
-  width: min(1120px, calc(100vw - 48px));
-  height: min(760px, calc(100vh - 48px));
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   display: grid;
@@ -14293,7 +14296,8 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
 .positive-preset-detail > header > div:first-child { min-width: 0; display: grid; gap: 3px; }
 .positive-preset-detail > header h3 { margin: 0; overflow-wrap: anywhere; font-size: 16px; }
 .positive-preset-detail > header small { color: var(--text-muted); font-size: 11px; }
-.positive-preset-detail > header > div:last-child { display: flex; gap: 6px; }
+.positive-preset-detail > header > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.positive-preset-apply { margin-inline-start: 12px; }
 .positive-preset-prompt-preview {
   display: grid;
   gap: 7px;
@@ -14316,7 +14320,7 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
 .positive-preset-images {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 166px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px 12px;
   padding: 12px;
   border: 1px solid var(--border);
@@ -14344,44 +14348,25 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   cursor: pointer;
 }
 .positive-preset-large-preview img { width: 100%; height: 100%; object-fit: contain; }
-.positive-preset-large-preview > span {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--bg-dialog) 90%, transparent);
-  color: var(--text-primary);
-  font-size: 10px;
-  pointer-events: none;
-}
 .positive-preset-image-empty { align-content: center; gap: 7px; border-style: dashed; }
 .positive-preset-image-empty .ui-icon { width: 28px; height: 28px; color: var(--accent); }
 .positive-preset-image-empty span { font-size: 11px; }
-.positive-preset-thumbnails {
+.positive-preset-image-row {
   min-width: 0;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 1fr;
-  align-content: start;
-  gap: 8px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(180px, 1fr);
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
-.positive-preset-thumbnails article {
+.positive-preset-image-card {
   position: relative;
-  height: 68px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-canvas);
-  transition: border-color .14s var(--ease-out), box-shadow .14s var(--ease-out);
+  min-width: 0;
+  min-height: 0;
 }
-.positive-preset-thumbnails article.active { border-color: var(--accent); box-shadow: var(--focus-ring); }
-.positive-preset-thumbnails article > button:first-child { width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
-.positive-preset-thumbnails img { width: 100%; height: 100%; object-fit: cover; }
-.positive-preset-thumbnails .remove {
+.positive-preset-image-remove {
   position: absolute;
   top: 4px;
   right: 4px;
@@ -14402,22 +14387,22 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   font-size: 11px;
   line-height: 1.5;
 }
-.positive-preset-detail > footer { margin-top: auto; display: flex; justify-content: flex-end; }
-.positive-preset-detail > footer .btn { min-height: 38px; }
 .positive-preset-status { margin: 0; color: var(--success); font-size: 12px; font-weight: 650; }
 
 .positive-preset-editor {
+  grid-row: 2 / -1;
+  align-content: start;
   min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(320px, 1fr) minmax(360px, .9fr);
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto auto;
   gap: 14px 16px;
   padding: 16px 18px;
   overflow: auto;
 }
-.positive-preset-editor-fields { min-width: 0; display: grid; grid-template-rows: auto minmax(240px, 1fr); gap: 12px; }
-.positive-preset-editor-fields label { min-width: 0; display: grid; gap: 6px; color: var(--text-secondary); font-size: 12px; font-weight: 650; }
+.positive-preset-editor-fields { min-width: 0; display: grid; grid-template-rows: auto auto auto; align-content: start; gap: 16px; }
+.positive-preset-editor-fields label { min-width: 0; display: grid; grid-template-rows: auto auto; align-content: start; gap: 6px; color: var(--text-secondary); font-size: 12px; font-weight: 650; }
 .positive-preset-editor-fields input,
 .positive-preset-editor-fields textarea {
   width: 100%;
@@ -14428,8 +14413,8 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   color: var(--text-primary);
 }
 .positive-preset-editor-fields input { height: 36px; padding: 0 10px; }
-.positive-preset-editor-fields textarea { min-height: 240px; padding: 10px 12px; resize: vertical; line-height: 1.6; }
-.positive-preset-editor .positive-preset-images { align-self: start; grid-template-columns: 1fr 126px; }
+.positive-preset-editor-fields textarea { height: 240px; min-height: 180px; overflow: auto; padding: 10px 12px; resize: vertical; line-height: 1.6; }
+.positive-preset-editor .positive-preset-images { align-self: start; grid-template-columns: minmax(0, 1fr); }
 .positive-preset-editor .positive-preset-large-preview,
 .positive-preset-editor .positive-preset-image-empty { height: 260px; }
 .positive-preset-save-first {
@@ -14504,11 +14489,9 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
 .positive-preset-lightbox > span { max-width: 90vw; overflow: hidden; color: #fff; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 960px) {
-  .positive-preset-modal { height: calc(100vh - 32px); width: calc(100vw - 32px); }
   .positive-preset-browser { grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); }
   .positive-preset-images,
   .positive-preset-editor .positive-preset-images { grid-template-columns: 1fr; }
-  .positive-preset-thumbnails { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .positive-preset-large-preview,
   .positive-preset-image-empty,
   .positive-preset-editor .positive-preset-large-preview,
@@ -14516,8 +14499,6 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   .positive-preset-editor { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .positive-preset-backdrop { padding: 8px; }
-  .positive-preset-modal { width: calc(100vw - 16px); height: calc(100vh - 16px); }
   .positive-preset-modal-header { padding: 12px; }
   .positive-preset-modal-header p { display: none; }
   .positive-preset-toolbar { align-items: stretch; flex-direction: column; padding: 10px 12px; }
@@ -14530,106 +14511,33 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   .positive-preset-detail > header { align-items: flex-start; }
   .positive-preset-detail > header > div:last-child .btn { padding-inline: 8px; }
   .positive-preset-editor { grid-template-columns: minmax(0, 1fr); padding: 12px; }
-  .positive-preset-editor-fields { grid-template-rows: auto auto; }
+  .positive-preset-editor-fields { grid-template-rows: auto auto auto; }
   .positive-preset-editor-fields textarea { min-height: 180px; }
 }
-/* ═══════════════════════════════════════════════════════════════════════════════
-   20. POSITIVE PRESET IMAGE ADAPTATION & HOVER INSPECTION
-   Preserve the full reference frame at every aspect ratio. List hover previews
-   are informational only and never alter the selected preset or prompt.
-   ═══════════════════════════════════════════════════════════════════════════════ */
-.positive-preset-large-preview {
+/* Reference images use a fixed frame, independent of image dimensions. */
+.positive-preset-images {
+  height: 360px;
+  flex: 0 0 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.positive-preset-images .positive-preset-large-preview,
+.positive-preset-images .positive-preset-image-empty {
   width: 100%;
-  height: clamp(240px, 40vh, 360px);
+  height: 100%;
   min-height: 0;
-  max-height: none;
-  aspect-ratio: auto;
 }
-.positive-preset-large-preview.is-portrait {
-  height: clamp(320px, 48vh, 430px);
-}
-.positive-preset-large-preview.is-square {
-  height: clamp(280px, 43vh, 390px);
-}
-.positive-preset-large-preview.is-landscape {
-  height: clamp(230px, 35vh, 320px);
+.positive-preset-large-preview img {
+  position: absolute;
+  inset: 0;
 }
 .positive-preset-large-preview img,
-.positive-preset-thumbnails img,
 .positive-preset-list-image img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   object-position: center;
-  background: var(--bg-canvas);
-}
-.positive-preset-large-preview img {
-  position: absolute;
-  inset: 0;
-  min-width: 0;
-  min-height: 0;
-}
-.positive-preset-thumbnails article {
-  height: 82px;
-}
-
-.positive-preset-list-hover-preview {
-  position: fixed;
-  z-index: var(--z-overlay-top);
-  width: min(360px, calc(100vw - 24px));
-  max-height: min(420px, calc(100vh - 24px));
-  display: grid;
-  gap: 9px;
-  padding: 10px;
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-dialog);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-xl);
-  pointer-events: none;
-  animation: popIn .16s var(--ease-out);
-}
-.positive-preset-list-hover-preview > header {
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-.positive-preset-list-hover-preview > header strong {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.positive-preset-list-hover-preview > header small {
-  flex: 0 0 auto;
-  color: var(--text-muted);
-  font-size: 10px;
-}
-.positive-preset-list-hover-preview > div {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-.positive-preset-list-hover-preview img {
-  width: 100%;
-  height: 132px;
-  display: block;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-canvas);
-  object-fit: contain;
-  object-position: center;
-}
-.positive-preset-list-hover-preview img:first-child:last-child,
-.positive-preset-list-hover-preview img:first-child:nth-last-child(3) {
-  grid-column: 1 / -1;
-  height: min(300px, 36vh);
 }
 
 /* Keep the style-preset actions and the following inspiration section from
@@ -14639,35 +14547,6 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   margin-bottom: 12px;
 }
 
-@media (max-width: 960px) {
-  .positive-preset-large-preview {
-    height: clamp(190px, 32vh, 280px);
-  }
-  .positive-preset-large-preview.is-portrait {
-    height: clamp(250px, 40vh, 340px);
-  }
-  .positive-preset-large-preview.is-square {
-    height: clamp(220px, 36vh, 310px);
-  }
-  .positive-preset-large-preview.is-landscape {
-    height: clamp(190px, 30vh, 260px);
-  }
-}
-@media (max-width: 640px) {
-  .positive-preset-list-hover-preview { display: none; }
-  .positive-preset-large-preview {
-    height: clamp(180px, 30vh, 250px);
-  }
-  .positive-preset-large-preview.is-portrait {
-    height: clamp(230px, 36vh, 300px);
-  }
-  .positive-preset-large-preview.is-square {
-    height: clamp(210px, 33vh, 280px);
-  }
-  .positive-preset-large-preview.is-landscape {
-    height: clamp(180px, 28vh, 230px);
-  }
-}
 /* Random artist fixed prompts: keep both field tops on the same baseline and
    present the preset entry as a quiet label-level action, not a third field. */
 .random-fixed-prompt-card-header {
@@ -19191,21 +19070,18 @@ details > summary:hover > svg { color: var(--accent); }
 }
 .persistent-canvas-host { border-radius: var(--radius-2xl); }
 
-.style-preset-item-popover > .style-move-instruction {
+.style-preset-item-popover > .style-move-field {
+  min-width: 0;
   padding: 5px 7px;
-  min-height: 32px;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+  gap: 12px;
   color: var(--text-primary);
   font: inherit;
 }
-.style-preset-item-popover > .style-move-group {
-  justify-content: center;
-  text-align: center;
-  font: inherit;
-  color: var(--text-primary);
-}
-.style-preset-item-popover > .style-move-group:hover { color: var(--text-primary); }
+.style-move-field > span { white-space: nowrap; }
+.style-move-field > .select-menu-trigger { min-width: 0; width: 100%; }
 
 /* User typography preferences override component-specific fonts and textarea sizes. */
 html.custom-font body,
@@ -19430,9 +19306,13 @@ html.custom-textarea-size textarea, html.custom-textarea-size .prompt-cm {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+.weight-line-card.cm-prompt-line-tone-0 { --weight-line-color: var(--prompt-line-color-0, #77A669); background: var(--weight-line-color); }
 .prompt-cm .cm-prompt-line-tone-0 { background: var(--prompt-line-color-0, #77A669); }
+.weight-line-card.cm-prompt-line-tone-1 { --weight-line-color: var(--prompt-line-color-1, #5B9BCD); background: var(--weight-line-color); }
 .prompt-cm .cm-prompt-line-tone-1 { background: var(--prompt-line-color-1, #5B9BCD); }
+.weight-line-card.cm-prompt-line-tone-2 { --weight-line-color: var(--prompt-line-color-2, #C49D4A); background: var(--weight-line-color); }
 .prompt-cm .cm-prompt-line-tone-2 { background: var(--prompt-line-color-2, #C49D4A); }
+.weight-line-card.cm-prompt-line-tone-3 { --weight-line-color: var(--prompt-line-color-3, #A97BB9); background: var(--weight-line-color); }
 .prompt-cm .cm-prompt-line-tone-3 { background: var(--prompt-line-color-3, #A97BB9); }
 /* The placeholder is a span inside a field label; reset label typography. */
 .prompt-cm .cm-placeholder { font: inherit; letter-spacing: inherit; color: var(--text-muted); }
@@ -19679,4 +19559,32 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .prompt-cm .cm-editor .cm-selectionBackground,
 .prompt-cm .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
   background: var(--prompt-selection-color, #B8CFF5);
+}
+
+/* Preset prompts share the main prompt editor and its line backgrounds. */
+.positive-preset-prompt-field {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+.positive-preset-prompt-field .prompt-cm,
+.positive-preset-prompt-preview .prompt-cm {
+  min-width: 0;
+  width: 100%;
+  height: 240px;
+  min-height: 120px;
+  font-weight: 400;
+}
+.positive-preset-prompt-preview { flex-shrink: 0; min-width: 0; }
+.positive-preset-prompt-preview .prompt-cm { height: 160px; }
+
+.weight-line-list { display: grid; gap: 12px; }
+.weight-line-card { min-width: 0; padding: 12px; border-radius: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar button { transition: none; }
 }

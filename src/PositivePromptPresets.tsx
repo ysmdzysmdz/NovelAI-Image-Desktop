@@ -6,6 +6,7 @@ import {
   type DragEvent,
 } from "react";
 import clsx from "clsx";
+import { PromptEditor } from "./PromptEditor";
 import { PreviewImageViewer } from "./components/PreviewImageViewer";
 import { AppPortal, Button } from "./components/ui";
 import { confirmAction } from "./components/confirm";
@@ -155,14 +156,7 @@ export function PositivePromptPresetControl({
   const [draftNegativePrompt, setDraftNegativePrompt] = useState("");
   const [status, setStatus] = useState("");
   const [dragging, setDragging] = useState(false);
-  const [activeImageId, setActiveImageId] = useState("");
   const [lightbox, setLightbox] = useState<StylePromptPreviewImage | null>(null);
-  const [imageAspectRatios, setImageAspectRatios] = useState<Record<string, number>>({});
-  const [hoverPreview, setHoverPreview] = useState<{
-    presetId: string;
-    left: number;
-    top: number;
-  } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const selected = presets.find((preset) => preset.id === selectedId) ?? null;
@@ -177,22 +171,6 @@ export function PositivePromptPresetControl({
   const selectedImages = selected?.previewImages ?? [];
   const previewImages = lightbox && !selectedImages.some(image => image.id === lightbox.id)
     ? [...selectedImages, lightbox] : selectedImages;
-  const activeImage = selectedImages.find((image) => image.id === activeImageId)
-    ?? selectedImages[0]
-    ?? null;
-  const activeImageRatio = activeImage ? imageAspectRatios[activeImage.id] : undefined;
-  const activeImageShape = activeImageRatio == null
-    ? "loading"
-    : activeImageRatio < 0.86
-      ? "portrait"
-      : activeImageRatio > 1.34
-        ? "landscape"
-        : "square";
-  const hoveredPreset = hoverPreview
-    ? presets.find((preset) => preset.id === hoverPreview.presetId) ?? null
-    : null;
-  const hoveredPresetImages = hoveredPreset?.previewImages ?? [];
-
   const persist = useCallback(async (next: PositivePromptPreset[]) => {
     await window.naiDesktop.setSetting("positivePromptPresets", next);
     await refreshSettings();
@@ -205,9 +183,6 @@ export function PositivePromptPresetControl({
     }
   }, [open, presets, selectedId]);
 
-  useEffect(() => {
-    setActiveImageId(selectedImages[0]?.id ?? "");
-  }, [selected?.id]);
 
   useEffect(() => {
     if (!open || !selected || editingId !== null) return;
@@ -298,8 +273,7 @@ export function PositivePromptPresetControl({
       await persist(next);
       setSelectedId(id);
       setEditingId(null);
-      setStatus(text.saved);
-      setToast(text.saved);
+      setStatus("");
     } finally {
       setBusy(false);
     }
@@ -353,7 +327,6 @@ export function PositivePromptPresetControl({
         : await window.naiDesktop.importStylePromptPresetImages(storageId, available, text.images);
       if (!imported.length) return;
       await updateImages(preset, [...current, ...imported]);
-      setActiveImageId(imported[0].id);
       setStatus(formatText(text.imageCount, { count: current.length + imported.length }));
     } finally {
       setBusy(false);
@@ -372,7 +345,6 @@ export function PositivePromptPresetControl({
       );
       const next = (preset.previewImages ?? []).filter((item) => item.id !== image.id);
       await updateImages(preset, next);
-      setActiveImageId(next[0]?.id ?? "");
     } finally {
       setBusy(false);
     }
@@ -393,30 +365,6 @@ export function PositivePromptPresetControl({
     onApply(preset.prompt, preset.negativePrompt ?? "");
     setToast(text.applyNotice);
     setOpen(false);
-  }
-
-  function rememberImageAspect(imageId: string, image: HTMLImageElement) {
-    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
-    const ratio = Math.round(Math.min(3.2, Math.max(0.45,
-      image.naturalWidth / image.naturalHeight)) * 1000) / 1000;
-    setImageAspectRatios((current) => current[imageId] === ratio
-      ? current
-      : { ...current, [imageId]: ratio });
-  }
-
-  function showListHoverPreview(preset: PositivePromptPreset, anchor: HTMLElement) {
-    if (!(preset.previewImages ?? []).length) {
-      setHoverPreview(null);
-      return;
-    }
-    const rect = anchor.getBoundingClientRect();
-    const width = Math.min(360, Math.max(280, window.innerWidth - 24));
-    const rightSide = rect.right + 10;
-    const left = rightSide + width <= window.innerWidth - 12
-      ? rightSide
-      : Math.max(12, rect.left - width - 10);
-    const top = Math.max(12, Math.min(rect.top, window.innerHeight - 380));
-    setHoverPreview({ presetId: preset.id, left, top });
   }
 
   const imagePanel = selected ? (
@@ -448,20 +396,29 @@ export function PositivePromptPresetControl({
           onClick={() => void importImages(selected)}
         ><Icon name="plus" />{text.addImages}</Button>
       </header>
-      {activeImage ? (
-        <button
-          type="button"
-          className={clsx("positive-preset-large-preview", `is-${activeImageShape}`)}
-          onClick={() => setLightbox(activeImage)}
-          title={text.viewLarge}
-        >
-          <img
-            src={activeImage.fileUrl}
-            alt={`${selected.name} · ${activeImage.name}`}
-            onLoad={(event) => rememberImageAspect(activeImage.id, event.currentTarget)}
-          />
-          <span><Icon name="maximize" />{text.viewLarge}</span>
-        </button>
+      {selectedImages.length > 0 ? (
+        <div className="positive-preset-image-row">
+          {selectedImages.map((image) => (
+            <article key={image.id} className="positive-preset-image-card">
+              <button
+                type="button"
+                className="positive-preset-large-preview"
+                onClick={() => setLightbox(image)}
+                title={text.viewLarge}
+              >
+                <img src={image.fileUrl} alt={`${selected.name} · ${image.name}`} />
+              </button>
+              <button
+                type="button"
+                className="positive-preset-image-remove"
+                aria-label={`${text.removeImage}: ${image.name}`}
+                title={text.removeImage}
+                disabled={busy}
+                onClick={() => void removeImage(selected, image)}
+              ><Icon name="trash" /></button>
+            </article>
+          ))}
+        </div>
       ) : (
         <button
           type="button"
@@ -474,27 +431,6 @@ export function PositivePromptPresetControl({
           <span>{text.dropImages}</span>
         </button>
       )}
-      {selectedImages.length > 0 && <div className="positive-preset-thumbnails">
-        {selectedImages.map((image) => (
-          <article key={image.id} className={clsx(image.id === activeImage?.id && "active")}>
-            <button
-              type="button"
-              onMouseEnter={() => setActiveImageId(image.id)}
-              onFocus={() => setActiveImageId(image.id)}
-              onClick={() => setLightbox(image)}
-              title={text.viewLarge}
-            ><img src={image.fileUrl} alt={image.name} loading="lazy" /></button>
-            <button
-              type="button"
-              className="remove"
-              aria-label={`${text.removeImage}: ${image.name}`}
-              title={text.removeImage}
-              disabled={busy}
-              onClick={() => void removeImage(selected, image)}
-            ><Icon name="trash" /></button>
-          </article>
-        ))}
-      </div>}
 
     </section>
   ) : null;
@@ -507,7 +443,6 @@ export function PositivePromptPresetControl({
       onClick={() => {
         setOpen(true);
         setEditingId(null);
-        setHoverPreview(null);
         setStatus("");
       }}
     ><Icon name="template" /><span>{text.trigger}</span></button>
@@ -531,8 +466,8 @@ export function PositivePromptPresetControl({
           {editingId !== null ? <div className="positive-preset-editor">
             <div className="positive-preset-editor-fields">
               <label><span>{text.name}</span><input value={draftName} placeholder={text.nameHint} onChange={(event) => setDraftName(event.target.value)} /></label>
-              <label><span>{text.prompt}</span><textarea value={draftPrompt} placeholder={text.promptHint} onChange={(event) => setDraftPrompt(event.target.value)} /></label>
-              <label><span>{text.negativePrompt}</span><textarea value={draftNegativePrompt} onChange={(event) => setDraftNegativePrompt(event.target.value)} /></label>
+              <div className="positive-preset-prompt-field"><span>{text.prompt}</span><PromptEditor key={`positive-${editingId}`} value={draftPrompt} placeholder={text.prompt} onChange={setDraftPrompt} /></div>
+              <div className="positive-preset-prompt-field"><span>{text.negativePrompt}</span><PromptEditor key={`negative-${editingId}`} value={draftNegativePrompt} placeholder={text.negativePrompt} onChange={setDraftNegativePrompt} /></div>
             </div>
             {editingId && selected?.id === editingId ? imagePanel : <div className="positive-preset-save-first"><Icon name="images" /><span>{text.saveBeforeImages}</span></div>}
             {status && <p className="positive-preset-status" role="status">{status}</p>}
@@ -552,7 +487,6 @@ export function PositivePromptPresetControl({
               <nav
                 className="positive-preset-list"
                 aria-label={text.title}
-                onScroll={() => setHoverPreview(null)}
               >
                 {filtered.length === 0 ? <div className="positive-preset-list-empty"><Icon name="template" /><strong>{text.empty}</strong><span>{text.emptyHint}</span></div> : filtered.map((preset) => {
                   const firstImage = preset.previewImages?.[0];
@@ -560,12 +494,7 @@ export function PositivePromptPresetControl({
                     type="button"
                      className={clsx(preset.id === selected?.id && "active")}
                      key={preset.id}
-                     onMouseEnter={(event) => showListHoverPreview(preset, event.currentTarget)}
-                     onMouseLeave={() => setHoverPreview(null)}
-                     onFocus={(event) => showListHoverPreview(preset, event.currentTarget)}
-                     onBlur={() => setHoverPreview(null)}
                      onClick={() => {
-                       setHoverPreview(null);
                        setSelectedId(preset.id);
                        setStatus("");
                      }}
@@ -583,41 +512,19 @@ export function PositivePromptPresetControl({
                     <div>
                       <Button type="button" variant="secondary" disabled={busy} onClick={() => startEdit(selected)}><Icon name="draw" />{text.edit}</Button>
                       <Button type="button" variant="ghost" disabled={busy} onClick={() => void deletePreset(selected)}><Icon name="trash" />{text.remove}</Button>
+                      <Button type="button" variant="primary" className="positive-preset-apply" onClick={() => applyPreset(selected)}><Icon name="swap" />{text.apply}</Button>
                     </div>
                   </header>
-                  <section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><p>{selected.prompt}</p></section>
-                  <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><p>{selected.negativePrompt || "—"}</p></section>
+                  <section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptEditor key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
+                  <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptEditor key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section>
                   {imagePanel}
                   {status && <p className="positive-preset-status" role="status">{status}</p>}
-                  <footer><Button type="button" variant="primary" onClick={() => applyPreset(selected)}><Icon name="swap" />{text.apply}</Button></footer>
                 </> : <div className="positive-preset-detail-empty"><Icon name="template" /><strong>{text.empty}</strong><span>{text.emptyHint}</span></div>}
               </article>
             </div>
           </>}
          </section>
        </div>
-       {hoveredPreset && hoverPreview && hoveredPresetImages.length > 0 && (
-         <aside
-           className="positive-preset-list-hover-preview"
-           aria-hidden="true"
-           style={{ left: hoverPreview.left, top: hoverPreview.top }}
-         >
-           <header>
-             <strong>{hoveredPreset.name || text.unnamed}</strong>
-             <small>{formatText(text.imageCount, { count: hoveredPresetImages.length })}</small>
-           </header>
-           <div>
-             {hoveredPresetImages.map((image) => (
-               <img
-                 key={image.id}
-                 src={image.fileUrl}
-                 alt=""
-                 onLoad={(event) => rememberImageAspect(image.id, event.currentTarget)}
-               />
-             ))}
-           </div>
-         </aside>
-       )}
        {lightbox && <div className="positive-preset-lightbox" role="dialog" aria-modal="true" aria-label={text.viewLarge} onMouseDown={() => setLightbox(null)}>
         <PreviewImageViewer fitToWindow images={previewImages.map(image => ({src: image.fileUrl, alt: image.name}))} index={Math.max(0,previewImages.findIndex(image => image.id === lightbox.id))} onIndex={index => setLightbox(previewImages[index])} onBackgroundClick={() => setLightbox(null)} />
       </div>}

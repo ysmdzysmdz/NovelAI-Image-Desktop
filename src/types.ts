@@ -1031,7 +1031,6 @@ export type DataBackupCategory =
   | "artistLibrary"
   | "textHistory"
   | "referencePresets"
-  | "imageHistory"
   | "promptPresets"
   | "workspaceData";
 

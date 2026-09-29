@@ -22,14 +22,15 @@ export function replacePrompt(view: EditorView, value: string, cursor?: number) 
 }
 
 export function PromptEditor(props: {
+  readOnly?: boolean;
   id?: string; value: string; className?: string; placeholder?: string; capsuleTarget?: string;
-  onReady: (view: EditorView | null) => void;
-  onChange: (value: string, cursor: number) => void;
-  onSelection: () => void;
-  onKeyDown: (event: KeyboardEvent) => void;
-  onCompositionStart: () => void;
-  onCompositionEnd: () => void;
-  onBlur: () => void;
+  onReady?: (view: EditorView | null) => void;
+  onChange?: (value: string, cursor: number) => void;
+  onSelection?: () => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
+  onCompositionStart?: () => void;
+  onCompositionEnd?: () => void;
+  onBlur?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
@@ -39,6 +40,7 @@ export function PromptEditor(props: {
   const syncing = useRef(false);
   const attributes = () => [
     placeholderExtension(latest.current.placeholder ?? ""),
+    EditorState.readOnly.of(Boolean(latest.current.readOnly)),
     EditorView.contentAttributes.of({ id: latest.current.id ?? "", "aria-label": latest.current.placeholder || "Prompt", spellcheck: "false" }),
   ];
   useLayoutEffect(() => {
@@ -46,25 +48,25 @@ export function PromptEditor(props: {
       doc: latest.current.value,
       extensions: [history(), drawSelection(), promptLineBackgrounds, EditorView.lineWrapping, config.current.of(attributes()),
         Prec.highest(EditorView.domEventHandlers({
-          keydown: (event) => { latest.current.onKeyDown(event); return event.defaultPrevented; },
-          compositionstart: () => { latest.current.onCompositionStart(); },
-          compositionend: () => { latest.current.onCompositionEnd(); },
+          keydown: (event) => { latest.current.onKeyDown?.(event); return event.defaultPrevented; },
+          compositionstart: () => { latest.current.onCompositionStart?.(); },
+          compositionend: () => { latest.current.onCompositionEnd?.(); },
           focus: () => {
             if (latest.current.capsuleTarget && host.current) rememberPromptTarget(host.current);
-            latest.current.onSelection();
+            latest.current.onSelection?.();
           },
-          blur: () => { latest.current.onBlur(); },
+          blur: () => { latest.current.onBlur?.(); },
         })),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged && !syncing.current) latest.current.onChange(update.state.doc.toString(), update.state.selection.main.head);
-          if (update.selectionSet || update.docChanged) latest.current.onSelection();
+          if (update.docChanged && !syncing.current) latest.current.onChange?.(update.state.doc.toString(), update.state.selection.main.head);
+          if (update.selectionSet || update.docChanged) latest.current.onSelection?.();
         }),
       ],
     }) });
     editor.current = view;
-    latest.current.onReady(view);
-    return () => { latest.current.onReady(null); editor.current = null; view.destroy(); };
+    latest.current.onReady?.(view);
+    return () => { latest.current.onReady?.(null); editor.current = null; view.destroy(); };
   }, []);
   useLayoutEffect(() => {
     const view = editor.current;
@@ -74,6 +76,6 @@ export function PromptEditor(props: {
   }, [props.value]);
   useLayoutEffect(() => {
     editor.current?.dispatch({ effects: config.current.reconfigure(attributes()) });
-  }, [props.placeholder, props.id]);
+  }, [props.placeholder, props.id, props.readOnly]);
   return <div ref={host} className={`prompt-box prompt-cm ${props.className ?? ""}`} data-capsule-prompt={props.capsuleTarget} />;
 }

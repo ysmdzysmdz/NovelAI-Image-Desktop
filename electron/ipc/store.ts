@@ -54,8 +54,10 @@ function normalizeLanguage(value: unknown): AppSettings["language"] {
   return typeof value === "string" && SUPPORTED_LANGUAGES.has(value) ? (value as AppSettings["language"]) : "zh-CN";
 }
 
-function encryptForDisk(data: PersistedData): PersistedData {
-  const clone: PersistedData = { ...data, settings: { ...data.settings } };
+function encryptForDisk(data: PersistedData): Omit<PersistedData, "history"> {
+  // Generation history is session-only; never serialize it, including recovery writes.
+  const { history: _history, ...persistent } = data;
+  const clone = { ...persistent, settings: { ...data.settings } };
   clone.token = credentialVault.encode("token", clone.token) as string;
   delete clone.settings.credentialIssues;
   const settings = clone.settings as unknown as Record<string, unknown>;
@@ -474,7 +476,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
     token: typeof raw?.token === "string" ? raw.token : undefined,
     account: raw?.account && typeof raw.account === "object" ? raw.account : undefined,
     settings,
-    history: Array.isArray(raw?.history) ? raw.history : [],
+    history: [],
     historyGroups: Array.isArray(raw?.historyGroups) ? raw.historyGroups : [],
     convertHistory: Array.isArray(raw?.convertHistory) ? raw.convertHistory : [],
     reverseHistory: Array.isArray(raw?.reverseHistory) ? raw.reverseHistory : [],
