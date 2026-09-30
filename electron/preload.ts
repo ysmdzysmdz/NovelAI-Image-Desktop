@@ -518,6 +518,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.on("app:updateEvent", listener);
     return () => ipcRenderer.removeListener("app:updateEvent", listener);
   },
+  openPresetImagePreview: (request: import("../src/preset-image-preview").PresetImagePreviewRequest) => ipcRenderer.invoke("presetImagePreview:open", request),
   setTitleBarOverlay: (options: { symbolColor: string; height: number }) => ipcRenderer.invoke("window:setTitleBarOverlay", options),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   maximize: () => ipcRenderer.invoke("window:maximize"),

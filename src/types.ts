@@ -1182,14 +1182,16 @@ export interface StylePromptPreset {
   previewImages?: StylePromptPreviewImage[];
 }
 
-/** A reusable positive-prompt preset. Reference images are visual notes only:
- * applying the preset replaces the positive prompt text and never injects an
+/** A reusable style/positive/negative prompt preset. Reference images are visual notes only:
+ * applying the preset replaces the prompt texts and never injects an
  * image into generation, i2i, vibe transfer, or precise reference inputs. */
 export interface PositivePromptPreset {
   id: string;
   name: string;
   prompt: string;
   negativePrompt?: string;
+  /** Legacy presets without this field use an empty style prompt. */
+  stylePrompt?: string;
   createdAt: string;
   previewImages?: StylePromptPreviewImage[];
 }
@@ -1968,6 +1970,7 @@ export interface NaiDesktopApi {
   downloadUpdate: () => Promise<{ ok: boolean; message: string }>;
   installUpdate: () => Promise<void>;
   onUpdateEvent: (callback: (event: UpdateProgressEvent) => void) => () => void;
+  openPresetImagePreview: (request: import("./preset-image-preview").PresetImagePreviewRequest) => Promise<void>;
   setTitleBarOverlay: (options: { symbolColor: string; height: number }) => Promise<void>;
   minimize: () => Promise<void>;
   maximize: () => Promise<void>;

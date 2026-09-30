@@ -5,15 +5,12 @@ import { PreviewSidebar } from "./components/PreviewSidebar";
 import { TypographySettings } from "./features/settings/TypographySettings";
 import { applyTypography } from "./appearance";
 import { adjacentPreviewImage, movePreviewImage } from "./image-order";
-import {PreviewImageViewer} from './components/PreviewImageViewer';
 import {zoomImageAt, type ImageView} from './image-zoom';
-import {HistoryImagePicker, historyPickerText} from './components/HistoryImagePicker';
 import { credentialIssueMessage } from "./credential-status";
 import { StorageDirectoryInput } from "./components/StorageDirectoryInput";
 import { normalizeAppLanguage } from "./i18n";
 import { MetadataApplyPanel } from "./MetadataApplyPanel";
 import { ImageSaveFeedback } from "./components/ImageSaveFeedback";
-import { imagePasteProps } from "./image-paste";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
@@ -40,7 +37,7 @@ import type { EditorView } from "@codemirror/view";
 import { promptAutocompletePosition } from "./prompt-autocomplete-position";
 import { inspectImageMetadata, parseImageMeta } from "./png-meta";
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "./inpaint-brush";
-import { droppedImagePath, droppedImagePaths, hasDraggedFiles } from "./drag-drop";
+import { droppedImagePath, hasDraggedFiles } from "./drag-drop";
 import { compactRemoteErrorText } from "./error-message";
 import { flushArtistFavoritePersistence, hydrateArtistFavoriteLibrary } from "./artist-favorite-library";
 import { BackupRestoreSettings, DataPortabilitySettings } from "./features/settings/DataBackupSettings";
@@ -75,7 +72,6 @@ import ReferencePresetManager, {
   referencePresetTextFor,
   type QuickPresetSource,
 } from "./ReferencePresetManager";
-import { isInsideFloatingMenu } from "./floating-menu";
 import { importTavernSamplerPresetJson } from "./tavern/preset-import";
 import {
   imageTaskPromptPresetFromSampler,
@@ -122,7 +118,6 @@ import {
   type ModePromptTemplates,
   type PromptTemplate,
   type StylePromptPreset,
-  type StylePromptPreviewImage,
   type PreciseReferenceType,
   type PromptVariants,
   type ReversePromptMode,
@@ -150,11 +145,6 @@ const appIconUrl = "./icon.png";
 const onboardingHeroUrl = "./onboarding-hero.png";
 const projectGithubUrl = "https://github.com/2786886095/novelai-image-desktop";
 const forkGithubUrl = "https://github.com/ysmdzysmdz/novelai-image-desktop";
-
-function makeStylePresetId() {
-  const cryptoId = globalThis.crypto?.randomUUID?.();
-  return cryptoId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 function fitSizeWithinPixels(width: number, height: number, maxPixels: number) {
   const pixels = width * height;
@@ -368,18 +358,6 @@ function CapsuleTaxonomy({ onPick, language }: { onPick: (tag: string) => void; 
       </div>
     </div>
   );
-}
-
-// Keep the style picker beside its input, with the menu inside the viewport.
-function stylePresetMenuPositionFor(rect: DOMRect) {
-  const margin = 12, gap = 8;
-  const availableRight = window.innerWidth - rect.right - gap - margin;
-  const preferredWidth = Math.min(420, Math.max(280, rect.width));
-  const width = Math.max(0, Math.min(preferredWidth, window.innerWidth - margin * 2,
-    availableRight >= 240 ? availableRight : preferredWidth));
-  const left = Math.max(margin, Math.min(rect.right + gap, window.innerWidth - width - margin));
-  const top = Math.max(margin, Math.min(rect.top, window.innerHeight - 360 - margin));
-  return { left, top, width };
 }
 
 // CodeMirror prompt editors share the existing bilingual tag menu.
@@ -1012,14 +990,6 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function stylePresetRenameLabel(language: unknown) {
-  const labels: Record<string, string> = {
-    'zh-CN': '重命名', 'zh-TW': '重新命名', 'en-US': 'Rename',
-    'ja-JP': '名前を変更', 'ko-KR': '이름 변경',
-  };
-  return labels[String(language)] ?? labels['en-US'];
-}
-
 // Character editor shared by every generation prompt panel.
 function PromptTools({ promptValue, setPromptValue, positiveValue, negativeValue, onApplyPreset, showPreset = true }: {
   promptValue: string;
@@ -1330,137 +1300,6 @@ function CharCaptionsPanel() {
   );
 }
 
-function StylePresetImagesModal({
-  preset,
-  text,
-  onImport,
-  onDropImages,
-  onReplace,
-  onDelete,
-  onClose,
-}: {
-  preset: StylePromptPreset;
-  text: ReturnType<typeof getGeneratePanelText>["prompt"];
-  onImport: () => void;
-  onDropImages: (sourcePaths: string[]) => void;
-  onReplace: (image: StylePromptPreviewImage, sourcePath?: string) => void;
-  onDelete: (image: StylePromptPreviewImage) => void;
-  onClose: () => void;
-}) {
-  const [preview, setPreview] = useState<StylePromptPreviewImage | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const images = preset.previewImages ?? [];
-  const language = useAppStore((state) => state.settings?.language);
-  const t = useCallback((key: string) => desktopUiText(language, key), [language]);
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (preview) setPreview(null);
-      else onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, preview]);
-  return (
-    <AppPortal>
-      <div className="modal-backdrop" onMouseDown={onClose}>
-        <div className="modal style-image-modal" onMouseDown={(event) => event.stopPropagation()}>
-          <header>
-            <div>
-              <h2>{text.stylePresetImageManager}</h2>
-              <small>{preset.name} · {images.length}/3</small>
-            </div>
-            <button type="button" aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
-          </header>
-          <div
-            className={clsx("style-image-modal-body", dragging && "dragging")}
-            onDragEnter={(event) => {
-              if (!hasDraggedFiles(event.dataTransfer)) return;
-              event.preventDefault();
-              setDragging(true);
-            }}
-            onDragOver={(event) => {
-              if (!hasDraggedFiles(event.dataTransfer)) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "copy";
-              setDragging(true);
-            }}
-            onDragLeave={(event) => {
-              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-              setDragging(false);
-            }}
-            data-image-paste="drop" data-image-paste-multiple="true" tabIndex={0} onDrop={(event) => {
-              if (!hasDraggedFiles(event.dataTransfer)) return;
-              event.preventDefault();
-              setDragging(false);
-              const paths = droppedImagePaths(event.dataTransfer, 3 - images.length);
-              if (paths.length > 0) onDropImages(paths);
-            }}
-          >
-            {historyOpen ? <HistoryImagePicker onChoose={onDropImages} onClose={()=>setHistoryOpen(false)}/> : images.length === 0 ? (
-              <div
-                className="style-image-empty"
-                role="button"
-                tabIndex={0}
-                onClick={onImport}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    onImport();
-                  }
-                }}
-              >
-                <Icon name="palette" />
-                <strong>{text.stylePresetNoImages}</strong>
-                <span>{text.stylePresetDropImages}</span>
-                <span>{text.stylePresetImageHint}</span>
-              </div>
-            ) : (
-              <div className="style-image-grid">
-                {images.map((image) => (
-                  <article key={image.id}>
-                    <button
-                      type="button"
-                      className="style-image-preview-button"
-                      onDoubleClick={() => setPreview(image)}
-                      title={text.stylePresetImageHint}
-                    >
-                      <img src={image.fileUrl} alt={`${preset.name} · ${image.name}`} />
-                    </button>
-                    <small title={image.name}>{image.name}</small>
-                    <div>
-                      <Button {...imagePasteProps(paths=>onReplace(image,paths[0]))} type="button" variant="secondary" onClick={() => onReplace(image)}>
-                        <Icon name="folderOpen" /> {text.stylePresetReplaceImage}
-                      </Button>
-                      <Button type="button" variant="ghost" onClick={() => onDelete(image)}>
-                        <Icon name="trash" /> {text.stylePresetDeleteImage}
-                      </Button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-            <p>{text.stylePresetImageHint}</p>
-          </div>
-          <footer>
-            <Button disabled={images.length>=3} onClick={()=>setHistoryOpen(v=>!v)}>{historyPickerText(language)[0]}</Button>
-            <Button type="button" onClick={onClose}>{t("common.close")}</Button>
-            <Button type="button" variant="primary" disabled={images.length >= 3} onClick={onImport}>
-              <Icon name="folderOpen" /> {text.stylePresetAddImages}
-            </Button>
-          </footer>
-        </div>
-      </div>
-      {preview && (
-        <div className="style-image-lightbox" role="dialog" aria-modal="true" onMouseDown={() => setPreview(null)}>
-          <PreviewImageViewer fitToWindow onBackgroundClick={() => setPreview(null)} images={images.map(item=>({src:item.fileUrl,alt:`${preset.name} · ${item.name}`}))} index={Math.max(0,images.findIndex(item=>item.id===preview.id))} onIndex={index=>setPreview(images[index])}/>
-        </div>
-      )}
-    </AppPortal>
-  );
-}
-
 // ── Sidebar inspiration capsule ───────────────────────────────────────────────
 function InspirationCapsule() {
   const settings = useAppStore((state) => state.settings);
@@ -1584,18 +1423,6 @@ function PromptAndParams({
   const positiveInputId = useId();
   const [promptSection, setPromptSection] = useState<"settings" | "basic" | "characters">("basic");
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
-  const [selectedStylePresetId, setSelectedStylePresetId] = useState("");
-  const [selectedStylePresetGroup, setSelectedStylePresetGroup] = useState("all");
-  const [expandedStylePresetGroups, setExpandedStylePresetGroups] = useState<Set<string>>(() => new Set(["Default"]));
-  const [styleGroupPromptOpen, setStyleGroupPromptOpen] = useState(false);
-  const [stylePresetMenuOpen, setStylePresetMenuOpen] = useState(false);
-  const [stylePresetActionId, setStylePresetActionId] = useState("");
-  const [hoveredStylePresetId, setHoveredStylePresetId] = useState("");
-  const [styleImageManagerPresetId, setStyleImageManagerPresetId] = useState("");
-  const stylePresetPickerRef = useRef<HTMLInputElement>(null);
-  const stylePresetMenuRef = useRef<HTMLDivElement>(null);
-  const [stylePresetMenuPosition, setStylePresetMenuPosition] = useState({ left: 0, top: 0, width: 240 });
-  const [styleNamePrompt, setStyleNamePrompt] = useState<{ stylePrompt: string; fallbackName: string; presetId?: string; group?: string } | null>(null);
   const adaptiveI2ISize = workbenchImage
     ? adaptiveNAIImageSize(workbenchImage.width, workbenchImage.height, params)
     : { width: params.width, height: params.height };
@@ -1625,52 +1452,9 @@ function PromptAndParams({
     .map((preset) => `${preset.id}:${(preset.previewImages ?? []).map((image) => image.id).join(",")}`)
     .join("|");
   const attemptedStylePreviewRecoveryRef = useRef("");
-  const stylePromptPresetGroups = useMemo(() => {
-    const groups = new Set<string>(["Default", ...(settings?.stylePromptPresetGroups ?? [])]);
-    stylePromptPresets.forEach((preset) => groups.add(preset.group || "Default"));
-    return [...groups];
-  }, [settings?.stylePromptPresetGroups, stylePromptPresets]);
-  const selectedStylePreset = stylePromptPresets.find((item) => item.id === selectedStylePresetId);
-  const hoveredStylePreset = stylePromptPresets.find((item) => item.id === hoveredStylePresetId);
-  const styleImageManagerPreset = stylePromptPresets.find((item) => item.id === styleImageManagerPresetId);
   const generateText = useMemo(() => getGeneratePanelText(settings?.language), [settings?.language]);
   const t = useCallback((key: string) => desktopUiText(settings?.language, key), [settings?.language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(settings?.language, key, values), [settings?.language]);
-
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("uiStylePresetOpen") !== "1") return;
-    let cancelled = false;
-    const prepare = async () => {
-      if (stylePromptPresets.length === 0) {
-        await window.naiDesktop.setSetting("stylePromptPresetGroups", ["Default", "光影", "厚涂"]);
-        await window.naiDesktop.setSetting("stylePromptPresets", [
-          { id: "ui-style-1", name: "柔和逆光", prompt: "soft backlighting, rim light", group: "光影", createdAt: "2026-08-22T00:00:00.000Z", previewImages: [] },
-          { id: "ui-style-2", name: "油画厚涂", prompt: "impasto, painterly, textured brushwork", group: "厚涂", createdAt: "2026-08-22T00:00:00.000Z", previewImages: [] },
-          { id: "ui-style-3", name: "清透动画", prompt: "clean anime lineart, soft gradient", group: "Default", createdAt: "2026-08-22T00:00:00.000Z", previewImages: [] },
-        ]);
-        await refreshSettings();
-        return;
-      }
-      if (new URLSearchParams(window.location.search).get("uiStylePresetImages") === "1") {
-        setStyleImageManagerPresetId(stylePromptPresets[0]?.id ?? "");
-        return;
-      }
-      window.requestAnimationFrame(() => {
-        if (cancelled) return;
-        const rect = stylePresetPickerRef.current?.getBoundingClientRect();
-        if (!rect) return;
-        setSelectedStylePresetGroup(selectedStylePreset?.group || "Default");
-    setExpandedStylePresetGroups(groups => new Set(groups).add(selectedStylePreset?.group || "Default"));
-        setStylePresetMenuPosition(stylePresetMenuPositionFor(rect));
-        setStylePresetMenuOpen(true);
-        if (new URLSearchParams(window.location.search).get("uiStylePresetActions") === "1") {
-          setStylePresetActionId("ui-style-3");
-        }
-      });
-    };
-    void prepare();
-    return () => { cancelled = true; };
-  }, [stylePromptPresets.length]);
 
   function applyTemplate(tpl: PromptTemplate) {
     setShowTemplateMenu(false);
@@ -1682,12 +1466,6 @@ function PromptAndParams({
     }
     setToast(f("prompt.templateApplied", { name: tpl.name }));
   }
-
-  useEffect(() => {
-    const stylePrompt = params.stylePrompt.trim();
-    const matched = stylePromptPresets.find((preset) => preset.prompt.trim() === stylePrompt);
-    setSelectedStylePresetId(matched?.id ?? "");
-  }, [params.stylePrompt, stylePromptPresets]);
 
   // Recover every style preset as soon as the generate panel loads.  Recovery
   // must not depend on opening the image manager: otherwise the picker keeps
@@ -1723,256 +1501,6 @@ function PromptAndParams({
     });
     return () => { cancelled = true; };
   }, [stylePreviewRecoverySignature]);
-
-  useEffect(() => {
-    if (!stylePresetMenuOpen) return;
-    const close = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        !stylePresetPickerRef.current?.contains(target) &&
-        !isInsideFloatingMenu(stylePresetMenuRef.current, target)
-      ) {
-        setStylePresetMenuOpen(false);
-        setHoveredStylePresetId("");
-      }
-    };
-    const closeFloatingMenu = (event: Event) => {
-      if (isInsideFloatingMenu(stylePresetMenuRef.current, event.target)) {
-        return;
-      }
-      setStylePresetMenuOpen(false);
-      setHoveredStylePresetId("");
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("scroll", closeFloatingMenu, true);
-    window.addEventListener("resize", closeFloatingMenu);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("scroll", closeFloatingMenu, true);
-      window.removeEventListener("resize", closeFloatingMenu);
-    };
-  }, [stylePresetMenuOpen]);
-
-  function openStylePresetMenu() {
-    if (stylePresetMenuOpen) return;
-    const rect = stylePresetPickerRef.current?.getBoundingClientRect();
-    if (rect) {
-      setStylePresetMenuPosition(stylePresetMenuPositionFor(rect));
-    }
-    setSelectedStylePresetGroup(selectedStylePreset?.group || "Default");
-    setExpandedStylePresetGroups(groups => new Set(groups).add(selectedStylePreset?.group || "Default"));
-    setStylePresetMenuOpen(true);
-  }
-
-  async function applyStylePromptPreset(id: string) {
-    setSelectedStylePresetId(id);
-    const preset = stylePromptPresets.find((item) => item.id === id);
-    if (!preset) return;
-    setStylePresetMenuOpen(false);
-    setHoveredStylePresetId("");
-    setParam("stylePrompt", preset.prompt);
-    setToast(f("prompt.stylePresetApplied", { name: preset.name }));
-  }
-
-  function saveStylePromptPreset() {
-    const stylePrompt = params.stylePrompt.trim();
-    if (!stylePrompt) {
-      setToast(t("prompt.stylePresetNeedPrompt"));
-      return;
-    }
-    const fallbackName = stylePrompt.slice(0, 28) || `Style ${stylePromptPresets.length + 1}`;
-    setStyleNamePrompt({ stylePrompt, fallbackName, group: stylePromptPresetGroups.includes(selectedStylePresetGroup) ? selectedStylePresetGroup : "Default" });
-  }
-
-  async function confirmSaveStylePromptPreset(rawName: string) {
-    const name = rawName.trim();
-    if (!name || !styleNamePrompt) return;
-    if (styleNamePrompt.presetId) {
-      try {
-        await window.naiDesktop.setSetting("stylePromptPresets", stylePromptPresets.map(p => p.id === styleNamePrompt.presetId ? {...p, name} : p));
-        await refreshSettings();
-        setStyleNamePrompt(null);
-        setToast(f("prompt.stylePresetSaved", { name }));
-      } catch (error) { setToast(String(error)); }
-      return;
-    }
-    const preset: StylePromptPreset = {
-      id: makeStylePresetId(),
-      name,
-      prompt: styleNamePrompt.stylePrompt,
-      group: styleNamePrompt.group ?? "Default",
-      createdAt: new Date().toISOString(),
-      previewImages: [],
-    };
-    setStyleNamePrompt(null);
-    await window.naiDesktop.setSetting("stylePromptPresets", [...stylePromptPresets, preset]);
-    await refreshSettings();
-    setSelectedStylePresetId(preset.id);
-    setToast(f("prompt.stylePresetSaved", { name }));
-  }
-
-  async function createStylePromptGroup(rawName: string) {
-    const name = rawName.trim();
-    setStyleGroupPromptOpen(false);
-    if (!name) return;
-    if (stylePromptPresetGroups.some((group) => group.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-      setToast(t("prompt.styleGroupExists"));
-      return;
-    }
-    await window.naiDesktop.setSetting("stylePromptPresetGroups", [...stylePromptPresetGroups, name]);
-    await refreshSettings();
-    setSelectedStylePresetGroup(name);
-    setExpandedStylePresetGroups(groups => new Set(groups).add(name));
-    setToast(f("prompt.styleGroupCreated", { name }));
-  }
-
-  async function moveStylePromptPreset(presetId: string, group: string) {
-    await window.naiDesktop.setSetting(
-      "stylePromptPresets",
-      stylePromptPresets.map((preset) => preset.id === presetId ? { ...preset, group } : preset),
-    );
-    await refreshSettings();
-    setStylePresetActionId("");
-    const preset = stylePromptPresets.find((item) => item.id === presetId);
-    if (preset) setToast(f("prompt.styleMoved", { name: preset.name, group: group === "Default" ? t("prompt.styleGroupDefault") : group }));
-  }
-
-  async function deleteStylePromptGroup(groupOverride?: string) {
-    const group = groupOverride ?? selectedStylePresetGroup;
-    if (group === "all" || group === "Default") return;
-    if (!(await confirmAction(f("prompt.styleGroupDeleteConfirm", { name: group })))) return;
-    await window.naiDesktop.setSetting(
-      "stylePromptPresets",
-      stylePromptPresets.map((preset) => preset.group === group ? { ...preset, group: "Default" } : preset),
-    );
-    await window.naiDesktop.setSetting(
-      "stylePromptPresetGroups",
-      stylePromptPresetGroups.filter((item) => item !== group),
-    );
-    await refreshSettings();
-    setSelectedStylePresetGroup("all");
-    setToast(f("prompt.styleGroupDeleted", { name: group }));
-  }
-
-  async function deleteStylePromptPreset(presetId = selectedStylePresetId) {
-    const preset = stylePromptPresets.find((item) => item.id === presetId);
-    if (!preset) return;
-    if (!(await confirmAction(f("prompt.stylePresetDeleteConfirm", { name: preset.name })))) return;
-    await window.naiDesktop.deleteStylePromptPresetImages(preset.id);
-    await window.naiDesktop.setSetting(
-      "stylePromptPresets",
-      stylePromptPresets.filter((item) => item.id !== preset.id),
-    );
-    await refreshSettings();
-    setSelectedStylePresetId("");
-    setStylePresetActionId("");
-    setToast(f("prompt.stylePresetDeleted", { name: preset.name }));
-  }
-
-  async function updateStylePresetImages(
-    presetId: string,
-    images: StylePromptPreviewImage[],
-  ) {
-    await window.naiDesktop.setSetting(
-      "stylePromptPresets",
-      stylePromptPresets.map((item) =>
-        item.id === presetId ? { ...item, previewImages: images.slice(0, 3) } : item,
-      ),
-    );
-    await refreshSettings();
-  }
-
-  useEffect(() => {
-    if (!styleImageManagerPresetId) return;
-    const preset = stylePromptPresets.find((item) => item.id === styleImageManagerPresetId);
-    if (!preset) return;
-    let cancelled = false;
-    void window.naiDesktop
-      .reconcileStylePromptPresetImages(preset.id, preset.previewImages ?? [])
-      .then(async (restored) => {
-        if (cancelled) return;
-        const currentIds = (preset.previewImages ?? []).map((image) => image.id).join("|");
-        const restoredIds = restored.map((image) => image.id).join("|");
-        if (currentIds !== restoredIds) await updateStylePresetImages(preset.id, restored);
-      });
-    return () => { cancelled = true; };
-  }, [styleImageManagerPresetId]);
-
-  async function importStylePresetImages(preset: StylePromptPreset) {
-    const current = await window.naiDesktop.reconcileStylePromptPresetImages(
-      preset.id,
-      preset.previewImages ?? [],
-    );
-    const available = 3 - current.length;
-    if (available <= 0) {
-      setToast(generateText.prompt.stylePresetImageLimit);
-      return;
-    }
-    const imported = await window.naiDesktop.importStylePromptPresetImages(
-      preset.id,
-      available,
-      generateText.prompt.stylePresetImageManager,
-    );
-    if (imported.length === 0) return;
-    await updateStylePresetImages(preset.id, [...current, ...imported]);
-  }
-
-  async function importDroppedStylePresetImages(
-    preset: StylePromptPreset,
-    sourcePaths: string[],
-  ) {
-    const current = await window.naiDesktop.reconcileStylePromptPresetImages(
-      preset.id,
-      preset.previewImages ?? [],
-    );
-    const available = 3 - current.length;
-    if (available <= 0) {
-      setToast(generateText.prompt.stylePresetImageLimit);
-      return;
-    }
-    const imported = await window.naiDesktop.importStylePromptPresetImagePaths(
-      sourcePaths,
-      preset.id,
-      available,
-    );
-    if (imported.length === 0) return;
-    await updateStylePresetImages(preset.id, [...current, ...imported]);
-    setToast(
-      generateText.prompt.stylePresetImagesImported.replace(
-        "{count}",
-        String(imported.length),
-      ),
-    );
-  }
-
-  async function replaceStylePresetImage(
-    preset: StylePromptPreset,
-    image: StylePromptPreviewImage,
-    sourcePath?: string,
-  ) {
-    const imported = sourcePath ? await window.naiDesktop.importStylePromptPresetImagePaths([sourcePath],preset.id,1) : await window.naiDesktop.importStylePromptPresetImages(
-      preset.id,
-      1,
-      generateText.prompt.stylePresetReplaceImage,
-    );
-    if (imported.length === 0) return;
-    await window.naiDesktop.deleteStylePromptPresetImage(preset.id, image.id);
-    const next = (preset.previewImages ?? []).map((item) =>
-      item.id === image.id ? imported[0] : item,
-    );
-    await updateStylePresetImages(preset.id, next);
-  }
-
-  async function deleteStylePresetImage(
-    preset: StylePromptPreset,
-    image: StylePromptPreviewImage,
-  ) {
-    await window.naiDesktop.deleteStylePromptPresetImage(preset.id, image.id);
-    await updateStylePresetImages(
-      preset.id,
-      (preset.previewImages ?? []).filter((item) => item.id !== image.id),
-    );
-  }
 
   const modelMode: ModelMode = settings?.modelMode ?? "anime";
   async function switchModelMode(mode: ModelMode) {
@@ -2015,126 +1543,6 @@ function PromptAndParams({
             </div>
         </div>
       </div>
-      {promptSection === "basic" && stylePresetMenuOpen && (
-        <AppPortal>
-          <div
-            ref={stylePresetMenuRef}
-            className="style-preset-menu"
-            role="listbox"
-            style={{
-              left: stylePresetMenuPosition.left,
-              top: stylePresetMenuPosition.top,
-              width: stylePresetMenuPosition.width,
-            }}
-          >
-            <div className="style-preset-menu-list">
-              {stylePromptPresetGroups.map((group) => {
-                const groupPresets = stylePromptPresets.filter((preset) => (preset.group || "Default") === group);
-                const expanded = expandedStylePresetGroups.has(group);
-                return (
-                  <section className={clsx("style-folder", expanded && "expanded")} key={group}>
-                    <header>
-                      <button type="button" onClick={() => {
-                        setSelectedStylePresetGroup(group);
-                        setExpandedStylePresetGroups(groups => {
-                          const next = new Set(groups);
-                          if (next.has(group)) next.delete(group); else next.add(group);
-                          return next;
-                        });
-                      }} aria-expanded={expanded}>
-                        <Icon name={expanded ? "folderOpen" : "folder"} />
-                        <span>{group === "Default" ? t("prompt.styleGroupDefault") : group}</span>
-                        <small>{groupPresets.length}</small>
-                        <Icon name="chevronRight" />
-                      </button>
-                      {group !== "Default" && <button type="button" className="style-folder-delete" title={t("prompt.styleGroupDelete")} aria-label={t("prompt.styleGroupDelete")} onClick={() => void deleteStylePromptGroup(group)}><Icon name="trash" /></button>}
-                    </header>
-                    {expanded && <div className="style-folder-children">
-                      {groupPresets.length === 0 && <p>{generateText.prompt.stylePresetPlaceholder}</p>}
-                      {groupPresets.map((preset) => (
-                    <div className={clsx("style-preset-menu-item", preset.id === selectedStylePresetId && "active")} key={preset.id}>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={preset.id === selectedStylePresetId}
-                        onMouseEnter={() => setHoveredStylePresetId(preset.id)}
-                        onFocus={() => setHoveredStylePresetId(preset.id)}
-                        onClick={() => void applyStylePromptPreset(preset.id)}
-                      >
-                        <span>{preset.name}</span>
-                      </button>
-                      <button type="button" className="style-preset-more" title={t("prompt.styleMove")} aria-label={f("prompt.styleMoveTo", { name: preset.name })} onClick={() => setStylePresetActionId((current) => current === preset.id ? "" : preset.id)}><Icon name="moreHorizontal" /></button>
-                      {stylePresetActionId === preset.id && (
-                        <div className="style-preset-item-popover">
-                          <button type="button" onClick={() => {setStylePresetActionId(""); setStyleNamePrompt({stylePrompt: preset.prompt, fallbackName: preset.name, presetId: preset.id});}}>{stylePresetRenameLabel(settings?.language)}</button>
-                          <label className="style-move-field">
-                            <span>选择分组</span>
-                            <SelectMenuCompat
-                              aria-label="选择分组"
-                              value={preset.group || "Default"}
-                              onChange={(event) => {
-                                if (event.target.value !== (preset.group || "Default")) {
-                                  void moveStylePromptPreset(preset.id, event.target.value);
-                                }
-                              }}
-                            >
-                              {stylePromptPresetGroups.map((group) => (
-                                <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>
-                              ))}
-                            </SelectMenuCompat>
-                          </label>
-                          <button type="button" className="danger" onClick={() => void deleteStylePromptPreset(preset.id)}><Icon name="trash" /><span>{generateText.prompt.stylePresetDelete}</span></button>
-                        </div>
-                      )}
-                    </div>
-                      ))}
-                    </div>}
-                  </section>
-                );
-              })}
-              <button type="button" className="style-folder-create" onClick={() => setStyleGroupPromptOpen(true)}><Icon name="plus" /><span>{t("prompt.styleGroupCreate")}</span></button>
-            </div>
-            {hoveredStylePreset && (hoveredStylePreset.previewImages ?? []).length > 0 && (
-              <aside className="style-preset-hover-preview">
-                <strong>{hoveredStylePreset.name}</strong>
-                <div>
-                  {(hoveredStylePreset.previewImages ?? []).map((image) => (
-                    <img key={image.id} src={image.fileUrl} alt={`${hoveredStylePreset.name} · ${image.name}`} />
-                  ))}
-                </div>
-              </aside>
-            )}
-          </div>
-        </AppPortal>
-      )}
-      {styleNamePrompt && (
-        <InputModal
-          title={styleNamePrompt.presetId ? stylePresetRenameLabel(settings?.language) : generateText.prompt.stylePresetSave}
-          label={generateText.prompt.stylePresetNamePrompt}
-          initial={styleNamePrompt.fallbackName}
-          children={!styleNamePrompt.presetId && (
-            <label className="field">
-              <span>保存到分组</span>
-              <SelectMenuCompat value={styleNamePrompt.group ?? "Default"} onChange={(event) => setStyleNamePrompt(current => current ? { ...current, group: event.target.value } : current)}>
-                {stylePromptPresetGroups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}
-              </SelectMenuCompat>
-            </label>
-          )}
-          onConfirm={(value) => void confirmSaveStylePromptPreset(value)}
-          onClose={() => setStyleNamePrompt(null)}
-        />
-      )}
-      {styleImageManagerPreset && (
-        <StylePresetImagesModal
-          preset={styleImageManagerPreset}
-          text={generateText.prompt}
-          onImport={() => void importStylePresetImages(styleImageManagerPreset)}
-          onDropImages={(paths) => void importDroppedStylePresetImages(styleImageManagerPreset, paths)}
-          onReplace={(image, sourcePath) => void replaceStylePresetImage(styleImageManagerPreset, image, sourcePath)}
-          onDelete={(image) => void deleteStylePresetImage(styleImageManagerPreset, image)}
-          onClose={() => setStyleImageManagerPresetId("")}
-        />
-      )}
       <div className="prompt-section-card">
       <div className="prompt-tabs prompt-section-tabs">
         <button type="button" className={clsx(promptSection === "settings" && "active")} onClick={() => setPromptSection("settings")}>设置及信息</button>
@@ -2147,39 +1555,14 @@ function PromptAndParams({
         <div className="field">
           <span className="field-label-row prompt-field-heading">
             <label htmlFor={styleInputId}>{generateText.prompt.stylePrompt}</label>
-            <span className="prompt-heading-actions">
-            <Button type="button" variant="secondary" onClick={saveStylePromptPreset}>
-              <Icon name="pin" /> {generateText.prompt.stylePresetSave}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!selectedStylePreset}
-              onClick={() => selectedStylePreset && setStyleImageManagerPresetId(selectedStylePreset.id)}
-            >
-              <Icon name="eye" /> {generateText.prompt.stylePresetImages} {selectedStylePreset ? `${(selectedStylePreset.previewImages ?? []).length}/3` : ""}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={!selectedStylePresetId}
-              onClick={() => void deleteStylePromptPreset()}
-            >
-              <Icon name="trash" /> {generateText.prompt.stylePresetDelete}
-            </Button>
-            </span>
+            <PositivePromptPresetControl initialTab="style" variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
+              onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
           </span>
           <input
             id={styleInputId}
-            ref={stylePresetPickerRef}
             value={params.stylePrompt}
             placeholder={generateText.prompt.stylePlaceholder}
-            aria-haspopup="listbox"
-            aria-expanded={stylePresetMenuOpen}
-            onFocus={openStylePresetMenu}
-            onClick={openStylePresetMenu}
-            onKeyDown={(event) => { if (event.key === "Escape") { setStylePresetMenuOpen(false); setHoveredStylePresetId(""); } }}
-            onChange={(e) => { setParam("stylePrompt", e.target.value); openStylePresetMenu(); }}
+            onChange={(e) => setParam("stylePrompt", e.target.value)}
           />
         </div>
         <div className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
@@ -2354,15 +1737,6 @@ function PromptAndParams({
           <input type="checkbox" checked={params.variety} onChange={(e) => setParam("variety", e.target.checked)} />
           <span>{generateText.prompt.variety}</span>
         </label>
-      )}
-      {styleGroupPromptOpen && (
-        <InputModal
-          title={t("prompt.styleGroupCreate")}
-          label={t("prompt.styleGroupName")}
-          initial=""
-          onConfirm={(value) => void createStylePromptGroup(value)}
-          onClose={() => setStyleGroupPromptOpen(false)}
-        />
       )}
       {promptSection === "settings" && <section className="prompt-settings-group">
       <h3 className="prompt-group-heading">生成与输出</h3>
@@ -4888,60 +4262,6 @@ function ImageCanvas() {
         alt={t("canvas.resultAlt")}
       />}
     </main>
-  );
-}
-
-// ── Reusable in-app input modal (Electron has no window.prompt) ────────────────
-function InputModal({
-  title,
-  label,
-  initial,
-  confirmText,
-  children,
-  onConfirm,
-  onClose,
-}: {
-  title: string;
-  label: string;
-  initial: string;
-  confirmText?: string;
-  children?: React.ReactNode;
-  onConfirm: (value: string) => void;
-  onClose: () => void;
-}) {
-  const [value, setValue] = useState(initial);
-  const language = useAppStore((state) => state.settings?.language);
-  const t = useCallback((key: string) => desktopUiText(language, key), [language]);
-  return (
-    <AppPortal>
-      <div className="modal-backdrop" onMouseDown={onClose}>
-        <div className="modal input-modal" onMouseDown={(e) => e.stopPropagation()}>
-          <header>
-            <h2>{title}</h2>
-            <button aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
-          </header>
-          <div className="input-modal-body">
-            <label className="field">
-              <span>{label}</span>
-              <input
-                autoFocus
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") onConfirm(value);
-                  else if (e.key === "Escape") onClose();
-                }}
-              />
-            </label>
-            {children}
-          </div>
-          <footer className="input-modal-footer">
-            <Button onClick={onClose}>{t("common.cancel")}</Button>
-            <Button variant="primary" onClick={() => onConfirm(value)}>{confirmText ?? t("common.confirm")}</Button>
-          </footer>
-        </div>
-      </div>
-    </AppPortal>
   );
 }
 

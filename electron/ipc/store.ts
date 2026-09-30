@@ -400,6 +400,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             name: typeof preset.name === "string" ? preset.name.trim() : "",
             prompt: typeof preset.prompt === "string" ? preset.prompt : "",
             negativePrompt: typeof preset.negativePrompt === "string" ? preset.negativePrompt : "",
+            stylePrompt: typeof preset.stylePrompt === "string" ? preset.stylePrompt : "",
             createdAt:
               typeof preset.createdAt === "string"
                 ? preset.createdAt
@@ -407,7 +408,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             previewImages,
           };
         })
-        .filter((preset) => preset.id && preset.name && (preset.prompt.trim() || preset.negativePrompt.trim()))
+        .filter((preset) => preset.id && preset.name && (preset.prompt.trim() || preset.negativePrompt.trim() || preset.stylePrompt.trim()))
     : [];
   for (const preset of settings.stylePromptPresets) {
     if (!settings.stylePromptPresetGroups.includes(preset.group)) {

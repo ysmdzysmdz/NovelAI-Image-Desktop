@@ -75,7 +75,7 @@ describe("desktop UI consistency guards", () => {
     const source = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
     const characterPanel = source.slice(
       source.indexOf("function CharCaptionsPanel"),
-      source.indexOf("function StylePresetImagesModal"),
+      source.indexOf("// ── Sidebar inspiration capsule"),
     );
     expect(characterPanel).toContain("enabled={settings?.autoComplete ?? true}");
     expect(characterPanel).not.toContain('<Icon name="bulb" />');
@@ -94,10 +94,10 @@ describe("desktop UI consistency guards", () => {
   });
 
   it("keeps the style-folder create action on one icon and one text baseline", () => {
-    const source = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
+    const source = fs.readFileSync(path.join(projectRoot, "src", "PositivePromptPresets.tsx"), "utf8");
     const styles = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
-    expect(source).toContain('className="style-folder-create"');
-    expect(source).toContain('<Icon name="plus" /><span>{t("prompt.styleGroupCreate")}</span>');
+    expect(source).toContain('className="preset-manager-group-actions"');
+    expect(source).toContain('<Icon name="plus" />{t("prompt.styleGroupCreate")}');
     expect(styles).not.toContain(".style-folder-create .ui-icon + .ui-icon");
   });
 

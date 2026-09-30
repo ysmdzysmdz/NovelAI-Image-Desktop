@@ -1,0 +1,164 @@
+// Run after npm run build: electron scripts/test-preset-image-preview.cjs
+// Exercise the production controller, preloads and renderer in real Electron.
+const { app, BrowserWindow, session } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { registerLocalMediaScheme, installLocalMediaProtocol, toLocalMediaUrl } = require('../dist-electron/electron/ipc/local-media-protocol');
+const { registerPresetImagePreview } = require('../dist-electron/electron/ipc/preset-image-preview');
+
+const root = path.resolve(__dirname, '..');
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-preset-preview-test-'));
+app.setPath('userData', profile);
+registerLocalMediaScheme();
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, label) {
+  for (let i = 0; i < 200; i++) {
+    if (await check()) return;
+    await delay(25);
+  }
+  throw new Error(`Timed out: ${label}`);
+}
+
+app.whenReady().then(async () => {
+  const timeout = setTimeout(() => { console.error('Preview test timed out'); app.exit(1); }, 30_000);
+  let parent;
+  try {
+    await installLocalMediaProtocol();
+    const firstFrames = new Map();
+    const readLayout = `(()=>{
+      const image=document.querySelector('.image-preview-stage img');
+      const rect=image?.getBoundingClientRect();
+      return { width:innerWidth,height:innerHeight,naturalWidth:image?.naturalWidth,
+        image:rect&&{x:rect.x,y:rect.y,width:rect.width,height:rect.height},
+        backgrounds:[document.documentElement,document.body,document.getElementById('root')].map(element=>getComputedStyle(element).backgroundColor) };
+    })()`;
+    app.on('browser-window-created', (_event, win) => {
+      win.once('show', () => {
+        if (win !== parent) firstFrames.set(win.id, win.webContents.executeJavaScript(readLayout));
+      });
+    });
+    let delayedImages = 0, shownBeforeImageLoaded = false;
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['nai-local://*/*'] }, (_details, callback) => {
+      // Reproduce an uncached/slow reference image, rather than testing only a
+      // tiny cached image that can load before the old premature ready signal.
+      setTimeout(() => {
+        if (BrowserWindow.getAllWindows().some(win => win !== parent && win.isVisible())) shownBeforeImageLoaded = true;
+        delayedImages++;
+        callback({});
+      }, 250);
+    });
+    const images = [[360, 540, '#658c83'], [540, 360, '#d4b47e']].map(([width, height, color], index) => {
+      const file = path.join(profile, `image-${index}.svg`);
+      fs.writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/><text x="30" y="80" font-size="38">Preview ${index + 1}</text></svg>`);
+      return { src: toLocalMediaUrl(file), alt: `Reference ${index + 1}` };
+    });
+    parent = new BrowserWindow({
+      // Keep the test windows away from the user's desktop.
+      x: -10000, y: -10000, width: 900, height: 650, show: false,
+      titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#f1f1eb', height: 38 },
+      webPreferences: { preload: path.join(root, 'dist-electron/electron/preload.js'), sandbox: false },
+    });
+    registerPresetImagePreview({
+      getParent: () => parent,
+      getLanguage: () => 'zh-CN',
+      preloadPath: path.join(root, 'dist-electron/electron/preset-image-preview-preload.js'),
+      rendererPath: path.join(root, 'dist/preset-image-preview.html'),
+    });
+    await parent.loadURL('data:text/html,<html><body>Native parent window</body></html>');
+    parent.show();
+    const initial = { bounds: parent.getBounds(), maximized: parent.isMaximized(), snapped: parent.isSnapped() };
+    assert.equal(await parent.webContents.executeJavaScript('navigator.windowControlsOverlay.visible'), true);
+    const run = code => parent.webContents.executeJavaScript(code);
+    const state = () => ({ bounds: parent.getBounds(), maximized: parent.isMaximized(), snapped: parent.isSnapped() });
+    const getChild = () => BrowserWindow.getAllWindows().find(win => win !== parent);
+    async function open(index = 1) {
+      await run(`window.previewClosed=false; window.previewError=null;
+        window.naiDesktop.openPresetImagePreview(${JSON.stringify({ images, index })}).then(()=>{window.previewClosed=true;}, error=>{window.previewError=String(error);}); true;`);
+      await until(async () => {
+        const child = getChild();
+        return child && child.isVisible() && await child.webContents.executeJavaScript('!!document.querySelector(".image-preview-stage img")?.naturalWidth');
+      }, 'visible preview with loaded image');
+      const child = getChild();
+      assert.equal(child.getParentWindow(), parent);
+      assert.equal(child.isModal(), true);
+      assert.equal(child.isResizable(), false);
+      assert.equal(parent.isEnabled(), false, 'modal must block accidental parent clicks');
+      const bounds = child.getBounds(), parentBounds = parent.getBounds();
+      assert.equal(bounds.x, parentBounds.x);
+      assert.equal(bounds.y, parentBounds.y);
+      // Windows can round the physical-pixel conversion up by a DIP at 125% DPI.
+      assert.ok(bounds.width >= parentBounds.width && bounds.width <= parentBounds.width + 2);
+      assert.ok(bounds.height >= parentBounds.height && bounds.height <= parentBounds.height + 2);
+      assert.equal(await child.webContents.executeJavaScript('typeof window.naiDesktop'), 'undefined', 'preview must not expose main-window close');
+      assert.equal(shownBeforeImageLoaded, false, 'preview must stay hidden until the image has decoded');
+      const firstFrame = await firstFrames.get(child.id);
+      assert.ok(firstFrame.naturalWidth > 0, 'first visible frame already has its image');
+      assert.deepEqual(firstFrame.backgrounds, Array(3).fill('rgb(17, 19, 24)'), 'document edges share the native dark background');
+      await delay(100);
+      assert.deepEqual(await child.webContents.executeJavaScript(readLayout), firstFrame, 'viewport and fitted image do not jump after show');
+      assert.deepEqual(state(), initial);
+      return child;
+    }
+    async function verifyClosed() {
+      await until(() => !getChild(), 'preview closed');
+      await until(() => run('window.previewClosed'), 'open promise settled');
+      assert.equal(parent.isDestroyed(), false);
+      assert.equal(parent.isEnabled(), true);
+      assert.deepEqual(state(), initial);
+      assert.equal(await run('navigator.windowControlsOverlay.visible'), true, 'native Snap controls retained');
+    }
+
+    let child = await open();
+    let view = code => child.webContents.executeJavaScript(code);
+    assert.equal(await view('document.querySelector(".image-preview-stage img").alt'), 'Reference 2');
+    assert.equal(await view('document.querySelector(".image-preview-navigation").textContent.includes("上一页")'), true);
+    assert.equal(await view('!!document.querySelector(".window-controls, .title-bar")'), false);
+    await view('document.querySelector("[aria-label=放大]").click()');
+    await until(() => view('document.querySelector(".image-preview-zoom span").textContent==="125%"'), 'zoom');
+    await view('document.querySelector(".image-preview-viewer").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));');
+    await until(() => view('document.querySelector(".image-preview-stage img").alt==="Reference 1" && document.querySelector(".image-preview-zoom span").textContent==="100%"'), 'navigation resets zoom');
+    await view('document.querySelector("[aria-label=放大]").click()');
+    await delay(50);
+    child.webContents.debugger.attach('1.3');
+    const point = await view('(()=>{const r=document.querySelector(".image-preview-stage").getBoundingClientRect();return {x:Math.round(r.width/2),y:Math.round(r.height/2)}})()');
+    await child.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await child.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y + 45, buttons: 1 });
+    await child.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y + 45, button: 'left', clickCount: 1 });
+    await delay(50);
+    assert.notEqual(await view('new DOMMatrix(getComputedStyle(document.querySelector(".image-preview-stage img")).transform).f'), 0, 'zoomed image can be dragged');
+    child.webContents.debugger.detach();
+    const screenshot = path.join(root, '.tmp/preset-image-preview/preview.png');
+    fs.mkdirSync(path.dirname(screenshot), { recursive: true });
+    fs.writeFileSync(screenshot, (await child.webContents.capturePage()).toPNG());
+    await view('document.querySelector(".preset-image-preview-close").click();');
+    await verifyClosed();
+    console.log('PASS: native parent controls retained; modal blocks parent; image selection, localized navigation, zoom, drag, close button');
+
+    child = await open(0);
+    await child.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));');
+    await verifyClosed();
+    child = await open(0);
+    await child.webContents.executeJavaScript('document.querySelector(".image-preview-stage").click();');
+    await verifyClosed();
+    console.log('PASS: Escape and background close only the preview; reopen restores parent bounds and Snap state');
+    assert.ok(delayedImages >= 3, 'regression exercised delayed image loads');
+    console.log('PASS: delayed images stay hidden until decoded; first visible layout remains stable; document edges are dark');
+
+    const invalid = await run(`window.naiDesktop.openPresetImagePreview({images:[{src:"https://example.com/image.png",alt:""}],index:0}).then(()=>false,()=>true)`);
+    assert.equal(invalid, true);
+    assert.equal(getChild(), undefined);
+    child = await open(0);
+    parent.destroy();
+    await until(() => child.isDestroyed(), 'parent shutdown closes preview');
+    console.log('PASS: unexposed URLs rejected; closing parent leaves no orphan preview');
+    console.log(`Screenshot: ${screenshot}`);
+    clearTimeout(timeout);
+    app.exit(0);
+  } catch (error) {
+    console.error(error);
+    clearTimeout(timeout);
+    app.exit(1);
+  }
+});

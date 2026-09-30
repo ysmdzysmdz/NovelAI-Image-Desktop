@@ -1,4 +1,4 @@
-import { app, dialog } from "electron";
+import { app, dialog, shell } from "electron";
 import fs from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -180,21 +180,28 @@ export async function importStylePromptPresetImages(
   return copyStylePromptPreviewImages(result.filePaths, presetId, count);
 }
 
-export function deleteStylePromptPresetImage(presetId: string, imageId: string) {
+export async function deleteStylePromptPresetImage(
+  presetId: string,
+  imageId: string,
+  userDataRoot = app.getPath("userData"),
+) {
   const safeImageId = imageId.trim().replace(/[^a-zA-Z0-9_-]/g, "");
   if (!safeImageId) return { ok: false };
-  const directory = stylePromptPreviewDirectory(presetId);
+  const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
   if (!fs.existsSync(directory)) return { ok: true };
   for (const name of fs.readdirSync(directory)) {
-    if (path.parse(name).name !== safeImageId) continue;
-    fs.rmSync(path.join(directory, name), { force: true });
+    const parsed = path.parse(name);
+    if (parsed.name !== safeImageId || !SUPPORTED_EXTENSIONS.has(parsed.ext.toLowerCase())) continue;
+    const filePath = path.join(directory, name);
+    if (!fs.lstatSync(filePath).isFile()) continue;
+    await shell.trashItem(filePath);
   }
-  reconcileStylePromptPreviewImages(presetId);
+  reconcileStylePromptPreviewImages(presetId, [], userDataRoot);
   return { ok: true };
 }
 
-export function deleteStylePromptPresetImages(presetId: string) {
-  const directory = stylePromptPreviewDirectory(presetId);
-  fs.rmSync(directory, { recursive: true, force: true });
+export async function deleteStylePromptPresetImages(presetId: string, userDataRoot = app.getPath("userData")) {
+  const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
+  if (fs.existsSync(directory)) await shell.trashItem(directory);
   return { ok: true };
 }

@@ -592,7 +592,7 @@ async function buildArchive(
         });
       }
       const { previewImages: _previews, ...storedPreset } = cloneJson(preset);
-      positivePrompts.push({ ...storedPreset, previewImages });
+      positivePrompts.push({ ...storedPreset, stylePrompt: preset.stylePrompt ?? "", previewImages });
     }
     const payload = {
       promptTemplates: data.settings.promptTemplates ?? [],
@@ -1232,13 +1232,20 @@ async function restorePromptPresets(
   const positiveNames = new Set(positivePrompts.map((item) => item.name.toLocaleLowerCase()));
   const positiveIds = new Set(positivePrompts.map((item) => item.id));
   for (const raw of payload.positivePromptPresets ?? []) {
-    if (!raw || typeof raw.name !== "string" || typeof raw.prompt !== "string" || (!raw.prompt.trim() && !(typeof raw.negativePrompt === "string" && raw.negativePrompt.trim()))) {
+    if (!raw || typeof raw.name !== "string" || typeof raw.prompt !== "string") {
       continue;
     }
+    const stylePrompt = typeof raw.stylePrompt === "string" ? raw.stylePrompt : "";
+    const negativePrompt = typeof raw.negativePrompt === "string" ? raw.negativePrompt : "";
+    if (!raw.prompt.trim() && !negativePrompt.trim() && !stylePrompt.trim()) continue;
+    const baseName = raw.name.trim().slice(0, 120) || "Imported";
     let target = positivePrompts.find((item) =>
       item.prompt === raw.prompt
-      && (item.negativePrompt ?? "") === (raw.negativePrompt ?? "")
-      && (item.name === raw.name || (Boolean(raw.id) && item.id === raw.id)));
+      && (item.negativePrompt ?? "") === negativePrompt
+      && (item.stylePrompt ?? "") === stylePrompt
+      // A prior import may have renamed both the name and id on collision.
+      && (item.name === baseName || (Boolean(raw.id) && item.id === raw.id)
+        || (item.name.startsWith(baseName) && /^ \([1-9]\d*\)$/.test(item.name.slice(baseName.length)))));
     if (!target) {
       const name = uniqueLabel(positiveNames, raw.name);
       if (name.renamed) counters.renamed += 1;
@@ -1248,7 +1255,8 @@ async function restorePromptPresets(
         id,
         name: name.value,
         prompt: raw.prompt,
-        negativePrompt: typeof raw.negativePrompt === "string" ? raw.negativePrompt : "",
+        negativePrompt,
+        stylePrompt,
         createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
         previewImages: [],
       };

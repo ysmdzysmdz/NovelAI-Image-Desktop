@@ -47,3 +47,10 @@ it("distinguishes negative prompts and treats legacy missing negatives as empty"
   expect(samePositivePromptPreset(base, {...base, negativePrompt: "red coat"})).toBe(false);
   expect(samePositivePromptPreset({...base, negativePrompt: " red "}, {...base, negativePrompt: "red"})).toBe(false);
 });
+
+it("keeps different styles distinct and treats legacy missing styles as empty", () => {
+  const base = { name: "Scene", prompt: "blue coat", negativePrompt: "blur" };
+  expect(samePositivePromptPreset(base, { ...base, stylePrompt: "" })).toBe(true);
+  expect(samePositivePromptPreset({ ...base, stylePrompt: "artist:a" }, { ...base, stylePrompt: "artist:b" })).toBe(false);
+  expect(samePositivePromptPreset({ ...base, stylePrompt: " artist:a " }, { ...base, stylePrompt: "artist:a" })).toBe(false);
+});

@@ -1,0 +1,198 @@
+// Run with: node scripts/test-prompt-preset-style.cjs
+// Exercise the real preset UI and CodeMirror editors in Electron's Chromium.
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+
+if (!process.versions.electron) {
+  (async () => {
+    const { build } = await import('vite');
+    const root = path.resolve(__dirname, '..').replaceAll('\\', '/');
+    const entry = root + '/prompt-preset-style-test.js';
+    const result = await build({
+      configFile: false, logLevel: 'error', define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+      plugins: [{ name: 'prompt-preset-style-test', resolveId(id) { if (id.endsWith('prompt-preset-style-test.js')) return entry; }, load(id) {
+        if (id !== entry) return;
+        return `
+          import React from 'react';
+          import { createRoot } from 'react-dom/client';
+          import { flushSync } from 'react-dom';
+          import { EditorView } from '@codemirror/view';
+          import { PositivePromptPresetControl } from '${root}/src/PositivePromptPresets.tsx';
+          import { useAppStore } from '${root}/src/store.ts';
+          import { DEFAULT_PARAMS } from '${root}/src/types.ts';
+          let settings = {language:'zh-CN',positivePromptPresets:[],stylePromptPresetGroups:['Default','画师风格','特殊词'],stylePromptPresets:[
+            {id:'style-1',name:'柔和插画',prompt:'soft lighting, pastel colors',group:'画师风格',createdAt:'2026-09-30T00:00:00Z',previewImages:[]},
+            {id:'style-2',name:'质量词',prompt:'highres, best quality',group:'特殊词',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}
+          ]};
+          let imageSerial=0;
+          const imageCalls=[];
+          const image=()=>({id:'image-'+(++imageSerial),name:'test.png',filePath:'C:/test/image-'+imageSerial+'.png',fileUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120"><rect width="180" height="120" fill="#bbccb2"/><text x="90" y="65" text-anchor="middle" fill="#3b4c34">Reference</text></svg>')});
+          window.naiDesktop = {
+            getSettings:async()=>settings,
+            setSetting:async(key,value)=>{settings={...settings,[key]:value};},
+            reconcileStylePromptPresetImages:async(_id,images)=>images,
+            importStylePromptPresetImages:async(id,count)=>{imageCalls.push(['import',id]);return [image()].slice(0,count);},
+            importStylePromptPresetImagePaths:async(paths,id,count)=>{imageCalls.push(['paths',id,...paths]);return [image()].slice(0,count);},
+            deleteStylePromptPresetImage:async(id,imageId)=>{imageCalls.push(['remove',id,imageId]);return {ok:true};},
+            deleteStylePromptPresetImages:async(id)=>{imageCalls.push(['removeAll',id]);},
+            openPresetImagePreview:async(request)=>{imageCalls.push(['preview',request]);},
+            getHistory:async()=>[{id:'history-1',filePath:'C:/history/history.png',fileUrl:image().fileUrl}],
+            openInExplorer:async(filePath)=>{imageCalls.push(['reveal',filePath]);return {ok:true};},
+          };
+          useAppStore.setState({settings,params:{...DEFAULT_PARAMS,positivePrompt:'main positive',negativePrompt:'main negative',stylePrompt:'main style'}});
+          function Fixture() {
+            const params=useAppStore(s=>s.params);
+            const props={value:params.positivePrompt,negativeValue:params.negativePrompt,variant:'field',onApply:(positive,negative)=>{useAppStore.getState().setParam('positivePrompt',positive);useAppStore.getState().setParam('negativePrompt',negative);}};
+            return React.createElement(React.Fragment,null,React.createElement(PositivePromptPresetControl,props),React.createElement(PositivePromptPresetControl,{...props,initialTab:'style'}));
+          }
+          const root=createRoot(document.getElementById('root'));
+          flushSync(()=>root.render(React.createElement(Fixture)));
+          const wait=()=>new Promise(resolve=>setTimeout(resolve,30));
+          const check=(ok,message)=>{if(!ok)throw new Error(message);};
+          const click=text=>{
+            const button=[...document.querySelectorAll('button')].find(button=>button.textContent.trim()===text);
+            check(button&&!button.disabled,'Missing/enabled button: '+text);
+            flushSync(()=>button.click());
+          };
+          const editor=label=>EditorView.findFromDOM(document.querySelector('.positive-preset-editor [aria-label="'+label+'"]').closest('.cm-editor'));
+          const read=label=>editor(label).state.doc.toString();
+          const write=(label,value)=>flushSync(()=>{const view=editor(label);view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}});});
+          const setInput=(input,value)=>flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
+          window.runTests=async()=>{
+            click('预设');await wait();click('手动新建');await wait();
+            check(read('风格提示词')==='main style','Manual creation did not prefill main style');
+            check(read('正面提示词')===''&&read('负面提示词')==='','Manual creation must allow independent positive/negative input');
+            write('风格提示词','manual style');write('正面提示词','manual positive');write('负面提示词','manual negative');
+            click('保存');await wait();
+            check(settings.positivePromptPresets[0].stylePrompt==='manual style','Manual style not saved');
+            click('应用提示词预设');await wait();
+            check(useAppStore.getState().params.stylePrompt==='manual style','Apply did not replace main style');
+            check(useAppStore.getState().params.positivePrompt==='manual positive'&&useAppStore.getState().params.negativePrompt==='manual negative','Apply lost positive/negative prompts');
+            click('预设');await wait();click('保存当前');await wait();
+            check(read('风格提示词')==='manual style'&&read('正面提示词')==='manual positive'&&read('负面提示词')==='manual negative','Save current did not capture all three prompts');
+            write('风格提示词','saved current style');click('保存');await wait();
+            check(settings.positivePromptPresets.length===2,'Different styles incorrectly deduplicated');
+            click('编辑');await wait();check(read('风格提示词')==='saved current style','Edit did not load saved style');
+            write('风格提示词','edited style');click('保存');await wait();
+            check(settings.positivePromptPresets.length===2&&settings.positivePromptPresets[0].stylePrompt==='edited style','Edit lost style or duplicated preset');
+            const input=document.querySelector('.positive-preset-toolbar input');
+            flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'edited style');input.dispatchEvent(new Event('input',{bubbles:true}));});
+            check(document.querySelectorAll('.preset-manager-list-item').length===1,'Search did not include style prompt');
+            window.fixtureReady=true;
+            return 'PASS: manual creation prefills main style; CodeMirror editing, save current, apply all three prompts, style-aware duplicates and search';
+          };
+          window.runLegacyTest=async()=>{
+            window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
+            settings={...settings,positivePromptPresets:[{id:'legacy',name:'Legacy',prompt:'old positive',negativePrompt:'old negative',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}]};
+            flushSync(()=>useAppStore.setState({settings}));click('预设');await wait();
+            click('应用提示词预设');await wait();
+            check(useAppStore.getState().params.stylePrompt==='','Legacy preset must apply an empty style');
+            flushSync(()=>useAppStore.setState({params:{...useAppStore.getState().params,positivePrompt:'',negativePrompt:'',stylePrompt:'style only'}}));
+            click('预设');await wait();click('保存当前');await wait();click('保存');await wait();
+            check(settings.positivePromptPresets[0].stylePrompt==='style only'&&settings.positivePromptPresets[0].prompt==='','Style-only preset cannot be saved');
+            return 'PASS: legacy presets clear style; style-only presets can be saved';
+          };
+          window.runStyleTests=async()=>{
+            click('风格预设');await wait();
+            check([...document.querySelectorAll('[role="tab"]')].map(tab=>tab.textContent.trim()).join('|')==='风格预设|提示词预设','Tab order incorrect');
+            check(document.querySelector('[role="tab"]').getAttribute('aria-selected')==='true','Style entry opened wrong tab');
+            check(document.querySelector('.positive-preset-images').getBoundingClientRect().top < document.querySelector('.positive-preset-prompt-preview').getBoundingClientRect().top,'Reference images must precede style');
+            check(!document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Style details must not expose positive prompt');
+            const before=useAppStore.getState().params;
+            click('应用风格');await wait();
+            check(useAppStore.getState().params.stylePrompt==='soft lighting, pastel colors','Style apply incorrect');
+            check(useAppStore.getState().params.positivePrompt===before.positivePrompt&&useAppStore.getState().params.negativePrompt===before.negativePrompt,'Style apply modified other prompts');
+            click('风格预设');await wait();click('手动新建');await wait();check(read('风格提示词')==='','New style should be blank');
+            write('风格提示词','manual standalone style');click('保存');await wait();
+            check(settings.stylePromptPresets[0].prompt==='manual standalone style','Style creation not saved in style storage');
+            check(settings.positivePromptPresets.length===2,'Style creation modified prompt presets');
+            click('保存当前风格');await wait();check(read('风格提示词')==='soft lighting, pastel colors','Save current style did not capture main style');
+            write('风格提示词','saved standalone style');click('保存');await wait();
+            click('编辑');await wait();write('风格提示词','edited standalone style');click('保存');await wait();
+            check(settings.stylePromptPresets[0].prompt==='edited standalone style','Style edit lost prompt');
+            click('创建分组');await wait();
+            const createButton=[...document.querySelectorAll('.preset-manager-group-actions button')].find(button=>button.textContent.trim()==='创建分组');
+            check(createButton.getAttribute('aria-pressed')==='true','Create group does not expose active state');
+            check(getComputedStyle(createButton).backgroundColor!==getComputedStyle(document.querySelector('.preset-manager-group-actions button[aria-pressed="false"]')).backgroundColor,'Create group is not highlighted');
+            setInput(document.querySelector('.preset-manager-group-editor input'),'新风格');click('保存');await wait();
+            check([...document.querySelectorAll('.preset-manager-group-actions button')].find(button=>button.textContent.trim()==='创建分组').getAttribute('aria-pressed')==='false','Create group stays active after save');
+            check(settings.stylePromptPresetGroups.includes('新风格'),'Group creation not saved');
+            document.querySelector('.preset-manager-move button').click();await wait();
+            flushSync(()=>[...document.querySelectorAll('.select-menu-option')].find(button=>button.textContent.trim()==='新风格').click());await wait();
+            check(settings.stylePromptPresets[0].group==='新风格','Moving preset failed');
+            click('管理分组');await wait();
+            check([...document.querySelectorAll('.preset-manager-group-actions button')].find(button=>button.textContent.trim()==='管理分组').getAttribute('aria-pressed')==='true','Manage groups does not expose active state');
+            const group=[...document.querySelectorAll('.preset-manager-folder')].find(folder=>folder.querySelector('strong').textContent==='新风格');
+            flushSync(()=>[...group.querySelectorAll('button')].find(button=>button.textContent==='重命名').click());await wait();
+            setInput(document.querySelector('.preset-manager-group-editor input'),'改名分组');click('保存');await wait();
+            check(settings.stylePromptPresets[0].group==='改名分组'&&settings.stylePromptPresetGroups.includes('改名分组')&&!settings.stylePromptPresetGroups.includes('新风格'),'Renaming group lost membership');
+            const renamed=[...document.querySelectorAll('.preset-manager-folder')].find(folder=>folder.querySelector('strong').textContent==='改名分组');
+            flushSync(()=>[...renamed.querySelectorAll('button')].find(button=>button.textContent.trim()==='删除').click());await wait();
+            document.querySelector('[data-result="confirm"]').click();await wait();
+            check(settings.stylePromptPresets[0].group==='Default'&&!settings.stylePromptPresetGroups.includes('改名分组'),'Delete group must preserve presets in Default');
+            await new Promise(resolve=>setTimeout(resolve,150));
+            click('添加图片');await wait();
+            const styleId=settings.stylePromptPresets[0].id;
+            check(settings.stylePromptPresets[0].previewImages.length===1&&imageCalls.at(-1)[1]===styleId,'Style images use wrong storage ID');
+            click('替换图片');await wait();check(settings.stylePromptPresets[0].previewImages.length===1,'Replacing reference image changed count');
+            click('从历史记录选择');await wait();document.querySelector('.preset-manager-history button[aria-label="history-1"]').click();await wait();
+            check(settings.stylePromptPresets[0].previewImages.length===2&&imageCalls.some(call=>call[0]==='paths'&&call[1]===styleId&&call[2]==='C:/history/history.png'),'History reference import failed');
+            document.querySelector('.preset-manager-image-reveal').click();await wait();
+            check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===settings.stylePromptPresets[0].previewImages[0].filePath,'Explorer does not reveal the selected preset copy');
+            document.querySelector('.positive-preset-large-preview').click();await wait();check(imageCalls.at(-1)[0]==='preview','Reference preview no longer opens');
+            click('提示词预设');await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
+            click('风格预设');await wait();check(document.querySelector('.positive-preset-detail h3').textContent===settings.stylePromptPresets[0].name,'Tab switch lost selection');
+            const apply=document.querySelector('.preset-manager-apply-bar').getBoundingClientRect(),modal=document.querySelector('.positive-preset-modal').getBoundingClientRect();
+            check(apply.bottom<=modal.bottom,'Apply button is outside dialog viewport');
+            check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
+            click('管理分组');await wait();
+            return 'PASS: style entry and tab order; isolated style CRUD/apply; group create/move/rename/delete; reference import/replace/history/preview; prompt tab isolation';
+          };
+          window.runStyleCleanup=async()=>{
+            const id=settings.stylePromptPresets[0].id,count=settings.stylePromptPresets.length;
+            document.querySelector('.positive-preset-image-remove').click();await wait();
+            check(settings.stylePromptPresets[0].previewImages.length===1,'Reference removal failed');
+            click('删除');await wait();document.querySelector('[data-result="confirm"]').click();await wait();
+            check(settings.stylePromptPresets.length===count-1&&imageCalls.some(call=>call[0]==='removeAll'&&call[1]===id),'Style deletion uses wrong storage');
+            check(settings.positivePromptPresets.length===2,'Style deletion modified prompt presets');
+            return 'PASS: reference removal and style deletion preserve prompt presets';
+          };
+        `;
+      } }],
+      build: { write: false, lib: { entry, formats: ['iife'], name: 'PresetStyleTest' }, minify: false },
+    });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-preset-style-ui-'));
+    const html = path.join(dir, 'test.html');
+    fs.writeFileSync(html, '<!doctype html><html lang="zh-CN" class="theme-mist"><meta charset="utf-8"><div id="root"></div><script>' + (Array.isArray(result) ? result[0] : result).output[0].code + '</script></html>');
+    try {
+      const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+      const run = require('node:child_process').spawnSync(require('electron'), [__filename, html, dir], { stdio: 'inherit', env });
+      process.exitCode = run.status ?? 1;
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  })().catch(error => { console.error(error); process.exitCode = 1; });
+} else {
+  const { app, BrowserWindow } = require('electron');
+  app.setPath('userData', process.argv[3]);
+  app.whenReady().then(async () => {
+    const win = new BrowserWindow({ show: false, width: 1385, height: 900, webPreferences: { sandbox: true, backgroundThrottling: false, offscreen: true } });
+    const timeout = setTimeout(() => app.exit(1), 30000);
+    let code = 0;
+    try {
+      await win.loadFile(process.argv[2]);
+      await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles.css'), 'utf8'));
+      console.log(await win.webContents.executeJavaScript('window.runTests()'));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const screenshot = path.join(__dirname, '../.tmp/prompt-preset-style/ui.png');
+      fs.mkdirSync(path.dirname(screenshot), { recursive: true });
+      fs.writeFileSync(screenshot, (await win.webContents.capturePage()).toPNG());
+      console.log(await win.webContents.executeJavaScript('window.runLegacyTest()'));
+      await win.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+      console.log(await win.webContents.executeJavaScript('window.runStyleTests()'));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      fs.writeFileSync(path.join(__dirname, '../.tmp/prompt-preset-style/manager.png'), (await win.webContents.capturePage()).toPNG());
+      console.log(await win.webContents.executeJavaScript('window.runStyleCleanup()'));
+    } catch (error) { console.error(error); code = 1; }
+    finally { clearTimeout(timeout); win.destroy(); app.exit(code); }
+  });
+}

@@ -4,6 +4,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   base: "./",
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      input: { main: "index.html", presetImagePreview: "preset-image-preview.html" },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 5173,

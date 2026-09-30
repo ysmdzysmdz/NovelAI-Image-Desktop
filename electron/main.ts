@@ -17,6 +17,7 @@ import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { openImage } from "./ipc/open-image";
+import { registerPresetImagePreview } from "./ipc/preset-image-preview";
 import {
   LEGACY_USER_DATA_DIRS,
   migrateLegacyUserDataStore,
@@ -724,6 +725,13 @@ function createWindow() {
 }
 
 function registerIpc() {
+  registerPresetImagePreview({
+    getParent: () => mainWindow,
+    getLanguage: () => getSettings().language,
+    preloadPath: path.join(__dirname, "preset-image-preview-preload.js"),
+    rendererPath: path.join(__dirname, "../../dist/preset-image-preview.html"),
+    devServerUrl: process.env.VITE_DEV_SERVER_URL,
+  });
   ipcMain.handle("fonts:list", () => listSystemFonts());
   ipcMain.handle("agent:getWorkspace", () => readAgentWorkspace());
   ipcMain.handle("agent:saveWorkspace", (_event, workspace: AgentWorkspaceData) => saveTavernWorkspace(workspace));

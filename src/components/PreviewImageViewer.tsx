@@ -3,9 +3,10 @@ import {Button} from './ui';
 import {useAppStore} from '../store';
 import {historyPickerText} from './HistoryImagePicker';
 import {desktopUiText} from '../i18n';
+import type {AppLanguage} from '../types';
 export type PreviewImage={src:string;alt:string};
-export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigation=true,onBackgroundClick,fitToWindow=false}:{images:PreviewImage[];index:number;onIndex:(index:number)=>void;renderImage?:ReactNode;showNavigation?:boolean;onBackgroundClick?:()=>void;fitToWindow?:boolean}) {
- const language=useAppStore(s=>s.settings?.language),text=historyPickerText(language);
+export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigation=true,onBackgroundClick,fitToWindow=false,language:previewLanguage}:{images:PreviewImage[];index:number;onIndex:(index:number)=>void;renderImage?:ReactNode;showNavigation?:boolean;onBackgroundClick?:()=>void;fitToWindow?:boolean;language?:AppLanguage}) {
+ const storedLanguage=useAppStore(s=>s.settings?.language),language=previewLanguage??storedLanguage,text=historyPickerText(language);
  const zoomLabels:Record<string,string[]>={'zh-CN':['缩小','放大'],'zh-TW':['縮小','放大'],'ja-JP':['縮小','拡大'],'ko-KR':['축소','확대']};
  const zoomText=zoomLabels[String(language)]??['Zoom out','Zoom in'];
  const [scale,setScale]=useState(1),[pan,setPan]=useState({x:0,y:0});
