@@ -686,12 +686,12 @@ export async function exportDataBackup(
     return createInternalBackup("manual", request.workspaceData, categories);
   }
   const result = await dialog.showSaveDialog({
-    title: "导出 Langbai Studio 数据",
+    title: "导出 NovelAI Image Desktop 数据",
     defaultPath: path.join(
       app.getPath("documents"),
-      `Langbai-Studio-${stampForFile()}.naisbackup`,
+      `NovelAI-Image-Desktop-${stampForFile()}.naisbackup`,
     ),
-    filters: [{ name: "Langbai Studio 备份", extensions: ["naisbackup"] }],
+    filters: [{ name: "NovelAI Image Desktop 备份", extensions: ["naisbackup"] }],
   });
   if (result.canceled || !result.filePath) {
     return { ok: false, cancelled: true, message: "已取消导出。" };
@@ -734,10 +734,10 @@ async function readJsonEntry<T>(zip: JSZip, entryName: string, fallback: T): Pro
 
 export async function inspectDataBackup(): Promise<DataBackupInspectResult> {
   const result = await dialog.showOpenDialog({
-    title: "选择 Langbai Studio 备份",
+    title: "选择 NovelAI Image Desktop 备份",
     properties: ["openFile"],
     filters: [
-      { name: "Langbai Studio 备份", extensions: ["naisbackup", "zip"] },
+      { name: "NovelAI Image Desktop 备份", extensions: ["naisbackup", "zip"] },
     ],
   });
   if (result.canceled || !result.filePaths[0]) {

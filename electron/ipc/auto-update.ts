@@ -115,6 +115,8 @@ async function downloadAsset(
   progressState.completed += received;
 }
 
+// Accept the original release filename as well as the current project name.
+// Existing upstream releases and cached manifests still use the old prefix.
 function parseGiteeManifest(payload: unknown): GiteeUpdateManifest {
   const data = typeof payload === "string" ? JSON.parse(payload) : payload as any;
   const parts = Array.isArray(data?.parts) ? data.parts : [];
@@ -133,7 +135,7 @@ function parseGiteeManifest(payload: unknown): GiteeUpdateManifest {
   if (
     manifest.schemaVersion !== 1
     || !manifest.version
-    || !/^Langbai-NovelAI-Studio-Setup-[\w.+-]+\.exe$/i.test(manifest.filename)
+    || !/^(?:NovelAI-Image-Desktop|Langbai-NovelAI-Studio)-Setup-[\w.+-]+\.exe$/i.test(manifest.filename)
     || !Number.isSafeInteger(manifest.size)
     || manifest.size <= 0
     || !/^[A-Za-z0-9+/]{80,}={0,2}$/.test(manifest.sha512)
@@ -164,7 +166,7 @@ async function downloadFromGitee(): Promise<{ path: string; version: string }> {
   const manifest = parseGiteeManifest(await readTextAsset(manifestAsset, "gitee"));
   if (manifest.version !== release.version) throw new Error("Gitee 更新清单版本与发行版不一致");
 
-  const updateDir = join(app.getPath("temp"), "langbai-novelai-update", manifest.version);
+  const updateDir = join(app.getPath("temp"), "novelai-image-desktop-update", manifest.version);
   await mkdir(updateDir, { recursive: true });
   const progressState = { completed: 0, total: manifest.size };
   const partPaths: string[] = [];
@@ -199,13 +201,13 @@ function parseLatestYamlSha512(payload: string): string {
 
 async function downloadFromGithub(): Promise<{ path: string; version: string }> {
   const release = await latestGithubRelease();
-  const setup = release.assets.find((asset) => /^Langbai-NovelAI-Studio-Setup-[\w.+-]+\.exe$/i.test(asset.name));
+  const setup = release.assets.find((asset) => /^(?:NovelAI-Image-Desktop|Langbai-NovelAI-Studio)-Setup-[\w.+-]+\.exe$/i.test(asset.name));
   if (!setup) throw new Error("GitHub 发行版缺少 Windows 安装包");
   const yaml = findAsset(release.assets, "latest.yml");
   const expectedHash = parseLatestYamlSha512(await readTextAsset(yaml, "github"));
   if (!expectedHash) throw new Error("GitHub 更新清单缺少完整性校验值");
 
-  const updateDir = join(app.getPath("temp"), "langbai-novelai-update", release.version);
+  const updateDir = join(app.getPath("temp"), "novelai-image-desktop-update", release.version);
   await mkdir(updateDir, { recursive: true });
   const installerPath = join(updateDir, safeAssetName(setup.name));
   const expectedSize = setup.size ?? 0;

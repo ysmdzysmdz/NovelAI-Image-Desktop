@@ -15,7 +15,7 @@ vi.mock('child_process', () => ({spawn: state.spawn}));
 vi.mock('./update', () => ({
   updateSourceOrder: () => ['github'],
   latestGithubRelease: async () => ({ version: '2.2.6', assets: [
-    {name:'Langbai-NovelAI-Studio-Setup-2.2.6.exe', url:'https://github.com/test/setup.exe',size:4},
+    {name:'NovelAI-Image-Desktop-Setup-2.2.6.exe', url:'https://github.com/test/setup.exe',size:4},
     {name:'latest.yml', url:'https://github.com/test/latest.yml'},
   ]}), latestGiteeRelease: vi.fn(),
 }));

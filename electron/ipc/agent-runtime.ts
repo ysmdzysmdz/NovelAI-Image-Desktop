@@ -308,7 +308,7 @@ async function openAiChat(
     Accept: "text/event-stream, application/json",
     "Content-Type": "application/json",
     ...(settings.agentApiKey.trim() ? { Authorization: `Bearer ${settings.agentApiKey.trim()}` } : {}),
-    "User-Agent": "Langbai-NovelAI-Studio-Tavern/1",
+    "User-Agent": "NovelAI-Image-Desktop-Tavern/1",
   };
   let response: AxiosResponse<Readable>;
   for (let attempt = 0; ; attempt += 1) {
@@ -417,7 +417,7 @@ async function openAiResponses(
     Accept: "text/event-stream, application/json",
     "Content-Type": "application/json",
     ...(settings.agentApiKey.trim() ? { Authorization: `Bearer ${settings.agentApiKey.trim()}` } : {}),
-    "User-Agent": "Langbai-NovelAI-Studio-Tavern/1",
+    "User-Agent": "NovelAI-Image-Desktop-Tavern/1",
   };
   let response = await providerRequest(agentApiUrl(settings.agentApiBaseUrl, "/responses"), body, headers, controller);
   if ((response.status < 200 || response.status >= 300) && response.status === 400 && Object.hasOwn(body, "reasoning")) {
@@ -502,7 +502,7 @@ async function anthropic(
     "Content-Type": "application/json",
     "x-api-key": settings.agentApiKey.trim(),
     "anthropic-version": "2023-06-01",
-    "User-Agent": "Langbai-NovelAI-Studio-Tavern/1",
+    "User-Agent": "NovelAI-Image-Desktop-Tavern/1",
   }, controller);
   if (response.status < 200 || response.status >= 300) throw new Error(await providerError(response));
   let content = "";
@@ -559,7 +559,7 @@ async function gemini(
     Accept: "text/event-stream, application/json",
     "Content-Type": "application/json",
     "x-goog-api-key": settings.agentApiKey.trim(),
-    "User-Agent": "Langbai-NovelAI-Studio-Tavern/1",
+    "User-Agent": "NovelAI-Image-Desktop-Tavern/1",
   }, controller);
   if (response.status < 200 || response.status >= 300) throw new Error(await providerError(response));
   let content = "";

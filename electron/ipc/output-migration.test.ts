@@ -27,7 +27,7 @@ describe("legacy installed output migration", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "nai-output-migration-"));
     roots.push(root);
     const oldRoot = path.join(root, "installed", "outputs");
-    const newRoot = path.join(root, "Pictures", "Langbai NovelAI Studio");
+    const newRoot = path.join(root, "Pictures", "NovelAI Image Desktop");
     const source = path.join(oldRoot, "2026-07-22", "sample.png");
     fs.mkdirSync(path.dirname(source), { recursive: true });
     fs.writeFileSync(source, "image");
@@ -57,7 +57,7 @@ describe("legacy installed output migration", () => {
     roots.push(root);
     const oldRoot = path.join(root, "installed", "outputs");
     const backupRoot = path.join(root, "Pictures", "Langbai NovelAI Studio Update Backup");
-    const newRoot = path.join(root, "Pictures", "Langbai NovelAI Studio");
+    const newRoot = path.join(root, "Pictures", "NovelAI Image Desktop");
     const backupFile = path.join(backupRoot, "2026-07-22", "sample.png");
     fs.mkdirSync(path.dirname(backupFile), { recursive: true });
     fs.writeFileSync(backupFile, "rescued image");

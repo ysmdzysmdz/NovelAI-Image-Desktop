@@ -1,6 +1,6 @@
 # 贡献指南 / Contributing
 
-感谢你对 Langbai NovelAI Studio 的兴趣！本项目是一个 **API-only** 的 NovelAI Windows 图像客户端。
+感谢你对 NovelAI Image Desktop 的兴趣！本项目是一个 **API-only** 的 NovelAI Windows 图像客户端。
 
 ## 开发环境
 

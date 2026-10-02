@@ -2217,7 +2217,7 @@ function ModelPanel({ draft, setDraft, models, discovering, onDiscover, onSave, 
       {activeTavernPreset ? (
         <section className="tavern-preset-manager">
           <div className="tavern-preset-meta">
-            <small><ImportIcon />{activeTavernPreset.sourceName || activeTavernPreset.source || "Langbai"}</small>
+            <small><ImportIcon />{activeTavernPreset.sourceName || activeTavernPreset.source || "NovelAI Image Desktop"}</small>
             <span>{activeTavernPreset.temperature.toFixed(2)} temp · {activeTavernPreset.topP.toFixed(2)} top-p · {activeTavernPreset.maxOutputTokens ?? tx("maxOutput")} tokens</span>
           </div>
           {renamePresetId === activeTavernPreset.id ? (

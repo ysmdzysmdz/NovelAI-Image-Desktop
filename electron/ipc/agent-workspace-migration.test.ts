@@ -25,9 +25,6 @@ afterEach(()=>{
   }
 });
 describe('safe workspace migration',()=>{
-  it('keeps migration and update notices in the single existing shell grid row',()=>{
-    expect(fs.readFileSync(path.resolve('src/App.tsx'),'utf8')).toMatch(/<div className="app-notice-slot">\s*<UpdateBanner \/>\s*<WorkspaceMigrationNotice \/>\s*<\/div>/);
-  });
   it('places fresh workspaces outside the install tree without creating an adjacent workspace',()=>{
     const f=fixture();fs.rmSync(f.source,{recursive:true});
     const loc=resolveSafeWorkspace(f.userData,f.install,[]);

@@ -4178,7 +4178,7 @@ export async function generateArtistLabImage(
 }
 
 function artistLabTemporaryRoot(): string {
-  return path.join(app.getPath("temp"), "langbai-novelai-studio", "artist-lab-random");
+  return path.join(app.getPath("temp"), "novelai-image-desktop", "artist-lab-random");
 }
 
 export async function promoteArtistLabFavorite(rawItem: HistoryItem): Promise<HistoryItem> {

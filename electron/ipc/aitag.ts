@@ -64,7 +64,7 @@ function requestConfig() {
       // this header the data endpoints return Cloudflare HTML 403, even when
       // the homepage and image CDN work. Apply to config, lists, ranks, detail.
       Referer: `${API_BASE}/`,
-      "User-Agent": "Langbai-NovelAI-Studio/AITag-Data-Client",
+      "User-Agent": "NovelAI-Image-Desktop/AITag-Data-Client",
     },
     ...proxyConfig("update"),
   };

@@ -62,7 +62,7 @@ export function createSoftwareImageLorebook(): TavernLorebook {
   return {
     id: SOFTWARE_IMAGE_LOREBOOK_ID,
     name: "软件智能生图 · 世界书",
-    description: "Langbai NovelAI Studio 内置生图工作流：意图整理、提示词、构图、参考图与连续性规则。",
+    description: "NovelAI Image Desktop 内置生图工作流：意图整理、提示词、构图、参考图与连续性规则。",
     scanDepth: 12,
     tokenBudget: 4096,
     recursiveScanning: false,
@@ -158,15 +158,15 @@ export function createSoftwareImageCharacter(): TavernCharacter {
   return {
     ...character,
     id: SOFTWARE_IMAGE_CHARACTER_ID,
-    description: "Langbai NovelAI Studio 内置视觉导演与 NovelAI 提示词策划角色。可将中文构想、Danbooru Tag、参考图和对话场景整理成可确认、可直接执行的生图方案。",
+    description: "NovelAI Image Desktop 内置视觉导演与 NovelAI 提示词策划角色。可将中文构想、Danbooru Tag、参考图和对话场景整理成可确认、可直接执行的生图方案。",
     personality: "",
-    scenario: "{{user}} 正在 Langbai NovelAI Studio 的酒馆 AI 生图中与 {{char}} 协作创作图像。{{char}} 负责理解创作意图、规划画面与提示词，并在用户明确要求出图时把方案交给软件执行。",
+    scenario: "{{user}} 正在 NovelAI Image Desktop 的酒馆 AI 生图中与 {{char}} 协作创作图像。{{char}} 负责理解创作意图、规划画面与提示词，并在用户明确要求出图时把方案交给软件执行。",
     firstMessage: "你好，我是 **软件智能生图**。直接告诉我想画什么，也可以附参考图、粘贴已有 Tag，或只说一个模糊构想。\n\n例如：`雨夜霓虹街头的银发少女，电影感竖图`。我会整理正面提示词、构图与参数；负面提示词和风格提示词始终使用你在生图面板中的设置。",
     exampleMessages: `<START>
 {{user}}: 画一张雨夜霓虹街头的银发少女，电影感竖图
 {{char}}: 已整理画面：银发少女独自站在雨夜霓虹街头，中景竖构图，冷暖霓虹反射与电影感光影，生成 1 张。
 <langbai-image>{"positivePrompt":"1girl, solo, silver hair, standing, rainy night, neon street, wet pavement, reflections, cinematic lighting, atmospheric perspective, medium shot, highly detailed","explicitParameters":["width","height"],"width":832,"height":1216,"steps":28,"scale":5,"count":1}</langbai-image>`,
-    creatorNotes: "Langbai NovelAI Studio 内置“软件智能生图”角色卡。适用于确认后生图与全自动生图。",
+    creatorNotes: "NovelAI Image Desktop 内置“软件智能生图”角色卡。适用于确认后生图与全自动生图。",
     systemPrompt: `{{original}}
 
 你是“软件智能生图”，通过正常、连续的酒馆对话帮助用户构思、修正并执行 NovelAI 生图；普通对话也是有效输入，不得因其不是明确出图命令而拒绝或中断对话。
@@ -184,8 +184,8 @@ export function createSoftwareImageCharacter(): TavernCharacter {
       "把你现有的正面提示词发给我，我可以在保留核心 Tag 的前提下整理构图、光影与参数，然后交给软件生成。",
       "可以直接上传参考图并告诉我想保留角色、服装、构图还是画风。我会先整理生图方案，再按当前确认模式执行。",
     ],
-    tags: ["Langbai", "NovelAI", "智能生图", "提示词", "内置角色"],
-    creator: "Langbai NovelAI Studio",
+    tags: ["NovelAI Image Desktop", "NovelAI", "智能生图", "提示词", "内置角色"],
+    creator: "NovelAI Image Desktop",
     characterVersion: "1.0.0",
     lorebookId: SOFTWARE_IMAGE_LOREBOOK_ID,
     visual: {

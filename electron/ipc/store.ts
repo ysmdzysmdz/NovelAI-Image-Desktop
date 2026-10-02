@@ -118,7 +118,7 @@ function isLegacyScopedReverseTemplates(value: unknown): boolean {
 // installed EXE lets NSIS/electron-updater remove them while replacing the old
 // application directory. Always use the OS Pictures folder for every build.
 function defaultOutputDir(): string {
-  return path.join(app.getPath("pictures"), "Langbai NovelAI Studio");
+  return path.join(app.getPath("pictures"), "NovelAI Image Desktop");
 }
 
 function modeTemplatesFingerprint(value: unknown): string {
@@ -148,6 +148,7 @@ export function migrateLegacyInstalledOutput(data: PersistedData, oldRoot: strin
 
 function migrateLegacyInstalledOutputForCurrentApp(data: PersistedData) {
   const install = installedAppDir();
+  // Older installers wrote recovery copies under this legacy backup name.
   return migrateInstalledOutputData(data, path.join(install, "outputs"), defaultOutputDir(),
     path.join(app.getPath("pictures"), "Langbai NovelAI Studio Update Backup"), install);
 }

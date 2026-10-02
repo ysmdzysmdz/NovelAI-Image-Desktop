@@ -1,9 +1,9 @@
 {
-  "name": "langbai-novelai-studio",
+  "name": "novelai-image-desktop",
   "version": "2.2.9",
   "private": true,
   "description": "NovelAI Image Desktop: API-only NovelAI image generation desktop client with Chinese UI.",
-  "author": "Langbai",
+  "author": "NovelAI Image Desktop",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -78,9 +78,10 @@
     "tar": "7.5.22"
   },
   "build": {
-    "appId": "com.langbai.novelai-studio",
+    "appId": "com.novelai.image-desktop",
     "productName": "NovelAI Image Desktop",
-    "artifactName": "Langbai-NovelAI-Studio-${version}.${ext}",
+    "copyright": "Copyright (c) 2026 Langbai",
+    "artifactName": "NovelAI-Image-Desktop-${version}.${ext}",
     "asar": true,
     "compression": "maximum",
     "directories": {
@@ -120,7 +121,7 @@
     },
     "nsis": {
       "include": "build/installer.nsh",
-      "artifactName": "Langbai-NovelAI-Studio-Setup-${version}.${ext}",
+      "artifactName": "NovelAI-Image-Desktop-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

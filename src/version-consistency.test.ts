@@ -35,7 +35,7 @@ describe("release version consistency", () => {
 
     expect(releaseNotes).toContain(`### v${packageVersion} 更新内容`);
     expect(releaseNotes).toContain(
-      `Langbai-NovelAI-Studio-${packageVersion}.exe`,
+      `NovelAI-Image-Desktop-${packageVersion}.exe`,
     );
     expect(releaseNotes.match(/^### v\d+\.\d+\.\d+ 更新内容$/gm)).toEqual([
       `### v${packageVersion} 更新内容`,

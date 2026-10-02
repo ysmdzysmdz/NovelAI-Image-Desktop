@@ -76,7 +76,7 @@ export async function updatePromptCodex(): Promise<PromptCodexSnapshot> {
     PROMPT_CODEX_BOOKS.map(async (book) => {
       const response = await fetch(book.sourceUrl, {
         headers: {
-          "user-agent": `Langbai-NovelAI-Studio/${app.getVersion()} Prompt-Codex`,
+          "user-agent": `NovelAI-Image-Desktop/${app.getVersion()} Prompt-Codex`,
         },
         signal: AbortSignal.timeout(90_000),
       });

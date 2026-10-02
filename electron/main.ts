@@ -1209,7 +1209,7 @@ function registerIpc() {
         ?? (filePathOrUrl.startsWith("file://") ? fileURLToPath(filePathOrUrl) : filePathOrUrl);
       const resolvedSource = path.resolve(sourcePath);
       if (!fs.existsSync(resolvedSource) || !fs.statSync(resolvedSource).isFile()) return;
-      const dragDirectory = path.join(app.getPath("temp"), "langbai-nai-drag");
+      const dragDirectory = path.join(app.getPath("temp"), "novelai-image-desktop-drag");
       fs.mkdirSync(dragDirectory, { recursive: true });
       const cutoff = Date.now() - 24 * 60 * 60 * 1000;
       for (const name of fs.readdirSync(dragDirectory)) {
@@ -1217,7 +1217,7 @@ function registerIpc() {
         try { if (fs.statSync(candidate).mtimeMs < cutoff) fs.rmSync(candidate, { force: true }); } catch { /* best effort */ }
       }
       const extension = path.extname(resolvedSource).toLowerCase() || ".png";
-      const dragPath = path.join(dragDirectory, `langbai-image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${extension}`);
+      const dragPath = path.join(dragDirectory, `novelai-image-desktop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${extension}`);
       fs.copyFileSync(resolvedSource, dragPath);
       const icon = nativeImage.createFromPath(dragPath);
       if (icon.isEmpty()) return; // startDrag throws on an empty icon

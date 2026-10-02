@@ -143,7 +143,7 @@ async function main() {
   const entries = [];
   for (const book of BOOKS) {
     const response = await fetch(book.sourceUrl, {
-      headers: { "user-agent": "Langbai-NovelAI-Studio-Prompt-Codex/1.0" },
+      headers: { "user-agent": "NovelAI-Image-Desktop-Prompt-Codex/1.0" },
     });
     if (!response.ok) {
       throw new Error(`${book.title}: HTTP ${response.status}`);

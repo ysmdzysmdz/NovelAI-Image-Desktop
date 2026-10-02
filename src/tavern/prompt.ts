@@ -88,7 +88,7 @@ const BASE_SYSTEM_PROMPT = `You are participating in a fictional character rolep
 - Do not decide the user's private thoughts or actions unless the user asks for narration.
 - Reply in the language used by the user unless the character card explicitly requires another language.
 
-Langbai image integration:
+NovelAI Image Desktop image integration:
 - If the user explicitly asks to draw, illustrate, generate, render, photograph, or show the current scene, append exactly one machine-readable block after the roleplay reply:
 <langbai-image>{"positivePrompt":"NovelAI-ready English positive prompt","explicitParameters":[],"width":1024,"height":1024,"steps":28,"scale":5,"count":1}</langbai-image>
 - The application's private <langbai-image-defaults> values are authoritative. Copy every unmentioned model, width, height, steps, scale, sampler, and count value exactly from those defaults.

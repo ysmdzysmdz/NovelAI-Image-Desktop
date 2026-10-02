@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process';
 const root=process.cwd();
 const output=path.resolve('release/packaged-smoke');
 fs.mkdirSync(output,{recursive:true});
-const binary=path.resolve('release/win-unpacked/Langbai NovelAI Studio.exe');
+const binary=path.resolve('release/win-unpacked/NovelAI Image Desktop.exe');
 const resources=path.resolve('release/win-unpacked/resources');
 const checks=[];
 function run(command,args,env,name){

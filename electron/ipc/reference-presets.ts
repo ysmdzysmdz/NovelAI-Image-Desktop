@@ -399,7 +399,7 @@ export async function exportReferencePresets(
   const result = await dialog.showSaveDialog({
     title: "导出参考图预设",
     defaultPath: `${request.presetId ? presets[0].name : request.group || "reference-presets"}.nairp`,
-    filters: [{ name: "Langbai 参考图预设", extensions: ["nairp"] }],
+    filters: [{ name: "NovelAI Image Desktop 参考图预设", extensions: ["nairp"] }],
   });
   if (result.canceled || !result.filePath) return { ok: false, message: "已取消导出。" };
   const zip = new JSZip();
@@ -438,7 +438,7 @@ export async function importReferencePresets(
   const result = await dialog.showOpenDialog({
     title: "导入参考图预设",
     properties: ["openFile"],
-    filters: [{ name: "Langbai 参考图预设", extensions: ["nairp", "zip"] }],
+    filters: [{ name: "NovelAI Image Desktop 参考图预设", extensions: ["nairp", "zip"] }],
   });
   if (result.canceled || !result.filePaths[0]) return { ok: false, message: "已取消导入。" };
   try {

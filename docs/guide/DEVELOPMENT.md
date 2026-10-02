@@ -29,13 +29,13 @@ npm run pack
 v2.2.4 的 Windows 产物示例：
 
 ```text
-release/Langbai-NovelAI-Studio-2.2.4.exe
-release/Langbai-NovelAI-Studio-Setup-2.2.4.exe
-release/Langbai-NovelAI-Studio.exe
+release/NovelAI-Image-Desktop-2.2.4.exe
+release/NovelAI-Image-Desktop-Setup-2.2.4.exe
+release/NovelAI-Image-Desktop.exe
 release/latest.yml
 ```
 
-兼容旧启动脚本的别名 `release/NovelAI-Image-Desktop.exe` 仍会生成。根目录 `启动程序.bat` 是开发 / 本地运行相关入口，不应替代给普通用户的安装包指引。
+便携版的固定文件名 `release/NovelAI-Image-Desktop.exe` 仍会生成。根目录 `启动程序.bat` 是开发 / 本地运行相关入口，不应替代给普通用户的安装包指引。
 
 ## 代码地图
 

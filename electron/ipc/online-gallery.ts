@@ -29,7 +29,7 @@ const PAGE_SIZE = 60;
 const REQUEST_TIMEOUT = 30_000;
 const MAX_QUERY_LENGTH = 2_000;
 const QUICK_TAG_SOURCE = "https://novelai.quicktagcloud.com/data-source.json";
-const USER_AGENT = "Langbai-NovelAI-Studio/Online-Gallery-Client";
+const USER_AGENT = "NovelAI-Image-Desktop/Online-Gallery-Client";
 const JSON_CACHE_TTL_MS = 10 * 60_000;
 
 type ExternalSource = OnlineGallerySearchRequest["source"];

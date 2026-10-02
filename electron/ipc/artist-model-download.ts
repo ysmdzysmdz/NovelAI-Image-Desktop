@@ -22,7 +22,7 @@ export async function prepareArtistModel(root: string, modelId: string, quantize
    const temporary=`${target}.${process.pid}.pending`;
    const url=`https://huggingface.co/${modelId}/resolve/main/${file}`;
    try {
-    const response=await axios.get(url,{...proxyConfig('ai'),responseType:'stream',timeout:60000,signal:AbortSignal.timeout(10*60*1000),maxRedirects:8,headers:{'User-Agent':'Langbai-NovelAI-Studio/Artist-Scorer'}});
+    const response=await axios.get(url,{...proxyConfig('ai'),responseType:'stream',timeout:60000,signal:AbortSignal.timeout(10*60*1000),maxRedirects:8,headers:{'User-Agent':'NovelAI-Image-Desktop/Artist-Scorer'}});
     await pipeline(response.data,fs.createWriteStream(temporary));
     const stat=await fs.promises.stat(temporary);
     const expected=Number(response.headers['content-length']);

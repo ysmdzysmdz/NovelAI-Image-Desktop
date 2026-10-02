@@ -1,6 +1,6 @@
 # Third-party notices
 
-Langbai NovelAI Studio uses the following actively maintained open-source
+NovelAI Image Desktop uses the following actively maintained open-source
 libraries in the Character Tavern interface. Their upstream license texts are
 distributed with the corresponding packages in `node_modules`.
 
@@ -30,4 +30,4 @@ distributed with the corresponding packages in `node_modules`.
 - Use: a task-scoped adaptation of the execution-first prompt contract for
   the built-in Tavern image, AI reverse-prompt, and prompt-conversion routes.
 
-These projects are not affiliated with or endorsed by Langbai NovelAI Studio.
+These projects are not affiliated with or endorsed by NovelAI Image Desktop.

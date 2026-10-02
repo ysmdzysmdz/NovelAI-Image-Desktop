@@ -28,12 +28,12 @@ export function applyRecoveredCredentials(data: StoreRecord, original: {key: str
 }
 
 async function decryptInLegacyContext(localState: string, values: string[]): Promise<(string | null)[]> {
-  const temporary = fs.mkdtempSync(path.join(app.getPath("temp"), "langbai-credential-"));
+  const temporary = fs.mkdtempSync(path.join(app.getPath("temp"), "novelai-image-desktop-credential-"));
   try {
     fs.copyFileSync(localState, path.join(temporary, "Local State"));
     fs.writeFileSync(path.join(temporary, "request.json"), JSON.stringify(values));
     return await new Promise((resolve) => {
-      const env: NodeJS.ProcessEnv = { ...process.env, LANGBAI_CREDENTIAL_HELPER: "1", LANGBAI_CREDENTIAL_PROFILE: temporary };
+      const env: NodeJS.ProcessEnv = { ...process.env, NAI_DESKTOP_CREDENTIAL_HELPER: "1", NAI_DESKTOP_CREDENTIAL_PROFILE: temporary };
       delete env.ELECTRON_RUN_AS_NODE;
       const child = spawn(process.execPath, app.isPackaged ? [] : [app.getAppPath()],
         { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
@@ -59,7 +59,7 @@ async function decryptInLegacyContext(localState: string, values: string[]): Pro
   } finally {
     // mkdtemp-created directory only; never remove an existing app profile.
     if (path.dirname(temporary) === path.resolve(app.getPath("temp"))
-      && path.basename(temporary).startsWith("langbai-credential-")) {
+      && path.basename(temporary).startsWith("novelai-image-desktop-credential-")) {
       try { fs.rmSync(temporary, {recursive: true, force: true, maxRetries: 3}); } catch { /* next OS temp cleanup */ }
     }
   }

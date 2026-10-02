@@ -48,7 +48,7 @@ import type { ActiveTab } from "./app/navigation";
 type PromptTab = "positive" | "negative";
 type BrushMode = "paint" | "erase";
 
-// Workspace column widths (left operations rail / right history rail) — persisted
+// Workspace column widths (left operations rail / right assistant rail) — persisted
 // in localStorage so the layout is identical on next launch. Center fills the rest.
 // A finished convert/reverse job is already reflected in the result box and
 // history — leaving it in the tracker list just forces a manual ✕ click.
@@ -59,6 +59,8 @@ const WS_LEFT_MIN = 260;
 const WS_LEFT_MAX = 560;
 const WS_RIGHT_MIN = 220;
 const WS_RIGHT_MAX = 480;
+const WS_RIGHT_COLLAPSE_THRESHOLD = 200;
+export const WS_RIGHT_COLLAPSED_WIDTH = 48;
 // Every async workbench load gets a revision. Starting a newer load, clearing
 // the workbench, deleting its selected history item, or starting generation
 // invalidates older responses so stale metadata cannot overwrite live prompts.
@@ -85,6 +87,14 @@ function readWsWidth(key: string, fallback: number): number {
     return Number.isFinite(v) && v > 0 ? v : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function readWsRightCollapsed(): boolean {
+  try {
+    return localStorage.getItem("langbai.ws.rightCollapsed") === "true";
+  } catch {
+    return false;
   }
 }
 
@@ -341,6 +351,7 @@ interface AppState {
   /** Workspace rail widths (px); center fills the rest. Persisted to localStorage. */
   wsLeftWidth: number;
   wsRightWidth: number;
+  wsRightCollapsed: boolean;
   params: GenerateParams;
   settings: AppSettings | null;
   account: AccountSummary;
@@ -460,6 +471,7 @@ interface AppState {
   setActiveCanvasSurface: (surface: CanvasSurface) => void;
   setPromptTab: (tab: PromptTab) => void;
   setWsWidth: (edge: "left" | "right", px: number) => void;
+  setWsRightCollapsed: (collapsed: boolean) => void;
   saveWsWidths: () => void;
   setParam: <K extends keyof GenerateParams>(key: K, value: GenerateParams[K]) => void;
   applyParams: (patch: Partial<GenerateParams>) => void;
@@ -1020,6 +1032,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   promptTab: "positive",
   wsLeftWidth: readWsWidth("langbai.ws.left", WS_LEFT_DEFAULT),
   wsRightWidth: readWsWidth("langbai.ws.right", WS_RIGHT_DEFAULT),
+  wsRightCollapsed: readWsRightCollapsed(),
   params: { ...DEFAULT_PARAMS },
   settings: null,
   account: { hasToken: false },
@@ -1252,17 +1265,31 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setWsWidth(edge, px) {
+    if (!Number.isFinite(px)) return;
+    if (edge === "right") {
+      if (px < WS_RIGHT_COLLAPSE_THRESHOLD) {
+        set({ wsRightCollapsed: true });
+        return;
+      }
+      // Leave a small gap between collapse and expansion to avoid flicker.
+      if (get().wsRightCollapsed && px < WS_RIGHT_MIN) return;
+    }
     const clamped =
       edge === "left"
         ? Math.round(Math.max(WS_LEFT_MIN, Math.min(WS_LEFT_MAX, px)))
         : Math.round(Math.max(WS_RIGHT_MIN, Math.min(WS_RIGHT_MAX, px)));
-    set(edge === "left" ? { wsLeftWidth: clamped } : { wsRightWidth: clamped });
+    set(edge === "left" ? { wsLeftWidth: clamped } : { wsRightWidth: clamped, wsRightCollapsed: false });
+  },
+  setWsRightCollapsed(collapsed) {
+    set({ wsRightCollapsed: collapsed });
+    get().saveWsWidths();
   },
   saveWsWidths() {
-    const { wsLeftWidth, wsRightWidth } = get();
+    const { wsLeftWidth, wsRightWidth, wsRightCollapsed } = get();
     try {
       localStorage.setItem("langbai.ws.left", String(wsLeftWidth));
       localStorage.setItem("langbai.ws.right", String(wsRightWidth));
+      localStorage.setItem("langbai.ws.rightCollapsed", String(wsRightCollapsed));
     } catch {
       /* ignore persistence failure */
     }

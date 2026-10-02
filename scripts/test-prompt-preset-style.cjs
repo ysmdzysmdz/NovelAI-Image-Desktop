@@ -60,7 +60,7 @@ if (!process.versions.electron) {
           const write=(label,value)=>flushSync(()=>{const view=editor(label);view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}});});
           const setInput=(input,value)=>flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
           window.runTests=async()=>{
-            click('预设');await wait();click('手动新建');await wait();
+            click('提示词预设');await wait();click('手动新建');await wait();
             check(read('风格提示词')==='main style','Manual creation did not prefill main style');
             check(read('正面提示词')===''&&read('负面提示词')==='','Manual creation must allow independent positive/negative input');
             write('风格提示词','manual style');write('正面提示词','manual positive');write('负面提示词','manual negative');
@@ -69,7 +69,7 @@ if (!process.versions.electron) {
             click('应用提示词预设');await wait();
             check(useAppStore.getState().params.stylePrompt==='manual style','Apply did not replace main style');
             check(useAppStore.getState().params.positivePrompt==='manual positive'&&useAppStore.getState().params.negativePrompt==='manual negative','Apply lost positive/negative prompts');
-            click('预设');await wait();click('保存当前');await wait();
+            click('提示词预设');await wait();click('保存当前');await wait();
             check(read('风格提示词')==='manual style'&&read('正面提示词')==='manual positive'&&read('负面提示词')==='manual negative','Save current did not capture all three prompts');
             write('风格提示词','saved current style');click('保存');await wait();
             check(settings.positivePromptPresets.length===2,'Different styles incorrectly deduplicated');
@@ -85,16 +85,35 @@ if (!process.versions.electron) {
           window.runLegacyTest=async()=>{
             window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
             settings={...settings,positivePromptPresets:[{id:'legacy',name:'Legacy',prompt:'old positive',negativePrompt:'old negative',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}]};
-            flushSync(()=>useAppStore.setState({settings}));click('预设');await wait();
+            flushSync(()=>useAppStore.setState({settings}));click('提示词预设');await wait();
             click('应用提示词预设');await wait();
             check(useAppStore.getState().params.stylePrompt==='','Legacy preset must apply an empty style');
             flushSync(()=>useAppStore.setState({params:{...useAppStore.getState().params,positivePrompt:'',negativePrompt:'',stylePrompt:'style only'}}));
-            click('预设');await wait();click('保存当前');await wait();click('保存');await wait();
+            click('提示词预设');await wait();click('保存当前');await wait();click('保存');await wait();
             check(settings.positivePromptPresets[0].stylePrompt==='style only'&&settings.positivePromptPresets[0].prompt==='','Style-only preset cannot be saved');
             return 'PASS: legacy presets clear style; style-only presets can be saved';
           };
           window.runStyleTests=async()=>{
             click('风格预设');await wait();
+            const groupHeader=name=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent===name);
+            const groupExpanded=name=>groupHeader(name).getAttribute('aria-expanded')==='true';
+            check(groupExpanded('画师风格')&&!groupExpanded('默认分组')&&!groupExpanded('特殊词'),'First open expanded unrelated groups');
+            flushSync(()=>groupHeader('画师风格').click());await wait();
+            check(!groupExpanded('画师风格'),'Selected group cannot be collapsed');
+            settings={...settings};await useAppStore.getState().refreshSettings();await wait();
+            check(!groupExpanded('画师风格'),'Settings refresh reopened a manually collapsed group');
+            window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
+            click('风格预设');await wait();
+            check(['默认分组','画师风格','特殊词'].every(name=>!groupExpanded(name)),'Reopening changed collapsed groups');
+            setInput(document.querySelector('.positive-preset-toolbar input'),'highres');await wait();
+            check(groupExpanded('特殊词')&&!groupExpanded('默认分组')&&!groupExpanded('画师风格'),'Search expanded groups without matches');
+            setInput(document.querySelector('.positive-preset-toolbar input'),'');await wait();
+            check(['默认分组','画师风格','特殊词'].every(name=>!groupExpanded(name)),'Clearing search did not restore collapsed groups');
+            flushSync(()=>groupHeader('特殊词').click());await wait();
+            window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
+            click('风格预设');await wait();
+            check(groupExpanded('特殊词')&&!groupExpanded('画师风格')&&!groupExpanded('默认分组'),'Reopening lost a manually expanded group');
+            flushSync(()=>groupHeader('画师风格').click());await wait();
             check([...document.querySelectorAll('[role="tab"]')].map(tab=>tab.textContent.trim()).join('|')==='风格预设|提示词预设','Tab order incorrect');
             check(document.querySelector('[role="tab"]').getAttribute('aria-selected')==='true','Style entry opened wrong tab');
             check(document.querySelector('.positive-preset-images').getBoundingClientRect().top < document.querySelector('.positive-preset-prompt-preview').getBoundingClientRect().top,'Reference images must precede style');
@@ -141,13 +160,13 @@ if (!process.versions.electron) {
             document.querySelector('.preset-manager-image-reveal').click();await wait();
             check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===settings.stylePromptPresets[0].previewImages[0].filePath,'Explorer does not reveal the selected preset copy');
             document.querySelector('.positive-preset-large-preview').click();await wait();check(imageCalls.at(-1)[0]==='preview','Reference preview no longer opens');
-            click('提示词预设');await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
+            flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
             click('风格预设');await wait();check(document.querySelector('.positive-preset-detail h3').textContent===settings.stylePromptPresets[0].name,'Tab switch lost selection');
             const apply=document.querySelector('.preset-manager-apply-bar').getBoundingClientRect(),modal=document.querySelector('.positive-preset-modal').getBoundingClientRect();
             check(apply.bottom<=modal.bottom,'Apply button is outside dialog viewport');
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
             click('管理分组');await wait();
-            return 'PASS: style entry and tab order; isolated style CRUD/apply; group create/move/rename/delete; reference import/replace/history/preview; prompt tab isolation';
+            return 'PASS: group state survives reopen/refresh/search; style entry and tab order; isolated style CRUD/apply; group create/move/rename/delete; reference import/replace/history/preview; prompt tab isolation';
           };
           window.runStyleCleanup=async()=>{
             const id=settings.stylePromptPresets[0].id,count=settings.stylePromptPresets.length;

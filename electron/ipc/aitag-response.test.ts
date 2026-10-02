@@ -26,7 +26,7 @@ describe("AITag failure classification and recovery", () => {
     expect(axiosGet).toHaveBeenCalled();
     for (const [, options] of axiosGet.mock.calls) {
       expect(options.headers).toMatchObject({Referer:"https://aitag.win/",Accept:"application/json"});
-      expect(options.headers["User-Agent"]).toBe("Langbai-NovelAI-Studio/AITag-Data-Client");
+      expect(options.headers["User-Agent"]).toBe("NovelAI-Image-Desktop/AITag-Data-Client");
     }
   });
 

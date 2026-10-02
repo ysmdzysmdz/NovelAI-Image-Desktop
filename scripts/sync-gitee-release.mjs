@@ -57,7 +57,7 @@ async function releaseForTag() {
     tag_name: tag,
     target_commitish: tag,
     name: `${repo} ${tag}`,
-    body: `Langbai NovelAI Studio ${tag}\n\n中国大陆更新附件；源代码与完整发布资产同时保留在 GitHub。`,
+    body: `NovelAI Image Desktop ${tag}\n\n中国大陆更新附件；源代码与完整发布资产同时保留在 GitHub。`,
     prerelease: "false",
   });
   const created = await request(`${api}/releases`, {

@@ -122,7 +122,7 @@ async function fetchArtistTagsPage(query: string, limit: number, page: number): 
     timeout: 30_000,
     headers: {
       Accept: "application/json",
-      "User-Agent": "Langbai-NovelAI-Studio/Artist-Lab",
+      "User-Agent": "NovelAI-Image-Desktop/Artist-Lab",
     },
     params: {
       limit,
@@ -500,7 +500,7 @@ function absoluteDanbooruMediaUrl(value: unknown): string {
 const danbooruImageHeaders = {
   Accept: "image/*",
   Referer: "https://danbooru.donmai.us/",
-  "User-Agent": "Langbai-NovelAI-Studio/Artist-Preview",
+  "User-Agent": "NovelAI-Image-Desktop/Artist-Preview",
 };
 
 async function representativeImages(artist: ArtistTagRecord, limit = 3): Promise<string[]> {
@@ -515,7 +515,7 @@ async function representativeImages(artist: ArtistTagRecord, limit = 3): Promise
   } catch { /* live lookup */ }
   const response = await axios.get(DANBOORU_POSTS_URL, {
     timeout: 30_000,
-    headers: { Accept: "application/json", "User-Agent": "Langbai-NovelAI-Studio/Artist-Lab" },
+    headers: { Accept: "application/json", "User-Agent": "NovelAI-Image-Desktop/Artist-Lab" },
     params: { limit: 12, tags: `${artist.name} rating:g order:rank` },
     ...proxyConfig("update"),
   });
@@ -614,7 +614,7 @@ async function loadArtistStylePreview(tag: string): Promise<ArtistStylePreviewRe
     try {
       const response = await axios.get(DANBOORU_POSTS_URL, {
         timeout: 30_000,
-        headers: { Accept: "application/json", "User-Agent": "Langbai-NovelAI-Studio/Style-Preview" },
+        headers: { Accept: "application/json", "User-Agent": "NovelAI-Image-Desktop/Style-Preview" },
         params: { limit: 40, tags },
         ...proxyConfig("update"),
       });
@@ -698,7 +698,7 @@ async function loadArtistPreviewPosts(tag: string): Promise<ArtistPreviewPost[]>
   const request = (async () => {
     const response = await axios.get(DANBOORU_POSTS_URL, {
       timeout: 30_000,
-      headers: { Accept: "application/json", "User-Agent": "Langbai-NovelAI-Studio/Artist-Gallery" },
+      headers: { Accept: "application/json", "User-Agent": "NovelAI-Image-Desktop/Artist-Gallery" },
       params: { limit: 200, tags: `${tag} order:score` },
       ...proxyConfig("update"),
     });

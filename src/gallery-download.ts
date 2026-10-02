@@ -8,7 +8,7 @@ export function galleryImageHeaders(source: string) {
     gelbooru: "https://gelbooru.com", quicktag: "https://novelai.quicktagcloud.com" } as Record<string, string>)[source];
   if (!origin) throw new Error("Invalid gallery source");
   return { Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8", Referer: `${origin}/`,
-    Origin: origin, "User-Agent": "Langbai-NovelAI-Studio/Online-Gallery-Image-Client" };
+    Origin: origin, "User-Agent": "NovelAI-Image-Desktop/Online-Gallery-Image-Client" };
 }
 
 // Use the payload, not the upstream model category or URL suffix, as the format.

@@ -34,7 +34,7 @@ import type {
 type PresetKind = "style" | "prompt";
 type ManagedPreset = PositivePromptPreset & { group?: string };
 const IMAGE_ACTION_TEXT: Record<AppLanguage, { reveal: string; recycle: string }> = {
-  "zh-CN": { reveal: "在资源管理器中显示", recycle: "移到系统回收站" },
+  "zh-CN": { reveal: "打开文件夹", recycle: "移到系统回收站" },
   "zh-TW": { reveal: "在檔案總管中顯示", recycle: "移至資源回收筒" },
   "en-US": { reveal: "Show in Explorer", recycle: "Move to recycle bin" },
   "ja-JP": { reveal: "エクスプローラーで表示", recycle: "ごみ箱に移動" },
@@ -88,7 +88,7 @@ type PresetText = {
 
 const TEXT: Record<AppLanguage, PresetText> = {
   "zh-CN": {
-    trigger: "预设",
+    trigger: "提示词预设",
     title: "提示词预设",
     stylePrompt: "风格提示词",
     saveCurrent: "保存当前",
@@ -202,7 +202,7 @@ export function PositivePromptPresetControl({
   const [draftGroup, setDraftGroup] = useState("Default");
   const [groupEditor, setGroupEditor] = useState<{ original: string; name: string } | null>(null);
   const [manageGroups, setManageGroups] = useState(false);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set(groups));
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tabSelections, setTabSelections] = useState<Partial<Record<PresetKind, string>>>({});
   const [status, setStatus] = useState("");
@@ -248,16 +248,16 @@ export function PositivePromptPresetControl({
   useEffect(() => {
     if (!open) return;
     if (!selectedId || !presets.some((preset) => preset.id === selectedId)) {
-      setSelectedId(presets[0]?.id ?? "");
+      const first = presets[0];
+      setSelectedId(first?.id ?? "");
+      // Reveal a newly selected fallback, without reopening a group the user
+      // collapsed when the dialog reopens or its settings refresh.
+      if (isStyle && first) {
+        const group = first.group || "Default";
+        setExpandedGroups(previous => previous.has(group) ? previous : new Set(previous).add(group));
+      }
     }
-  }, [open, presets, selectedId]);
-
-  useEffect(() => {
-    if (!open || !isStyle || !selected) return;
-    const group = selected.group || "Default";
-    setExpandedGroups(previous => previous.has(group) ? previous : new Set(previous).add(group));
-  }, [isStyle, open, selected]);
-
+  }, [isStyle, open, presets, selectedId]);
 
   useEffect(() => {
     if (!open || !selected || editingId !== null) return;
@@ -481,7 +481,12 @@ export function PositivePromptPresetControl({
         await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.map(group => group === original ? name : group));
       }
       await refreshSettings();
-      setExpandedGroups(previous => new Set(previous).add(name));
+      setExpandedGroups(previous => {
+        const next = new Set(previous);
+        if (original) next.delete(original);
+        next.add(name);
+        return next;
+      });
       setGroupEditor(null); setStatus("");
     } catch (error) { setStatus(String(error)); }
     finally { setBusy(false); }
@@ -494,7 +499,12 @@ export function PositivePromptPresetControl({
       await persist(presets.map(preset => preset.group === group ? { ...preset, group: "Default" } : preset));
       await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.filter(item => item !== group));
       await refreshSettings();
-      setExpandedGroups(previous => new Set(previous).add("Default"));
+      setExpandedGroups(previous => {
+        const next = new Set(previous);
+        next.delete(group);
+        next.add("Default");
+        return next;
+      });
     } catch (error) { setStatus(String(error)); }
     finally { setBusy(false); }
   }
@@ -672,7 +682,7 @@ export function PositivePromptPresetControl({
                 {isStyle ? <>
                   {groups.map(group => {
                     const items = filtered.filter(preset => (preset.group || "Default") === group);
-                    const expanded = query.trim() ? true : expandedGroups.has(group);
+                    const expanded = query.trim() ? items.length > 0 : expandedGroups.has(group);
                     const label = group === "Default" ? t("prompt.styleGroupDefault") : group;
                     return <section className="preset-manager-folder" key={group}>
                       <header><button type="button" aria-expanded={expanded} onClick={() => setExpandedGroups(previous => { const next = new Set(previous); if (next.has(group)) next.delete(group); else next.add(group); return next; })}>

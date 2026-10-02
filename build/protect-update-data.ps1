@@ -2,7 +2,7 @@
   [Parameter(Mandatory=$true)][string]$InstallDir,
   [string]$AppDataDir = [Environment]::GetFolderPath('ApplicationData'),
   [switch]$MigrateWorkspace,
-  [string]$ExecutableName = 'Langbai NovelAI Studio.exe'
+  [string]$ExecutableName = 'NovelAI Image Desktop.exe'
 )
 $ErrorActionPreference = 'Stop'
 # Read-only by default. The installer explicitly enables verified workspace backup.

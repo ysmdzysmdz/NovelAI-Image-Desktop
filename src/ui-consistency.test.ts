@@ -370,7 +370,8 @@ describe("desktop UI consistency guards", () => {
       [...css.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map((match) => match[1]),
     );
     const defined = new Set(
-      [...css.matchAll(/^\s*(--[\w-]+)\s*:/gm)].map((match) => match[1]),
+      // Declarations can start a line or follow a brace/semicolon on the same line.
+      [...css.matchAll(/(?:^|[;{])\s*(--[\w-]+)\s*:/gm)].map((match) => match[1]),
     );
     const injected = new Set([
       "--ws-left",
@@ -390,7 +391,7 @@ describe("desktop UI consistency guards", () => {
   it("keeps shorthand variables defined and theme tokens unique per scope", () => {
     const css = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
     const defined = new Set(
-      [...css.matchAll(/^\s*(--[\w-]+)\s*:/gm)].map((match) => match[1]),
+      [...css.matchAll(/(?:^|[;{])\s*(--[\w-]+)\s*:/gm)].map((match) => match[1]),
     );
     for (const shorthand of css.matchAll(/\b(font|animation)\s*:\s*([^;{}]*)/g)) {
       for (const variable of shorthand[2].matchAll(/var\(\s*(--[\w-]+)\s*(?:,|\))/g)) {
@@ -402,7 +403,7 @@ describe("desktop UI consistency guards", () => {
       const pattern = /^:root\s*\{([^}]*)\}/gm;
       const blocks = [...css.matchAll(pattern)];
       expect(blocks, selector).toHaveLength(1);
-      const names = [...blocks[0][1].matchAll(/^\s*(--[\w-]+)\s*:/gm)].map((match) => match[1]);
+      const names = [...blocks[0][1].matchAll(/(?:^|[;{])\s*(--[\w-]+)\s*:/gm)].map((match) => match[1]);
       expect(new Set(names).size, `${selector} contains duplicate tokens`).toBe(names.length);
     }
   });
@@ -431,7 +432,10 @@ describe("desktop UI consistency guards", () => {
   it("keeps tab recovery stateful and defers noncritical route warming", () => {
     const app = fs.readFileSync(path.join(projectRoot, "src", "App.tsx"), "utf8");
     const css = fs.readFileSync(path.join(projectRoot, "src", "styles.css"), "utf8");
-    expect(app).toContain('className="persistent-workbench-view"');
+    // The base class remains present when clsx adds conditional layout classes.
+    expect(app).toMatch(
+      /className\s*=\s*(?:"persistent-workbench-view"|\{\s*clsx\(\s*"persistent-workbench-view"(?=\s*[,)]))/,
+    );
     expect(app).toContain('className="workspace"');
     expect(app).not.toContain("WIDE_WORKSPACE_TABS.has(activeTab)");
     expect(css).not.toContain(".workspace-tools {");

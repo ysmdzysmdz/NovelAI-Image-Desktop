@@ -230,7 +230,7 @@ const TEXT = {
   ungrouped: ["未分组", "未分組", "Ungrouped", "未分類", "그룹 없음"],
   chatAdjustHint: ["也可以直接对话调整，例如“改成 832×1216、30 步、生成 2 张”。AI 会沿用最近的画面方案，只更新你指定的参数。", "也可直接在對話中調整，例如「改成 832×1216、30 步、生成 2 張」。AI 會沿用最近方案，只更新指定參數。", "You can also adjust settings in chat, for example “832×1216, 30 steps, 2 images.” AI keeps the latest scene and only changes the requested parameters.", "会話で「832×1216、30 ステップ、2 枚」のように変更できます。AI は最新シーンを保ち、指定項目だけ更新します。", "대화에서 ‘832×1216, 30스텝, 2장’처럼 조정할 수 있습니다. AI는 최근 장면을 유지하고 지정한 값만 바꿉니다."],
   createFromLatest: ["为最近一条回复创建生图提案", "為最近一則回覆建立生圖提案", "Create an image proposal from the latest reply", "最新の返答から画像プランを作成", "최근 답변에서 이미지 제안 만들기"],
-  extensionTitle: ["Langbai 角色卡扩展", "Langbai 角色卡擴充", "Langbai character-card extensions", "Langbai キャラクターカード拡張", "Langbai 캐릭터 카드 확장"],
+  extensionTitle: ["NovelAI Image Desktop 角色卡扩展", "NovelAI Image Desktop 角色卡擴充", "NovelAI Image Desktop character-card extensions", "NovelAI Image Desktop キャラクターカード拡張", "NovelAI Image Desktop 캐릭터 카드 확장"],
   extensionHint: ["角色卡可保存专属正/负面提示词、画风、尺寸与情绪提示词；导出 PNG / JSON / CHARX 时一并保留。", "角色卡可儲存專屬正/負面提示詞、畫風、尺寸與情緒提示詞；匯出 PNG / JSON / CHARX 時一併保留。", "Cards can store positive and negative prompts, style, size, and emotion prompts; PNG, JSON, and CHARX exports preserve them.", "カードには正負プロンプト、画風、サイズ、感情プロンプトを保存でき、PNG / JSON / CHARX 書き出しにも保持されます。", "카드에는 긍정/부정 프롬프트, 스타일, 크기, 감정 프롬프트를 저장할 수 있으며 PNG / JSON / CHARX 내보내기에도 유지됩니다."],
   currentChat: ["当前对话", "目前對話", "Current chat", "現在のチャット", "현재 대화"],
   proposalsCount: ["{count} 个生图提案", "{count} 個生圖提案", "{count} image proposals", "画像プラン {count} 件", "이미지 제안 {count}개"],

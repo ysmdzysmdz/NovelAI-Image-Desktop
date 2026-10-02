@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { filterExportableFiles } from "./storage";
 
 describe("filterExportableFiles (P1-12)", () => {
-  const outputDir = path.join("C:", "Users", "test", "Pictures", "Langbai NovelAI Studio");
+  const outputDir = path.join("C:", "Users", "test", "Pictures", "NovelAI Image Desktop");
 
   it("keeps files that live inside the output directory", () => {
     const files = [{ filePath: path.join(outputDir, "2026-01-01", "a.png"), name: "a.png" }];

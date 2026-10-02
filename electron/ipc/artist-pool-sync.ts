@@ -39,7 +39,7 @@ export async function syncAllArtistTags({ signal, onProgress }: ArtistSyncOption
       try {
         const response = await axios.get("https://danbooru.donmai.us/tags.json", {
           ...proxyConfig("update"), timeout: 30_000, signal,
-          headers: { Accept: "application/json", "User-Agent": "Langbai-NovelAI-Studio/Artist-Pool-Sync" },
+          headers: { Accept: "application/json", "User-Agent": "NovelAI-Image-Desktop/Artist-Pool-Sync" },
           params: { limit: 1000, page: cursor === null ? 1 : `b${cursor}`, "search[category]": 1,
             "search[is_deprecated]": "false", "search[order]": "date", only: "id,name,post_count,category,is_deprecated" },
         });

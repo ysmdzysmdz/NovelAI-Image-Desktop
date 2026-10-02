@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { desktopUiText } from "../i18n";
+import { useAppStore } from "../store";
+import { Icon } from "./icons";
 
 const TRANSLATE_URL = "https://translate.google.com/?sl=auto&tl=en&op=translate";
 
@@ -49,10 +52,15 @@ function GoogleTranslate() {
   </div>;
 }
 
-export function PreviewSidebar({ children }: { children: ReactNode }) {
+export function PreviewSidebar({ children, collapsed, onExpand }: { children: ReactNode; collapsed: boolean; onExpand: () => void }) {
   const [tab, setTab] = useState<"translate" | "capsule">("translate");
-  return <aside className="preview-sidebar" aria-label="创作助手">
-    <div className="preview-sidebar-tabs" role="tablist" aria-label="创作助手">
+  const language = useAppStore((s) => s.settings?.language);
+  const expandLabel = desktopUiText(language, "workspace.expandRight");
+  return <aside className={`preview-sidebar${collapsed ? " is-collapsed" : ""}`} aria-label="创作助手">
+    {collapsed && <button className="preview-sidebar-expand" type="button" title={expandLabel} aria-label={expandLabel} onClick={onExpand}>
+      <Icon name="chevronRight" />
+    </button>}
+    <div className="preview-sidebar-tabs" role="tablist" aria-label="创作助手" hidden={collapsed}>
       {([ ["translate", "谷歌翻译"], ["capsule", "灵感胶囊"] ] as const).map(([id, label]) =>
         <button key={id} type="button" role="tab" id={`assistant-tab-${id}`}
           aria-selected={tab === id} aria-controls={`assistant-panel-${id}`}
@@ -66,10 +74,10 @@ export function PreviewSidebar({ children }: { children: ReactNode }) {
             }
           }} onClick={() => setTab(id)}>{label}</button>)}
     </div>
-    <div role="tabpanel" id="assistant-panel-translate" aria-labelledby="assistant-tab-translate" hidden={tab !== "translate"}>
+    <div role="tabpanel" id="assistant-panel-translate" aria-labelledby="assistant-tab-translate" hidden={collapsed || tab !== "translate"}>
       <GoogleTranslate />
     </div>
-    <div role="tabpanel" id="assistant-panel-capsule" aria-labelledby="assistant-tab-capsule" hidden={tab !== "capsule"}>
+    <div role="tabpanel" id="assistant-panel-capsule" aria-labelledby="assistant-tab-capsule" hidden={collapsed || tab !== "capsule"}>
       {children}
     </div>
   </aside>;

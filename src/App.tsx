@@ -2,6 +2,7 @@ import { WeightStepButton } from "./components/WeightStepButton";
 import { PromptColorSettings } from "./features/settings/PromptColorSettings";
 import { applyPromptColors } from "./prompt-colors";
 import { PreviewSidebar } from "./components/PreviewSidebar";
+import { WorkspaceResizer } from "./components/WorkspaceResizer";
 import { TypographySettings } from "./features/settings/TypographySettings";
 import { applyTypography } from "./appearance";
 import { adjacentPreviewImage, movePreviewImage } from "./image-order";
@@ -28,7 +29,7 @@ const OnlineGalleryPage = lazy(loadOnlineGalleryPage);
 const AgentPage = lazy(loadAgentPage);
 const InpaintCanvas = lazy(loadInpaintCanvas);
 const MetadataInspector = lazy(loadMetadataInspector);
-import { useAppStore } from "./store";
+import { useAppStore, WS_RIGHT_COLLAPSED_WIDTH } from "./store";
 import { relatedTags } from "./related-tags";
 import { completePromptTag, insertPromptTag, fmtCount, wordAtCursor } from "./text-utils";
 import { PromptEditor, replacePrompt } from "./PromptEditor";
@@ -5951,44 +5952,6 @@ function WorkspaceMigrationNotice() {
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
-// Draggable splitter between workspace rails.
-// Width changes apply live (store) and persist to localStorage on release.
-function WorkspaceResizer({ edge }: { edge: "left" | "right" }) {
-  const width = useAppStore((s) => (edge === "left" ? s.wsLeftWidth : s.wsRightWidth));
-  const setWsWidth = useAppStore((s) => s.setWsWidth);
-  const saveWsWidths = useAppStore((s) => s.saveWsWidths);
-  const language = useAppStore((s) => s.settings?.language);
-  const t = useCallback((key: string) => desktopUiText(language, key), [language]);
-  const drag = useRef<{ startX: number; startW: number } | null>(null);
-
-  return (
-    <div
-      className={clsx("ws-resizer", edge)}
-      role="separator"
-      aria-orientation="vertical"
-      title={t("workspace.resizeTitle")}
-      onPointerDown={(e) => {
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { startX: e.clientX, startW: width };
-      }}
-      onPointerMove={(e) => {
-        if (!drag.current) return;
-        const dx = e.clientX - drag.current.startX;
-        setWsWidth(edge, drag.current.startW + (edge === "left" ? dx : -dx));
-      }}
-      onPointerUp={(e) => {
-        if (!drag.current) return;
-        drag.current = null;
-        e.currentTarget.releasePointerCapture(e.pointerId);
-        saveWsWidths();
-      }}
-    >
-      <span className="ws-resizer-grip" />
-    </div>
-  );
-}
-
 function PersistentTabView({
   active,
   children,
@@ -6051,6 +6014,8 @@ function MainPage() {
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const wsLeftWidth = useAppStore((state) => state.wsLeftWidth);
   const wsRightWidth = useAppStore((state) => state.wsRightWidth);
+  const wsRightCollapsed = useAppStore((state) => state.wsRightCollapsed);
+  const setWsRightCollapsed = useAppStore((state) => state.setWsRightCollapsed);
   const uiCaptureParams = useMemo(() => new URLSearchParams(window.location.search), []);
   // Final render-boundary guard: even if a future IPC path forgets to sanitize
   // an upstream HTML error page, it can never expand across the application.
@@ -6132,13 +6097,13 @@ function MainPage() {
       <AppTabBar />
       <div
         className="workspace"
-        style={{ "--ws-left": `${wsLeftWidth}px`, "--ws-right": `${wsRightWidth}px` } as CSSProperties}
+        style={{ "--ws-left": `${wsLeftWidth}px`, "--ws-right": `${wsRightCollapsed ? WS_RIGHT_COLLAPSED_WIDTH : wsRightWidth}px` } as CSSProperties}
       >
         <PersistentTabView
           active={workbenchActive}
           scope={`tab:${activeTab}`}
           resetKey={activeTab}
-          className="persistent-workbench-view"
+          className={clsx("persistent-workbench-view", wsRightCollapsed && "is-right-collapsed")}
         >
           <LeftPanel openSettings={() => setShowSettings(true)} />
           <WorkspaceResizer edge="left" />
@@ -6156,7 +6121,7 @@ function MainPage() {
           <OutputImageStrip />
           </div>
           <WorkspaceResizer edge="right" />
-          <PreviewSidebar><InspirationCapsule /></PreviewSidebar>
+          <PreviewSidebar collapsed={wsRightCollapsed} onExpand={() => setWsRightCollapsed(false)}><InspirationCapsule /></PreviewSidebar>
         </PersistentTabView>
         <PersistentTabView active={activeTab === "records"} scope="tab:records">
           <AiLogPanel />

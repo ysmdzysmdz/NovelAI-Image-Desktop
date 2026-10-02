@@ -7,10 +7,10 @@ import { CREDENTIAL_PREFIX } from "./ipc/credential-vault";
 // Input contains ciphertext only; plaintext output uses an anonymous pipe.
 // No secret is placed in argv, logs, or a plaintext file.
 export function runCredentialHelper() {
-  const profile = process.env.LANGBAI_CREDENTIAL_PROFILE ?? "";
+  const profile = process.env.NAI_DESKTOP_CREDENTIAL_PROFILE ?? "";
   const root = path.resolve(app.getPath("temp"));
   if (path.dirname(path.resolve(profile)) !== root
-    || !path.basename(profile).startsWith("langbai-credential-")
+    || !path.basename(profile).startsWith("novelai-image-desktop-credential-")
     || !fs.existsSync(path.join(profile, "Local State"))) { process.stdout.write(JSON.stringify({error:"profile path"}),()=>app.exit(2)); return; }
   app.setPath("userData", profile);
   app.disableHardwareAcceleration();

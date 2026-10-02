@@ -25,7 +25,7 @@ function reader(signal?: AbortSignal, onRetry?: (delay: number) => void) {
         check(signal);
         const r = await axios.get("https://danbooru.donmai.us/tags.json", {
           ...proxyConfig("update"), signal, timeout: 12_000,
-          headers: { Accept: "application/json", "User-Agent": "Langbai-NovelAI-Studio/Selected-Artists" },
+          headers: { Accept: "application/json", "User-Agent": "NovelAI-Image-Desktop/Selected-Artists" },
           params: { page, limit, "search[category]": 1, "search[is_deprecated]": "false",
             "search[order]": idsOnly || byDate ? "date" : "count", only: idsOnly ? "id" : "id,name,post_count,category,is_deprecated" },
         });

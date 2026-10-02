@@ -1,4 +1,4 @@
-## Langbai NovelAI Studio 2.2.9
+## NovelAI Image Desktop 2.2.9
 
 本项目仅保留 Windows 客户端。
 
@@ -22,8 +22,8 @@
 ### 安装说明
 | 平台 | 文件 |
 | --- | --- |
-| Windows 安装版 | `Langbai-NovelAI-Studio-Setup-2.2.9.exe` |
-| Windows 便携版 | `Langbai-NovelAI-Studio-2.2.9.exe` |
+| Windows 安装版 | `NovelAI-Image-Desktop-Setup-2.2.9.exe` |
+| Windows 便携版 | `NovelAI-Image-Desktop-2.2.9.exe` |
 
 - Windows：安装版与便携版。
 - 更新前请保留用户图片和工作区；自定义输出目录应位于安装目录之外。
