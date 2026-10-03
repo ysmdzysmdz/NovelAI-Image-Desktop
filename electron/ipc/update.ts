@@ -1,6 +1,6 @@
 import { app } from "electron";
 import axios from "axios";
-import type { UpdateInfo } from "../../src/types";
+import type { UpdateInfo } from "../../src/shared/types";
 import { proxyConfig } from "./proxy";
 
 export type UpdateSource = "github" | "gitee";

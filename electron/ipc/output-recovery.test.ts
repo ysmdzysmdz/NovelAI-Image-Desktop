@@ -8,7 +8,7 @@ let root: string; let install: string; let output: string; let target: string; l
 beforeEach(()=>{ root=fs.mkdtempSync(path.join(os.tmpdir(),'nai-review-recovery-'));install=path.join(root,'installed');output=path.join(install,'outputs');target=path.join(root,'Pictures','Recovered');backup=path.join(root,'Pictures','Old Backup'); });
 afterEach(()=>{ vi.restoreAllMocks(); fs.rmSync(root,{recursive:true,force:true}); });
 function write(file:string, content='sentinel'){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,content);}
-function data(directory=output):PersistedData { return {settings:{outputDir:directory} as PersistedData['settings'],history:[{id:'one',filePath:path.join(directory,'one.png')} as PersistedData['history'][number]],historyGroups:[],convertHistory:[],reverseHistory:[]}; }
+function data(directory=output):PersistedData { return {settings:{outputDir:directory} as PersistedData['settings'],history:[{id:'one',filePath:path.join(directory,'one.png')} as PersistedData['history'][number]],historyGroups:[]}; }
 describe('verified visible output recovery',()=>{
   it('recovers a configured outputs subtree from the parent installer backup',()=>{
     const source=path.join(output,'我的');const d=data(source);write(path.join(backup,'我的','one.png'));

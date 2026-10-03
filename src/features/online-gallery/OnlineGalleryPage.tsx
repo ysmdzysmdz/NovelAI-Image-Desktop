@@ -1,4 +1,4 @@
-import AitagGallery from "../../AitagGallery";
+import AitagGallery from "../tags/AitagGallery";
 
 /**
  * Top-level online gallery route.

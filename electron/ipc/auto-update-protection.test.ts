@@ -51,7 +51,7 @@ describe.skipIf(process.platform !== 'win32')('in-app update protection wiring',
     expect(state.spawn).not.toHaveBeenCalled(); expect(state.quit).not.toHaveBeenCalled();
     expect(state.send).toHaveBeenLastCalledWith('app:updateEvent',expect.objectContaining({kind:'error'}));
   });
-  it('lets the verified new installer migrate the default Tavern directory without blocking the download', async () => {
+  it('lets the verified new installer migrate the legacy user-data directory without blocking the download', async () => {
     vi.useFakeTimers();
     const workspace=path.join(state.install,'LangbaiWorkspace');fs.mkdirSync(workspace);fs.writeFileSync(path.join(workspace,'agent-workspace.json'),'keep');
     const api=await updater();expect(await api.downloadUpdate()).toMatchObject({ok:true});await vi.advanceTimersByTimeAsync(900);

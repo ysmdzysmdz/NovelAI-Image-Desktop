@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppSettings } from "../../src/types";
+import type { AppSettings } from "../../src/shared/types";
 
 const { getSettings } = vi.hoisted(() => ({ getSettings: vi.fn() }));
 vi.mock("./store", () => ({ getSettings }));
@@ -18,13 +18,10 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
     proxyUrl: "",
     proxyForNai: true,
     proxyForMcp: true,
-    proxyForAi: true,
     proxyForUpdate: true,
     proxyForTranslate: true,
     apiBaseUrl: "https://api.novelai.net",
     tagServerUrl: "",
-    visionApiUrl: "https://api.openai.com/v1",
-    convertApiUrl: "https://api.openai.com/v1",
     ...overrides,
   } as AppSettings;
 }

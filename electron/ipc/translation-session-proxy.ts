@@ -1,5 +1,5 @@
 import type { ProxyConfig } from "electron";
-import type { AppSettings } from "../../src/types";
+import type { AppSettings } from "../../src/shared/types";
 
 export const TRANSLATION_PARTITION = "persist:google-translate";
 type TranslationProxySettings = Pick<AppSettings, "proxyMode" | "proxyUrl" | "proxyForTranslate">;

@@ -68,7 +68,7 @@ describe('update output data protection', () => {
     const next = data(outside); (next.settings as any).protectedOutputPaths = [old];
     expect(() => assertUpdateOutputProtection(install, next)).toThrow('更新已停止');
   });
-  it('also protects the adjacent Tavern workspace', () => {
+  it('also protects the adjacent legacy workspace', () => {
     const folder = path.join(install, 'LangbaiWorkspace'); fs.mkdirSync(folder); fs.writeFileSync(path.join(folder,'agent-workspace.json'), '{}');
     expect(() => assertUpdateOutputProtection(install, data(outside))).toThrow('LangbaiWorkspace');
   });

@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { desktopUiText } from "../i18n";
+import { desktopUiText } from "../shared/i18n";
 
 interface AppErrorBoundaryProps {
   children: ReactNode;

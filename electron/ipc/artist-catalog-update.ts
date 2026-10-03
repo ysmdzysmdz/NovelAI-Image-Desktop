@@ -1,5 +1,5 @@
 import { encodeArtistCatalog, decodeArtistCatalog } from "./artist-catalog-codec";
-import type { ArtistTagRecord } from "../../src/artist-lab";
+import type { ArtistTagRecord } from "../../src/features/artists/artist-lab";
 
 /** Full cursor scan; only a terminal empty page permits a new fixed snapshot. */
 export async function collectArtistCatalog(read: (page: number|string) => Promise<unknown[]>,

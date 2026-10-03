@@ -17,8 +17,6 @@ function fixture(oldRoot: string): PersistedData {
     settings: { outputDir: oldRoot } as PersistedData["settings"],
     history: [{ id: "one", filePath, fileUrl: "file:///old", date: "2026-07-22" } as PersistedData["history"][number]],
     historyGroups: [],
-    convertHistory: [],
-    reverseHistory: [],
   };
 }
 

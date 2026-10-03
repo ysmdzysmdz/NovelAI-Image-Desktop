@@ -1,4 +1,5 @@
 // Run after npm run build: electron scripts/test-preset-image-preview.cjs
+// Add --dev to also exercise the source HTML entry through a temporary Vite server.
 // Exercise the production controller, preloads and renderer in real Electron.
 const { app, BrowserWindow, session } = require('electron');
 const assert = require('node:assert/strict');
@@ -24,7 +25,18 @@ async function until(check, label) {
 app.whenReady().then(async () => {
   const timeout = setTimeout(() => { console.error('Preview test timed out'); app.exit(1); }, 30_000);
   let parent;
+  let devServer;
   try {
+    let devServerUrl;
+    if (process.argv.includes('--dev')) {
+      const { createServer } = await import('vite');
+      devServer = await createServer({
+        root,
+        server: { host: '127.0.0.1', port: 5179, strictPort: false, open: false },
+      });
+      await devServer.listen();
+      devServerUrl = `http://127.0.0.1:${devServer.httpServer.address().port}/`;
+    }
     await installLocalMediaProtocol();
     const firstFrames = new Map();
     const readLayout = `(()=>{
@@ -65,6 +77,7 @@ app.whenReady().then(async () => {
       getLanguage: () => 'zh-CN',
       preloadPath: path.join(root, 'dist-electron/electron/preset-image-preview-preload.js'),
       rendererPath: path.join(root, 'dist/preset-image-preview.html'),
+      devServerUrl,
     });
     await parent.loadURL('data:text/html,<html><body>Native parent window</body></html>');
     parent.show();
@@ -154,11 +167,14 @@ app.whenReady().then(async () => {
     await until(() => child.isDestroyed(), 'parent shutdown closes preview');
     console.log('PASS: unexposed URLs rejected; closing parent leaves no orphan preview');
     console.log(`Screenshot: ${screenshot}`);
+    console.log(`PASS: ${devServerUrl ? 'development source entry' : 'production build entry'}`);
     clearTimeout(timeout);
+    await devServer?.close();
     app.exit(0);
   } catch (error) {
     console.error(error);
     clearTimeout(timeout);
+    await devServer?.close();
     app.exit(1);
   }
 });

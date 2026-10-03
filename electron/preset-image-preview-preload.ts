@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { PresetImagePreviewApi } from "../src/preset-image-preview";
+import type { PresetImagePreviewApi } from "../src/shared/images/preset-image-preview";
 
 // The preview can read its own image list and close itself; it has no main-window API.
 const api: PresetImagePreviewApi = {

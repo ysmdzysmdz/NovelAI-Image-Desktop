@@ -1,9 +1,9 @@
-import { ImagePasteSupport } from "./image-paste";
+import { ImagePasteSupport } from "./shared/images/image-paste";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
+import App from "./app/App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
-import "./styles.css";
+import "./styles/styles.css";
 
 window.addEventListener("unhandledrejection", (event) => {
   console.error("[unhandledrejection]", event.reason);

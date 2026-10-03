@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import { toLocalMediaUrl } from "./local-media-protocol";
-import type { StylePromptPreviewImage } from "../../src/types";
+import type { StylePromptPreviewImage } from "../../src/shared/types";
 
 const MAX_PREVIEW_IMAGES = 3;
 const SUPPORTED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);

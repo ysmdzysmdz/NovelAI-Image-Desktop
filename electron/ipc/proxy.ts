@@ -6,7 +6,7 @@
 
 import { createRequire } from "module";
 import { connect } from "node:net";
-import type { AppSettings } from "../../src/types";
+import type { AppSettings } from "../../src/shared/types";
 import { getSettings } from "./store";
 
 type AgentCtor = new (uri: string) => unknown;
@@ -22,24 +22,20 @@ try {
   console.error("[proxy] proxy-agent packages unavailable; proxy disabled:", err);
 }
 
-export type ProxyCategory = "nai" | "mcp" | "ai" | "update" | "translate";
+export type ProxyCategory = "nai" | "mcp" | "update";
 export type SystemProxyResolver = (url: string) => Promise<string>;
 type ProxyReachabilityProbe = (proxyUrl: string) => Promise<boolean>;
 
 const CATEGORY_FLAG: Record<ProxyCategory, keyof AppSettings> = {
   nai: "proxyForNai",
   mcp: "proxyForMcp",
-  ai: "proxyForAi",
   update: "proxyForUpdate",
-  translate: "proxyForTranslate",
 };
 
 const CATEGORY_TARGET: Record<ProxyCategory, (settings: AppSettings) => string> = {
   nai: (settings) => settings.apiBaseUrl || "https://api.novelai.net",
   mcp: (settings) => settings.tagServerUrl || "https://danbooru.donmai.us",
-  ai: (settings) => settings.visionApiUrl || settings.convertApiUrl || "https://api.openai.com",
   update: () => "https://github.com/2786886095/novelai-image-desktop/releases/latest",
-  translate: () => "https://translate.googleapis.com",
 };
 
 /** Add a default http:// scheme when the user omits the protocol. */

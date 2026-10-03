@@ -9,7 +9,7 @@ vi.mock("electron", () => ({ dialog: { showOpenDialog: mock.choose } }));
 vi.mock("./proxy", () => ({ proxyConfig: () => ({}) }));
 vi.mock("./store", () => ({ getSettings: () => mock.settings, setSetting: (key: string, value: string) => Object.assign(mock.settings, { [key]: value }) }));
 import { downloadOnlineGalleryImages } from "./online-gallery";
-import { galleryDownloadFeedback, galleryImageExtension, galleryImageHeaders, validateGalleryImage } from "../../src/gallery-download";
+import { galleryDownloadFeedback, galleryImageExtension, galleryImageHeaders, validateGalleryImage } from "../../src/features/online-gallery/gallery-download";
 
 const webp = Uint8Array.from([82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 32]);
 const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);

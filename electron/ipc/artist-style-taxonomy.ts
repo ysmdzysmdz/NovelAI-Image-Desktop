@@ -1,4 +1,4 @@
-import type { ArtistStyleCatalogScope } from "../../src/types";
+import type { ArtistStyleCatalogScope } from "../../src/shared/types";
 
 type VisualScope = Exclude<ArtistStyleCatalogScope, "all" | "copyright">;
 

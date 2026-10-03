@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { AppSettings, SettingKey } from "../../types";
-import { DEFAULT_PROMPT_SELECTION_COLOR, applyPromptColors, normalizePromptColors, normalizeRgb } from "../../prompt-colors";
+import type { AppSettings, SettingKey } from "../../shared/types";
+import { DEFAULT_PROMPT_SELECTION_COLOR, applyPromptColors, normalizePromptColors, normalizeRgb } from "../prompt-editor/prompt-colors";
 
 export function PromptColorSettings({ settings, update }: {
   settings: AppSettings;

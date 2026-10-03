@@ -1,5 +1,5 @@
 import axios from "axios";
-import type { ArtistPoolSnapshot, ArtistPoolSyncProgress, ArtistTagRecord } from "../../src/artist-lab";
+import type { ArtistPoolSnapshot, ArtistPoolSyncProgress, ArtistTagRecord } from "../../src/features/artists/artist-lab";
 import { proxyConfig } from "./proxy";
 
 type Progress = Omit<ArtistPoolSyncProgress, "requestId">;

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import { DEFAULT_PARAMS, type HistoryItem } from "../../src/types";
+import { DEFAULT_PARAMS, type HistoryItem } from "../../src/shared/types";
 import { toLocalMediaUrl } from "./local-media-protocol";
 
 /** Scan real output files, only in the selected directory, without following links. */

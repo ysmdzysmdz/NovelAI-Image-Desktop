@@ -29,41 +29,7 @@ import {
   localMediaUrlToPath,
   registerLocalMediaScheme,
 } from "./ipc/local-media-protocol";
-import {
-  augmentImg,
-  analyzeComicScript,
-  cancelGeneration,
-  checkComicConsistency,
-  clearAiCallLog,
-  clearWorkbenchImage,
-  getAiCallLog,
-  convertComicPanels,
-  convertPromptText,
-  exportTagComicSelectedZip,
-  generateComicPanel,
-  generateTagComicCandidate,
-  importTagComicReference,
-  deleteTagComicReference,
-  generateArtistLabImage,
-  promoteArtistLabFavorite,
-  deleteArtistLabTemporary,
-  clearArtistLabTemporary,
-  generateI2I,
-  generateImage,
-  redrawImage,
-  inpaintImage,
-  loadImageFile,
-  loadImageFromPath,
-  listAiModels,
-  quoteAnlasCost,
-  refreshStoredAccount,
-  reversePromptImage,
-  searchTagServer,
-  suggestTags,
-  testTagServer,
-  upscaleImg,
-  verifyToken,
-} from "./ipc/nai";
+import { augmentImg, cancelGeneration, clearWorkbenchImage, exportTagComicSelectedZip, generateTagComicCandidate, importTagComicReference, deleteTagComicReference, generateArtistStringDrawImage, promoteArtistLabFavorite, deleteArtistLabTemporary, clearArtistLabTemporary, generateI2I, generateImage, inpaintImage, loadImageFile, loadImageFromPath, quoteAnlasCost, refreshStoredAccount, searchTagServer, suggestTags, testTagServer, upscaleImg, verifyToken } from "./ipc/nai";
 
 registerLocalMediaScheme();
 import {
@@ -98,18 +64,7 @@ import {
   cacheOnlineGalleryImage,
 } from "./ipc/aitag-cache";
 import { clearOnlineGalleryDataCache, downloadOnlineGalleryImages, getOnlineGalleryDetail, searchOnlineGallery, selectOnlineGalleryDownloadDir } from "./ipc/online-gallery";
-import {
-  artistLabModelStatus,
-  artistStylePreview,
-  artistStylePreviewPage,
-  discoverSimilarArtists,
-  clearArtistLabModels,
-  loadPopularArtistRanking,
-  loadPopularArtistPool,
-  pickArtistLabTarget,
-  scoreArtistLabImages,
-  searchArtistTags,
-} from "./ipc/artist-lab";
+import { artistStylePreview, artistStylePreviewPage, loadPopularArtistRanking, loadPopularArtistPool, searchArtistTags } from "./ipc/artist-lab";
 import { createArtistPoolSyncManager } from "./ipc/artist-pool-sync";
 import { createArtistCatalogService } from "./ipc/artist-catalog-service";
 import { createSelectedArtistPoolManager, createArtistPoolTotalService } from "./ipc/artist-pool-selected";
@@ -154,48 +109,18 @@ import {
   importDataBackup,
   inspectDataBackup,
   openBackupDirectory,
-  runAutomaticBackup,
   selectBackupDirectory,
 } from "./ipc/data-backup";
-import type {
-  AnlasQuoteRequest,
-  AugmentOptions,
-  BatchExportFile,
-  BatchRedrawRequest,
-  ComicAnalyzeRequest,
-  ComicConsistencyRequest,
-  ComicConvertRequest,
-  ComicGeneratePanelRequest,
-  TagComicExportZipRequest,
-  TagComicGenerateRequest,
-  TagComicReferenceImportRequest,
-  DirectorTool,
-  DataBackupExportRequest,
-  DataBackupImportRequest,
-  GenerationPreviewEvent,
-  I2IParams,
-  MetadataSnapshotPayload,
-  NAIInpaintModel,
-  StylePromptPreviewImage,
-  UpscaleScale,
-  TextToolHistoryItem,
-  ResourceDatabaseId,
-} from "../src/types";
+import type { AnlasQuoteRequest, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, GenerationPreviewEvent, I2IParams, MetadataSnapshotPayload, NAIInpaintModel, StylePromptPreviewImage, UpscaleScale, ResourceDatabaseId } from "../src/shared/types";
 import {
-  addTextToolHistoryItem,
   clearToken,
-  clearTextToolHistory,
   completeSetup,
   getAccountSummary,
-  getReversePromptTemplateDefaults,
   getSetting,
   getSettings,
   getToken,
-  getTextToolHistory,
   pruneMissingHistoryItem,
-  pruneMissingReverseHistoryItem,
   readStore,
-  removeTextToolHistoryItem,
   setSetting,
 } from "./ipc/store";
 import {
@@ -227,46 +152,6 @@ import {
   openLogDir,
   readRecentLog,
 } from "./ipc/logger";
-import {
-  createAgentConversation,
-  deleteAgentAttachment,
-  deleteAgentConversation,
-  deleteAgentMemory,
-  deleteAgentSkill,
-  importAgentFiles,
-  exportAgentAttachment,
-  readAgentWorkspace,
-  renameAgentConversation,
-  saveTavernWorkspace,
-  selectAgentConversation,
-  upsertAgentMemory,
-  upsertAgentSkill,
-} from "./ipc/agent-store";
-import {
-  abortAgentMessage,
-  compactAgentConversation,
-  getAgentPendingPermissions,
-  getAgentRuntimeStatus,
-  respondAgentPermission,
-  restartAgentRuntime,
-  sendAgentMessage,
-  setAgentEventSink,
-  stopAgentRuntime,
-  generateTavernImage,
-} from "./ipc/agent-runtime";
-import { discoverAgentModels } from "./ipc/agent-model-discovery";
-import { getAgentWorkspaceLocation, openAgentWorkspaceDirectory } from "./ipc/agent-workspace-location";
-import { exportTavernCard, importTavernCards, importTavernVisualAsset } from "./ipc/tavern-card";
-import type {
-  AgentMemory,
-  AgentProviderProbe,
-  AgentSendRequest,
-  AgentSkill,
-  AgentWorkspaceData,
-  TavernCardExportRequest,
-  TavernImageRequest,
-} from "../src/agent/types";
-
 // Launching the app while it's already running should focus the existing
 // window, not spawn a second process fighting over the same userData store.
 const uiCapturePath = process.env.NAI_UI_CAPTURE_PATH?.trim();
@@ -459,44 +344,6 @@ function createWindow() {
             await scrollSettingsBottom();
             await new Promise((resolve) => setTimeout(resolve, 250));
           }
-          if (normalizedUiCapturePath.includes("random-artist-params")) {
-            const revealRandomParameters = () => mainWindow?.webContents.executeJavaScript(`(() => {
-              const target = document.querySelector('.random-generation-settings');
-              const scroller = document.querySelector('.random-artist-lab');
-              if (!target || !scroller) return false;
-              scroller.scrollTop = Math.max(0, target.offsetTop - 16);
-              target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
-              scroller.scrollTop = Math.max(0, scroller.scrollTop - 16);
-              return true;
-            })()`);
-            // The popularity pool resolves asynchronously and can relayout the
-            // page once. Reveal twice so the evidence screenshot always shows
-            // the actual parameter editor rather than the page header.
-            await revealRandomParameters();
-            await new Promise((resolve) => setTimeout(resolve, 450));
-            await revealRandomParameters();
-            await new Promise((resolve) => setTimeout(resolve, 250));
-          }
-          if (normalizedUiCapturePath.includes("agent-reasoning")) {
-            await mainWindow?.webContents.executeJavaScript(`(() => {
-              const chips = [...document.querySelectorAll('.tavern-tool-chip')];
-              const trigger = chips.find((button) =>
-                (button.textContent || '').includes('推理强度')) || chips.find((button) =>
-                !button.classList.contains('is-command') && !button.classList.contains('is-secondary') &&
-                (button.textContent || '').includes('自动'));
-              window.__agentReasoningCapture = {
-                chipCount: chips.length,
-                found: Boolean(trigger),
-                disabled: Boolean(trigger?.disabled),
-                text: String(trigger?.textContent || '').trim(),
-              };
-              if (!trigger || trigger.disabled) return false;
-              trigger.focus();
-              trigger.click();
-              return true;
-            })()`);
-            await new Promise((resolve) => setTimeout(resolve, 500));
-          }
           const audit = await mainWindow?.webContents.executeJavaScript(`(() => {
             const visible = (element) => {
               const style = getComputedStyle(element);
@@ -604,36 +451,7 @@ function createWindow() {
                   ? { hasImage: true, complete: image.complete, naturalWidth: image.naturalWidth, src: image.currentSrc || image.src }
                   : { hasImage: false, text: String(element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80) };
               });
-            const composerPopovers = [...document.querySelectorAll('.tavern-composer-popover')]
-              .filter(visible)
-              .map((element) => {
-                const rect = element.getBoundingClientRect();
-                const centerX = rect.left + rect.width / 2;
-                const centerY = rect.top + rect.height / 2;
-                const style = getComputedStyle(element);
-                const ancestors = [];
-                let parent = element.parentElement;
-                while (parent && ancestors.length < 8) {
-                  const parentStyle = getComputedStyle(parent);
-                  ancestors.push({
-                    ...describe(parent),
-                    overflow: parentStyle.overflow,
-                    overflowX: parentStyle.overflowX,
-                    overflowY: parentStyle.overflowY,
-                    position: parentStyle.position,
-                    zIndex: parentStyle.zIndex,
-                  });
-                  parent = parent.parentElement;
-                }
-                return {
-                  ...describe(element),
-                  rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
-                  style: { display: style.display, visibility: style.visibility, opacity: style.opacity, position: style.position, zIndex: style.zIndex, backgroundColor: style.backgroundColor },
-                  topAtCenter: document.elementsFromPoint(centerX, centerY).slice(0, 8).map(describe),
-                  ancestors,
-                };
-              });
-            return { viewport: { width: innerWidth, height: innerHeight }, viewportOverflow, contentOverflow, iconOverflow, iconMisalignment, textMisalignment, duplicateArrowRisk, openSelectMenus, randomArtistDetails, settingsScroll, galleryImageStates, composerPopovers, agentReasoningCapture: window.__agentReasoningCapture ?? null };
+            return { viewport: { width: innerWidth, height: innerHeight }, viewportOverflow, contentOverflow, iconOverflow, iconMisalignment, textMisalignment, duplicateArrowRisk, openSelectMenus, randomArtistDetails, settingsScroll, galleryImageStates };
           })()`);
           const image = await mainWindow?.webContents.capturePage();
           if (image) {
@@ -661,25 +479,13 @@ function createWindow() {
       ["02-inpaint", "inpaint"],
       ["03-upscale", "upscale"],
       ["04-postprocess", "postprocess"],
-      ["05-inspect", "inspect"],
-      ["05-reverse", "inspect"],
-      ["06-convert", "convert"],
       ["07-metadata", "metadata"],
       ["08-tools", "tools"],
       ["09-reference-presets", "referencePresets"],
       ["10-online-gallery", "onlineGallery"],
-      ["11-agent", "agent"],
-      ["12-records", "records"],
-      ["11-records", "records"],
-      ["09-records", "records"],
-      ["10-records", "records"],
     ].find(([needle]) => normalizedUiCapturePath.includes(needle))?.[1];
-    const captureSurface = normalizedUiCapturePath.includes("v5-artist-repair")
-      ? "v5ArtistRepair"
-      : normalizedUiCapturePath.includes("artist-string-draw")
+    const captureSurface = normalizedUiCapturePath.includes("artist-string-draw")
       ? "artistStringDraw"
-      : normalizedUiCapturePath.includes("random-artist")
-      ? "randomArtist"
       : normalizedUiCapturePath.includes("opus-inline")
       ? "opusInline"
       : normalizedUiCapturePath.includes("opus-usage")
@@ -692,9 +498,6 @@ function createWindow() {
     const captureSettingsSection = [
       "api",
       "storage",
-      "ai-reverse",
-      "convert-api",
-      "templates",
       "prompt",
       "language",
       "appearance",
@@ -733,37 +536,9 @@ function registerIpc() {
     devServerUrl: process.env.VITE_DEV_SERVER_URL,
   });
   ipcMain.handle("fonts:list", () => listSystemFonts());
-  ipcMain.handle("agent:getWorkspace", () => readAgentWorkspace());
-  ipcMain.handle("agent:saveWorkspace", (_event, workspace: AgentWorkspaceData) => saveTavernWorkspace(workspace));
-  ipcMain.handle("agent:createConversation", (_event, title?: string) => createAgentConversation(title));
-  ipcMain.handle("agent:selectConversation", (_event, conversationId: string) => selectAgentConversation(conversationId));
-  ipcMain.handle("agent:renameConversation", (_event, conversationId: string, title: string) => renameAgentConversation(conversationId, title));
-  ipcMain.handle("agent:deleteConversation", (_event, conversationId: string) => deleteAgentConversation(conversationId));
-  ipcMain.handle("agent:importFiles", (_event, conversationId: string, sourcePaths?: string[]) => importAgentFiles(conversationId, sourcePaths));
-  ipcMain.handle("agent:deleteAttachment", (_event, conversationId: string, attachmentId: string) => deleteAgentAttachment(conversationId, attachmentId));
-  ipcMain.handle("agent:exportAttachment", (_event, conversationId: string, messageId: string, attachmentId: string) => exportAgentAttachment(conversationId, messageId, attachmentId));
-  ipcMain.handle("agent:send", (_event, request: AgentSendRequest) => sendAgentMessage(request));
-  ipcMain.handle("agent:generateImage", (_event, request: TavernImageRequest) => generateTavernImage(request));
-  ipcMain.handle("agent:importCards", (_event, sourcePaths?: string[]) => importTavernCards(sourcePaths));
-  ipcMain.handle("agent:exportCard", (_event, request: TavernCardExportRequest) => exportTavernCard(request));
-  ipcMain.handle("agent:importVisual", (_event, kind: "avatar" | "background", sourcePath?: string) => importTavernVisualAsset(kind, sourcePath));
-  ipcMain.handle("agent:abort", (_event, conversationId: string) => abortAgentMessage(conversationId));
-  ipcMain.handle("agent:compact", (_event, conversationId: string) => compactAgentConversation(conversationId));
-  ipcMain.handle("agent:respondPermission", (_event, permissionId: string, response: "once" | "always" | "reject") => respondAgentPermission(permissionId, response));
-  ipcMain.handle("agent:upsertSkill", (_event, skill: Partial<AgentSkill> & Pick<AgentSkill, "name" | "instructions">) => upsertAgentSkill(skill));
-  ipcMain.handle("agent:deleteSkill", (_event, skillId: string) => deleteAgentSkill(skillId));
-  ipcMain.handle("agent:upsertMemory", (_event, memory: Partial<AgentMemory> & Pick<AgentMemory, "title" | "content" | "scope">) => upsertAgentMemory(memory));
-  ipcMain.handle("agent:deleteMemory", (_event, memoryId: string) => deleteAgentMemory(memoryId));
-  ipcMain.handle("agent:runtimeStatus", () => getAgentRuntimeStatus());
-  ipcMain.handle("agent:pendingPermissions", () => getAgentPendingPermissions());
-  ipcMain.handle("agent:restartRuntime", () => restartAgentRuntime());
-  ipcMain.handle("agent:discoverModels", (_event, probe: AgentProviderProbe) => discoverAgentModels(probe));
-  ipcMain.handle("agent:workspaceLocation", () => getAgentWorkspaceLocation());
-  ipcMain.handle("agent:openWorkspace", () => openAgentWorkspaceDirectory());
   ipcMain.handle("promptCodex:cache", () => loadPromptCodexCache());
   ipcMain.handle("promptCodex:bundled", () => loadBundledPromptCodex());
   ipcMain.handle("promptCodex:update", () => updatePromptCodex());
-  ipcMain.handle("artistLab:pickTarget", (_event, sourcePath?: string) => pickArtistLabTarget(sourcePath));
   ipcMain.handle(
     "artistLab:searchArtists",
     (_event, query: unknown, limit: unknown) => searchArtistTags(query, limit),
@@ -824,20 +599,6 @@ function registerIpc() {
     (_event, page: unknown, pageSize: unknown, query: unknown, force: unknown) =>
       loadPopularArtistRanking(page, pageSize, query, force),
   );
-  ipcMain.handle(
-    "artistLab:scoreImages",
-    (_event, mode: unknown, targetPath: unknown, candidatePath: unknown) =>
-      scoreArtistLabImages(mode, targetPath, candidatePath),
-  );
-  ipcMain.handle("artistLab:modelStatus", (_event, mode: unknown) =>
-    artistLabModelStatus(mode),
-  );
-  ipcMain.handle(
-    "artistLab:discoverSimilar",
-    (_event, mode: unknown, targetPath: unknown, offset: unknown, scanCount: unknown, shortlist: unknown, force: unknown) =>
-      discoverSimilarArtists(mode, targetPath, offset, scanCount, shortlist, force),
-  );
-  ipcMain.handle("artistLab:clearModels", () => clearArtistLabModels());
   ipcMain.handle("artistLab:stylePreview", (_event, tag: unknown) =>
     artistStylePreview(tag),
   );
@@ -902,8 +663,8 @@ function registerIpc() {
       : undefined;
     return generateImage(params, extras, { onPreview, deferAccountRefresh: Boolean(onPreview) });
   });
-  ipcMain.handle("nai:generateArtistLab", (_event, params, extras, mode) =>
-    generateArtistLabImage(params, extras, mode),
+  ipcMain.handle("nai:generateArtistStringDraw", (_event, params, extras) =>
+    generateArtistStringDrawImage(params, extras),
   );
   ipcMain.handle("artistLab:promoteFavorite", (_event, item) =>
     promoteArtistLabFavorite(item),
@@ -937,9 +698,6 @@ function registerIpc() {
   ipcMain.handle("artistLab:clearTemporary", () => clearArtistLabTemporary());
   ipcMain.handle("nai:generateI2I", (_event, params, i2i: I2IParams, extras) =>
     generateI2I(params, i2i, extras),
-  );
-  ipcMain.handle("nai:redrawImage", (_event, request: BatchRedrawRequest) =>
-    redrawImage(request),
   );
   ipcMain.handle(
     "nai:inpaint",
@@ -980,71 +738,6 @@ function registerIpc() {
   );
   ipcMain.handle("nai:clearWorkbenchImage", () => clearWorkbenchImage());
   ipcMain.handle(
-    "nai:reversePrompt",
-    (
-      _event,
-      imageBase64: string,
-      mode: string,
-      scope?: string,
-      hint?: string,
-      knownCharacter?: boolean,
-      templateVersion?: string,
-    ) =>
-      reversePromptImage(
-        imageBase64,
-        (mode as "tags" | "natural" | "mixed") ?? "tags",
-        scope,
-        hint,
-        knownCharacter,
-        templateVersion === "v4.5" ? "v4.5" : "v5",
-      ),
-  );
-  ipcMain.handle(
-    "nai:convertPrompt",
-    (_event, text: string, mode: string, knownCharacter?: boolean, templateVersion?: string) =>
-      convertPromptText(
-        text,
-        (mode as "tags" | "natural" | "mixed") ?? "tags",
-        knownCharacter,
-        templateVersion === "v4.5" ? "v4.5" : "v5",
-      ),
-  );
-  ipcMain.handle(
-    "comic:analyzeScript",
-    (_event, request: ComicAnalyzeRequest) => analyzeComicScript(request),
-  );
-  ipcMain.handle(
-    "comic:convertPanels",
-    (_event, request: ComicConvertRequest) => convertComicPanels(request),
-  );
-  ipcMain.handle(
-    "comic:checkConsistency",
-    (_event, request: ComicConsistencyRequest) =>
-      checkComicConsistency(request),
-  );
-  ipcMain.handle(
-    "comic:reverseAsset",
-    (
-      _event,
-      imageBase64: string,
-      mode: string,
-      scope?: string,
-      hint?: string,
-      knownCharacter?: boolean,
-    ) =>
-      reversePromptImage(
-        imageBase64,
-        (mode as "tags" | "natural" | "mixed") ?? "tags",
-        scope,
-        hint,
-        knownCharacter,
-      ),
-  );
-  ipcMain.handle(
-    "comic:generatePanel",
-    (_event, request: ComicGeneratePanelRequest) => generateComicPanel(request),
-  );
-  ipcMain.handle(
     "tagComic:generateCandidate",
     (_event, request: TagComicGenerateRequest) =>
       generateTagComicCandidate(request),
@@ -1063,11 +756,6 @@ function registerIpc() {
     "tagComic:exportSelectedZip",
     (_event, request: TagComicExportZipRequest) =>
       exportTagComicSelectedZip(request),
-  );
-  ipcMain.handle("ai:getLog", () => getAiCallLog());
-  ipcMain.handle("ai:clearLog", () => clearAiCallLog());
-  ipcMain.handle("nai:listModels", (_event, kind: "reverse" | "convert" | "translate") =>
-    listAiModels(kind),
   );
   ipcMain.handle("nai:testTagServer", (_event, query: string) =>
     testTagServer(query),
@@ -1091,7 +779,7 @@ function registerIpc() {
   );
   ipcMain.handle(
     "nai:artistStyleCatalog",
-    (_event, scope: import("../src/types").ArtistStyleCatalogScope, query: string, offset: number, limit: number) =>
+    (_event, scope: import("../src/shared/types").ArtistStyleCatalogScope, query: string, offset: number, limit: number) =>
       artistStyleCatalog(scope, query, offset, limit),
   );
   ipcMain.handle("resource-database:overview", () => getResourceDatabaseOverview());
@@ -1151,46 +839,6 @@ function registerIpc() {
     openTarget(targetPath),
   );
 
-  ipcMain.handle("texttool:getConvertHistory", () =>
-    getTextToolHistory("convert"),
-  );
-  ipcMain.handle(
-    "texttool:addConvertHistoryItem",
-    (_event, item: TextToolHistoryItem) => {
-      addTextToolHistoryItem("convert", item);
-      return { ok: true };
-    },
-  );
-  ipcMain.handle("texttool:deleteConvertHistoryItem", (_event, id: string) => {
-    removeTextToolHistoryItem("convert", id);
-    return { ok: true };
-  });
-  ipcMain.handle("texttool:clearConvertHistory", () => {
-    clearTextToolHistory("convert");
-    return { ok: true };
-  });
-  ipcMain.handle("texttool:getReverseHistory", () =>
-    getTextToolHistory("reverse"),
-  );
-  ipcMain.handle(
-    "texttool:addReverseHistoryItem",
-    (_event, item: TextToolHistoryItem) => {
-      addTextToolHistoryItem("reverse", item);
-      return { ok: true };
-    },
-  );
-  ipcMain.handle("texttool:deleteReverseHistoryItem", (_event, id: string) => {
-    removeTextToolHistoryItem("reverse", id);
-    return { ok: true };
-  });
-  ipcMain.handle("texttool:clearReverseHistory", () => {
-    clearTextToolHistory("reverse");
-    return { ok: true };
-  });
-  ipcMain.handle(
-    "texttool:pruneMissingReverseHistoryItem",
-    (_event, id: string) => pruneMissingReverseHistoryItem(id),
-  );
   ipcMain.handle("storage:selectDir", () => selectOutputDir());
 
   // Native drag-out: drag a generated/history image straight to the desktop,
@@ -1252,13 +900,10 @@ function registerIpc() {
       "proxyMode",
       "proxyUrl",
       "apiBaseUrl",
-      "visionApiUrl",
-      "convertApiUrl",
       "tagServerUrl",
     ].includes(String(key))) {
       await refreshSystemProxy();
     }
-    if (String(key).startsWith("agent")) await stopAgentRuntime();
     return saved;
   });
   ipcMain.handle("settings:getAll", () => getSettings());
@@ -1356,9 +1001,6 @@ function registerIpc() {
       return { ok: false, message: lastError instanceof Error ? lastError.message : "Reference asset unavailable" };
     },
   );
-  ipcMain.handle("settings:getReverseDefaults", () =>
-    getReversePromptTemplateDefaults(),
-  );
   ipcMain.handle("dataBackup:export", (_event, request: DataBackupExportRequest) =>
     exportDataBackup(request),
   );
@@ -1367,9 +1009,6 @@ function registerIpc() {
     importDataBackup(request),
   );
   ipcMain.handle("dataBackup:status", () => getDataBackupStatus());
-  ipcMain.handle("dataBackup:runAutomatic", (_event, workspaceData?: Record<string, string>) =>
-    runAutomaticBackup(workspaceData),
-  );
   ipcMain.handle("dataBackup:selectDirectory", () => selectBackupDirectory());
   ipcMain.handle("dataBackup:openDirectory", () => openBackupDirectory());
   ipcMain.handle("settings:isFirstRun", () => !getSettings().hasOnboarded);
@@ -1418,18 +1057,11 @@ app.whenReady().then(async () => {
     catch { console.warn("[credentials] Recovery incomplete; original encrypted credentials preserved."); }
   }
   readStore();
-  // Materialize/repair the built-in Character Tavern workspace before the
-  // renderer opens. This prevents an unreleased broken workspace from
-  // lingering until the user happens to visit the Tavern page.
-  readAgentWorkspace();
   installGlobalLogging();
   configureSystemProxyResolver((url) => session.defaultSession.resolveProxy(url));
   syncTranslationProxy = createTranslationProxySync(session.fromPartition(TRANSLATION_PARTITION));
   await syncTranslationProxy(getSettings());
   await refreshSystemProxy();
-  setAgentEventSink((event) => {
-    if (!mainWindow?.isDestroyed()) mainWindow?.webContents.send("agent:event", event);
-  });
   const proxyRefreshTimer = setInterval(() => {
     void refreshSystemProxy();
   }, 30_000);
@@ -1444,8 +1076,4 @@ app.whenReady().then(async () => {
 
 app.on("window-all-closed", () => {
   app.quit();
-});
-
-app.on("before-quit", () => {
-  void stopAgentRuntime();
 });

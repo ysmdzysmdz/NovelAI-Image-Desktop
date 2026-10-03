@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
-import { desktopUiText } from "../i18n";
-import { useAppStore } from "../store";
+import { desktopUiText } from "../shared/i18n";
+import { useAppStore } from "../app/store";
 
 // Width changes apply live; releasing or cancelling a drag saves the layout.
 export function WorkspaceResizer({ edge }: { edge: "left" | "right" }) {

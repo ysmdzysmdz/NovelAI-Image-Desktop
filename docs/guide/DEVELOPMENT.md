@@ -42,14 +42,18 @@ release/latest.yml
 | 位置 | 职责 |
 | --- | --- |
 | `electron/main.ts` | 窗口、主进程与 IPC 注册 |
-| `electron/ipc/nai.ts` | NovelAI API、反推、转换与模型检测 |
+| `electron/ipc/nai.ts` | NovelAI 生图、标签漫画与 Tag / MCP 服务 |
 | `electron/ipc/store.ts` / `storage.ts` | 设置、历史、目录与分组 |
 | `electron/preload.ts` | 暴露受控的渲染进程接口 |
-| `src/app/` | 顶部导航与工作区外壳 |
-| `src/AgentPage.tsx` / `src/tavern/` | 酒馆交互、角色卡、上下文与生图方案 |
-| `src/ToolsHub.tsx` / `src/comic/` | 工具入口与漫画分镜流程 |
-| `src/MetadataInspector.tsx` | 图片原数据查看 |
-| `src/store.ts` / `src/types.ts` | 状态、共享类型和默认参数 |
+| `src/main.tsx` | React 启动入口 |
+| `src/app/` | 主界面、导航、工具入口与 Zustand 状态 |
+| `src/features/` | 按功能组织的组件、逻辑与单元测试 |
+| `src/components/` | 跨功能复用的 UI 组件 |
+| `src/shared/` | 共享类型、默认参数、多语言文案与通用工具 |
+| `src/styles/` | 全局样式 |
+| `src/tests/` | 跨模块的界面、版本与本地化检查 |
+
+每个功能目录的文件职责和放置约定见 [src 目录说明](../../src/README.md)。
 
 ## 发行与协作
 

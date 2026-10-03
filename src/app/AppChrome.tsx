@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { Icon } from "../components/icons";
 import { IconText } from "../components/ui";
-import { desktopUiText, getChromeText, getGeneratePanelText } from "../i18n";
-import { useAppStore } from "../store";
+import { desktopUiText, getChromeText } from "../shared/i18n";
+import { useAppStore } from "./store";
 
 const DOCS_URL = "https://docs.novelai.net/en/image/";
 
@@ -66,9 +66,6 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
   const settings = useAppStore((state) => state.settings);
   const refreshSettings = useAppStore((state) => state.refreshSettings);
   const [streamUpdating, setStreamUpdating] = useState(false);
-  const [autocompleteUpdating, setAutocompleteUpdating] = useState(false);
-  const promptText = getGeneratePanelText(settings?.language).prompt;
-  const autocompleteEnabled = settings?.autoComplete ?? true;
   const chromeText = getChromeText(settings?.language);
   const streamEnabled = settings?.streamPreviewEnabled ?? true;
 
@@ -80,17 +77,6 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
       await refreshSettings();
     } finally {
       setStreamUpdating(false);
-    }
-  };
-
-  const toggleAutoComplete = async () => {
-    if (!settings || autocompleteUpdating) return;
-    setAutocompleteUpdating(true);
-    try {
-      await window.naiDesktop.setSetting("autoComplete", !autocompleteEnabled);
-      await refreshSettings();
-    } finally {
-      setAutocompleteUpdating(false);
     }
   };
 
@@ -109,21 +95,6 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
         >
           <IconText icon={<Icon name={streamEnabled ? "eye" : "eyeOff"} />}>
             <span className="stream-preview-label">{chromeText.streamPreview}</span>
-          </IconText>
-          <span className="stream-preview-state" aria-hidden="true"><i /></span>
-        </button>
-        <button
-          type="button"
-          className={clsx("menu-action", "stream-preview-toggle", autocompleteEnabled && "active")}
-          role="switch"
-          aria-checked={autocompleteEnabled}
-          aria-label={autocompleteEnabled ? promptText.autocompleteOn : promptText.autocompleteOff}
-          title={promptText.autocompleteTitle}
-          disabled={!settings || autocompleteUpdating}
-          onClick={() => void toggleAutoComplete()}
-        >
-          <IconText icon={<Icon name="bulb" />}>
-            {promptText.autocompleteOn.split(/[:：]/)[0]}
           </IconText>
           <span className="stream-preview-state" aria-hidden="true"><i /></span>
         </button>

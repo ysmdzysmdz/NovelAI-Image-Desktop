@@ -16,9 +16,9 @@ if (!process.versions.electron) {
           import {flushSync} from 'react-dom';
           import {EditorSelection} from '@codemirror/state';
           import {undo, redo} from '@codemirror/commands';
-          import {PromptEditor, replacePrompt} from '${root}/src/PromptEditor.tsx';
-          import {rememberPromptTarget, registerPromptInsertion, insertIntoPrompt} from '${root}/src/prompt-insertion-target.ts';
-          import {completePromptTag, insertPromptTag} from '${root}/src/text-utils.ts';
+          import {PromptEditor, replacePrompt} from '${root}/src/features/prompt-editor/PromptEditor.tsx';
+          import {rememberPromptTarget, registerPromptInsertion, insertIntoPrompt} from '${root}/src/features/prompt-editor/prompt-insertion-target.ts';
+          import {completePromptTag, insertPromptTag} from '${root}/src/features/prompt-editor/text-utils.ts';
           window.runTests = async () => {
             let view, value = '', changes = 0;
             const root = createRoot(document.getElementById('root'));
@@ -148,7 +148,7 @@ if (!process.versions.electron) {
     let code = 0;
     try {
       await window.loadFile(process.argv[2]);
-      await window.webContents.insertCSS(fs.readFileSync(path.resolve(__dirname, '../src/styles.css'), 'utf8'));
+      await window.webContents.insertCSS(fs.readFileSync(path.resolve(__dirname, '../src/styles/styles.css'), 'utf8'));
       const result = await window.webContents.executeJavaScript('window.runTests().catch(e => ({error: e.stack}))');
       if (result.error) throw new Error(result.error);
       console.log(result);

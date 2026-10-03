@@ -1,5 +1,5 @@
-import type { NaiDesktopApi } from "./types";
-import type { PresetImagePreviewApi } from "./preset-image-preview";
+import type { NaiDesktopApi } from "./shared/types";
+import type { PresetImagePreviewApi } from "./shared/images/preset-image-preview";
 
 declare global {
   interface Window {

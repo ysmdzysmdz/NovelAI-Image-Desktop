@@ -1,6 +1,6 @@
 import axios from "axios";
-import type { ArtistPoolSnapshot, ArtistPoolSyncProgress, ArtistPoolTotal, ArtistTagRecord } from "../../src/artist-lab";
-import { normalizeArtistPoolCount } from "../../src/artist-pool-options";
+import type { ArtistPoolSnapshot, ArtistPoolSyncProgress, ArtistPoolTotal, ArtistTagRecord } from "../../src/features/artists/artist-lab";
+import { normalizeArtistPoolCount } from "../../src/features/artists/artist-pool-options";
 import { proxyConfig } from "./proxy";
 import { artistRequestScheduler } from "./artist-request-scheduler";
 

@@ -1,12 +1,13 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Button} from './ui';
-import {useAppStore} from '../store';
-import {historyPickerText} from './HistoryImagePicker';
-import {desktopUiText} from '../i18n';
-import type {AppLanguage} from '../types';
+import {useAppStore} from '../app/store';
+import {desktopUiText} from '../shared/i18n';
+import type {AppLanguage} from '../shared/types';
 export type PreviewImage={src:string;alt:string};
 export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigation=true,onBackgroundClick,fitToWindow=false,language:previewLanguage}:{images:PreviewImage[];index:number;onIndex:(index:number)=>void;renderImage?:ReactNode;showNavigation?:boolean;onBackgroundClick?:()=>void;fitToWindow?:boolean;language?:AppLanguage}) {
- const storedLanguage=useAppStore(s=>s.settings?.language),language=previewLanguage??storedLanguage,text=historyPickerText(language);
+ const storedLanguage=useAppStore(s=>s.settings?.language),language=previewLanguage??storedLanguage;
+ const navigationLabels:Record<string,string[]>={'zh-CN':['上一页','下一页'],'zh-TW':['上一頁','下一頁'],'ja-JP':['前へ','次へ'],'ko-KR':['이전','다음']};
+ const navigationText=navigationLabels[String(language)]??['Previous','Next'];
  const zoomLabels:Record<string,string[]>={'zh-CN':['缩小','放大'],'zh-TW':['縮小','放大'],'ja-JP':['縮小','拡大'],'ko-KR':['축소','확대']};
  const zoomText=zoomLabels[String(language)]??['Zoom out','Zoom in'];
  const [scale,setScale]=useState(1),[pan,setPan]=useState({x:0,y:0});
@@ -25,7 +26,7 @@ export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigat
   if(delta&&showNavigation){e.preventDefault();e.stopPropagation();move(delta);}
  }}>
  <div className={`image-preview-controls${fitToWindow?' image-preview-controls-stacked':''}`}>
-  {showNavigation&&<div className="image-preview-navigation"><Button disabled={index<=0} onClick={()=>move(-1)}>{text[1]}</Button><span>{index+1} / {images.length}</span><Button disabled={index+1>=images.length} onClick={()=>move(1)}>{text[2]}</Button></div>}
+  {showNavigation&&<div className="image-preview-navigation"><Button disabled={index<=0} onClick={()=>move(-1)}>{navigationText[0]}</Button><span>{index+1} / {images.length}</span><Button disabled={index+1>=images.length} onClick={()=>move(1)}>{navigationText[1]}</Button></div>}
   <div className="image-preview-zoom"><Button aria-label={zoomText[0]} disabled={scale<=1} onClick={()=>zoom(scale/1.25)}>−</Button><span>{Math.round(scale*100)}%</span><Button aria-label={zoomText[1]} disabled={scale>=8} onClick={()=>zoom(scale*1.25)}>+</Button>{!fitToWindow&&<Button onClick={reset}>{desktopUiText(language,'viewer.reset')}</Button>}</div>
  </div>
  <div ref={stage} className="image-preview-stage" style={{cursor:scale>1?'grab':'default'}} onWheel={e=>{e.preventDefault();zoom(scale*(e.deltaY<0?1.16:1/1.16));}} onPointerDown={e=>{

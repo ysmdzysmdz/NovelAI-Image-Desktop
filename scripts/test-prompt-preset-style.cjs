@@ -18,9 +18,9 @@ if (!process.versions.electron) {
           import { createRoot } from 'react-dom/client';
           import { flushSync } from 'react-dom';
           import { EditorView } from '@codemirror/view';
-          import { PositivePromptPresetControl } from '${root}/src/PositivePromptPresets.tsx';
-          import { useAppStore } from '${root}/src/store.ts';
-          import { DEFAULT_PARAMS } from '${root}/src/types.ts';
+          import { PositivePromptPresetControl } from '${root}/src/features/presets/PositivePromptPresets.tsx';
+          import { useAppStore } from '${root}/src/app/store.ts';
+          import { DEFAULT_PARAMS } from '${root}/src/shared/types.ts';
           let settings = {language:'zh-CN',positivePromptPresets:[],stylePromptPresetGroups:['Default','画师风格','特殊词'],stylePromptPresets:[
             {id:'style-1',name:'柔和插画',prompt:'soft lighting, pastel colors',group:'画师风格',createdAt:'2026-09-30T00:00:00Z',previewImages:[]},
             {id:'style-2',name:'质量词',prompt:'highres, best quality',group:'特殊词',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}
@@ -37,7 +37,6 @@ if (!process.versions.electron) {
             deleteStylePromptPresetImage:async(id,imageId)=>{imageCalls.push(['remove',id,imageId]);return {ok:true};},
             deleteStylePromptPresetImages:async(id)=>{imageCalls.push(['removeAll',id]);},
             openPresetImagePreview:async(request)=>{imageCalls.push(['preview',request]);},
-            getHistory:async()=>[{id:'history-1',filePath:'C:/history/history.png',fileUrl:image().fileUrl}],
             openInExplorer:async(filePath)=>{imageCalls.push(['reveal',filePath]);return {ok:true};},
           };
           useAppStore.setState({settings,params:{...DEFAULT_PARAMS,positivePrompt:'main positive',negativePrompt:'main negative',stylePrompt:'main style'}});
@@ -154,11 +153,14 @@ if (!process.versions.electron) {
             click('添加图片');await wait();
             const styleId=settings.stylePromptPresets[0].id;
             check(settings.stylePromptPresets[0].previewImages.length===1&&imageCalls.at(-1)[1]===styleId,'Style images use wrong storage ID');
-            click('替换图片');await wait();check(settings.stylePromptPresets[0].previewImages.length===1,'Replacing reference image changed count');
-            click('从历史记录选择');await wait();document.querySelector('.preset-manager-history button[aria-label="history-1"]').click();await wait();
-            check(settings.stylePromptPresets[0].previewImages.length===2&&imageCalls.some(call=>call[0]==='paths'&&call[1]===styleId&&call[2]==='C:/history/history.png'),'History reference import failed');
+            check(![...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='替换图片'),'Replace image button should be removed');
+            check(![...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='从历史记录选择'),'History picker button should be removed');
+            click('添加图片');await wait();
+            check(settings.stylePromptPresets[0].previewImages.length===2&&imageCalls.at(-1)[0]==='import'&&imageCalls.at(-1)[1]===styleId,'Adding multiple references failed');
             document.querySelector('.preset-manager-image-reveal').click();await wait();
-            check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===settings.stylePromptPresets[0].previewImages[0].filePath,'Explorer does not reveal the selected preset copy');
+            const referenceDirectory=settings.stylePromptPresets[0].previewImages[0].filePath.split('/').slice(0,-1).join('/');
+            check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===referenceDirectory,'Explorer does not open the shared reference directory');
+            check(document.querySelectorAll('.preset-manager-image-reveal').length===1&&document.querySelector('.preset-manager-image-toolbar .preset-manager-image-reveal'),'Folder button should appear once beside Add images');
             document.querySelector('.positive-preset-large-preview').click();await wait();check(imageCalls.at(-1)[0]==='preview','Reference preview no longer opens');
             flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
             click('风格预设');await wait();check(document.querySelector('.positive-preset-detail h3').textContent===settings.stylePromptPresets[0].name,'Tab switch lost selection');
@@ -166,7 +168,7 @@ if (!process.versions.electron) {
             check(apply.bottom<=modal.bottom,'Apply button is outside dialog viewport');
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
             click('管理分组');await wait();
-            return 'PASS: group state survives reopen/refresh/search; style entry and tab order; isolated style CRUD/apply; group create/move/rename/delete; reference import/replace/history/preview; prompt tab isolation';
+            return 'PASS: group state survives reopen/refresh/search; style entry and tab order; isolated style CRUD/apply; group create/move/rename/delete; reference import/folder/preview; history picker removed; prompt tab isolation';
           };
           window.runStyleCleanup=async()=>{
             const id=settings.stylePromptPresets[0].id,count=settings.stylePromptPresets.length;
@@ -199,7 +201,7 @@ if (!process.versions.electron) {
     let code = 0;
     try {
       await win.loadFile(process.argv[2]);
-      await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles.css'), 'utf8'));
+      await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
       console.log(await win.webContents.executeJavaScript('window.runTests()'));
       await new Promise(resolve => setTimeout(resolve, 300));
       const screenshot = path.join(__dirname, '../.tmp/prompt-preset-style/ui.png');

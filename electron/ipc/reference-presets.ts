@@ -11,7 +11,7 @@ import type {
   ReferencePresetLibrary,
   ReferencePresetOperationResult,
   ReferencePresetSaveRequest,
-} from "../../src/types";
+} from "../../src/shared/types";
 
 const FORMAT = "langbai-reference-presets";
 const ARCHIVE_VERSION = 1;

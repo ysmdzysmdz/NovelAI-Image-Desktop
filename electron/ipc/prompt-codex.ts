@@ -7,7 +7,7 @@ import {
   buildPromptCodexSnapshot,
   PROMPT_CODEX_BOOKS,
   type PromptCodexSnapshot,
-} from "../../src/prompt-codex";
+} from "../../src/features/prompt-codex/prompt-codex";
 
 const CACHE_FILE = "prompt-codex-v1.json";
 const BUNDLED_FILE = "prompt-codex.json.gz";

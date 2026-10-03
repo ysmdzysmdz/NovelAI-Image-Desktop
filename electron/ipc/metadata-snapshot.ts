@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import type { MetadataSnapshotPayload, MetadataSnapshotResult } from "../../src/types";
+import type { MetadataSnapshotPayload, MetadataSnapshotResult } from "../../src/shared/types";
 
 const MAX_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 

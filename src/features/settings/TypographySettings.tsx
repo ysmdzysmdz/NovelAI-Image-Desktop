@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AppSettings, SettingKey } from "../../types";
+import type { AppSettings, SettingKey } from "../../shared/types";
 import { Button, SelectMenuCompat } from "../../components/ui";
 
 const labels = {

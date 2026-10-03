@@ -1,0 +1,199 @@
+import { createElement, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { getToolsHubText } from "../shared/i18n";
+import { useAppStore } from "./store";
+import { Button } from "../components/ui";
+import { Icon, type IconName } from "../components/icons";
+
+type ToolScreenProps = { onBack: () => void };
+
+/** Unlike React.lazy alone, this wrapper remembers the resolved component when
+ * preload() runs. Rendering after the splash is therefore synchronous rather
+ * than briefly suspending on an already-cached dynamic import. */
+function createPreloadedTool(
+  loader: () => Promise<{ default: ComponentType<ToolScreenProps> }>,
+) {
+  let resolved: ComponentType<ToolScreenProps> | undefined;
+  let pending: Promise<void> | undefined;
+  const preload = () => {
+    if (resolved) return Promise.resolve();
+    pending ??= loader()
+      .then((module) => { resolved = module.default; })
+      .catch((error) => {
+        pending = undefined;
+        throw error;
+      });
+    return pending;
+  };
+  function PreloadedTool(props: ToolScreenProps) {
+    if (!resolved) throw preload();
+    return createElement(resolved, props);
+  }
+  return { Component: PreloadedTool, preload };
+}
+
+const comicTool = createPreloadedTool(() => import("../features/comic/TagComicGenerator").then((module) => ({ default: module.TagComicGenerator })));
+const promptCodexTool = createPreloadedTool(() => import("../features/prompt-codex/PromptCodex"));
+const artistStringDrawTool = createPreloadedTool(() => import("../features/artists/ArtistStringWeightDraw"));
+
+const TagComicGenerator = comicTool.Component;
+const PromptCodex = promptCodexTool.Component;
+const ArtistStringWeightDraw = artistStringDrawTool.Component;
+
+type ToolId = "hub" | "comic" | "promptCodex" | "artistStringDraw";
+
+const TOOL_ICONS: Record<Exclude<ToolId, "hub">, IconName> = {
+  comic: "collections",
+  promptCodex: "code",
+  artistStringDraw: "dice",
+};
+
+const TOOL_LOADERS: Partial<Record<ToolId, () => Promise<void>>> = {
+  comic: comicTool.preload,
+  promptCodex: promptCodexTool.preload,
+  artistStringDraw: artistStringDrawTool.preload,
+};
+
+function waitForToolWarmSlot() {
+  return new Promise<void>((resolve) => {
+    // The supported Electron runtime exposes requestIdleCallback. Its timeout
+    // guarantees progress even when the renderer never becomes fully idle.
+    window.requestIdleCallback(() => resolve(), { timeout: 1_500 });
+  });
+}
+
+/** Warm independent tool chunks one at a time after the workbench is visible.
+ * A previous Promise.all burst evaluated every large tool during splash and
+ * caused CPU/memory spikes on lower-end machines. Card hover/focus/down still
+ * performs an immediate targeted preload. */
+export async function preloadToolScreens() {
+  const results: PromiseSettledResult<void>[] = [];
+  for (const loader of Object.values(TOOL_LOADERS)) {
+    if (!loader) continue;
+    await waitForToolWarmSlot();
+    try {
+      await loader();
+      results.push({ status: "fulfilled", value: undefined });
+    } catch (reason) {
+      results.push({ status: "rejected", reason });
+    }
+  }
+  return results;
+}
+
+function promptCodexCardText(language: unknown) {
+  const text = {
+    "zh-CN": ["所长 NovelAI 个人法典", "三套法典离线收录、原章节与统一分类检索、提示词一键复制，并可手动更新。"],
+    "zh-TW": ["所長 NovelAI 個人法典", "三套法典離線收錄、原章節與統一分類搜尋、提示詞一鍵複製，並可手動更新。"],
+    "en-US": ["NovelAI Personal Codex", "Three offline codices with section/category search, one-click copy, and manual updates."],
+    "ja-JP": ["NovelAI 個人プロンプト法典", "3冊をオフライン収録。章・分類検索、ワンクリックコピー、手動更新に対応。"],
+    "ko-KR": ["NovelAI 개인 프롬프트 법전", "세 법전을 오프라인 제공하며 장·분류 검색, 원클릭 복사, 수동 업데이트를 지원합니다."],
+  } as const;
+  const [title, desc] = text[
+    typeof language === "string" && language in text
+      ? (language as keyof typeof text)
+      : "zh-CN"
+  ];
+  return { title, desc };
+}
+
+function ToolLoading({ title }: { title: string }) {
+  return (
+    <main className="tools-hub tools-hub-loading" aria-busy="true">
+      <section className="tools-hero"><h2>{title}</h2></section>
+      <div className="tool-loading-skeleton" />
+    </main>
+  );
+}
+
+export default function ToolsHub() {
+  const language = useAppStore((state) => state.settings?.language);
+  const text = useMemo(() => getToolsHubText(language), [language]);
+  const codexText = useMemo(() => promptCodexCardText(language), [language]);
+  const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const [redirectLegacyAitag] = useState(() =>
+    localStorage.getItem("langbai.tools.active.v1") === "aitag",
+  );
+  const [activeTool, setActiveTool] = useState<ToolId>(() => {
+    const capture = new URLSearchParams(window.location.search).get("uiCapture");
+    if (capture === "artistStringDraw") return "artistStringDraw";
+    // A fresh application session always enters the lightweight index. Restoring
+    // a previously-opened heavy tool here made the top-level Tools tab appear to
+    // freeze while that screen mounted and loaded its data in the background.
+    // Within the current session this component remains mounted, so switching
+    // tabs still preserves the user's active tool and in-progress state.
+    return "hub";
+  });
+
+  useEffect(() => {
+    localStorage.setItem("langbai.tools.active.v1", activeTool);
+  }, [activeTool]);
+
+  useEffect(() => {
+    if (redirectLegacyAitag) setActiveTab("onlineGallery");
+  }, [redirectLegacyAitag, setActiveTab]);
+
+  const warmTool = useCallback((tool: ToolId) => {
+    void TOOL_LOADERS[tool]?.();
+  }, []);
+
+  const toolCardHandlers = useCallback((tool: ToolId) => ({
+    onPointerEnter: () => warmTool(tool),
+    onFocus: () => warmTool(tool),
+    onPointerDown: () => warmTool(tool),
+  }), [warmTool]);
+
+  const back = useCallback(() => setActiveTool("hub"), []);
+  useEffect(() => {
+    if (activeTool === "hub") return;
+    const handleBack = (event: MouseEvent) => {
+      // Chromium exposes the mouse Back side button as button 3.
+      // Check live tab state because tool pages remain mounted when hidden.
+      if (event.button !== 3 || useAppStore.getState().activeTab !== "tools") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "mouseup") back();
+    };
+    window.addEventListener("mousedown", handleBack, true);
+    window.addEventListener("mouseup", handleBack, true);
+    window.addEventListener("auxclick", handleBack, true);
+    return () => {
+      window.removeEventListener("mousedown", handleBack, true);
+      window.removeEventListener("mouseup", handleBack, true);
+      window.removeEventListener("auxclick", handleBack, true);
+    };
+  }, [activeTool, back]);
+  const backLabel = language === "en-US" ? "Back to tools"
+    : language === "zh-TW" ? "返回工具首頁"
+    : language === "ja-JP" ? "ツール一覧に戻る"
+    : language === "ko-KR" ? "도구 홈으로" : "返回工具首页";
+  if (activeTool !== "hub") {
+    const title = activeTool === "promptCodex" ? codexText.title : text.title;
+    return (
+      <div className="tool-screen-shell">
+      <div className="tool-screen-navigation">
+        <Button className="tool-home-back" onClick={back}>← {backLabel}</Button>
+      </div>
+      <div className="tool-screen-content">
+      <Suspense fallback={<ToolLoading title={title} />}>
+        {activeTool === "comic" ? <TagComicGenerator onBack={back} /> : null}
+        {activeTool === "promptCodex" ? <PromptCodex onBack={back} /> : null}
+        {activeTool === "artistStringDraw" ? <ArtistStringWeightDraw onBack={back} /> : null}
+      </Suspense>
+      </div>
+      </div>
+    );
+  }
+
+  return (
+    <main className="tools-hub">
+      <section className="tools-hero">
+        <div><span className="eyebrow">{text.eyebrow}</span><h2>{text.title}</h2><p>{text.subtitle}</p></div>
+      </section>
+      <section className="tool-card-grid">
+        <button type="button" className="tool-card ready" {...toolCardHandlers("comic")} onClick={() => setActiveTool("comic")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.comic} /></i><b>{text.comicTitle}</b></span><span>{text.comicDesc}</span><small>{text.ready}</small></button>
+        <button type="button" className="tool-card ready" {...toolCardHandlers("promptCodex")} onClick={() => setActiveTool("promptCodex")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.promptCodex} /></i><b>{codexText.title}</b></span><span>{codexText.desc}</span><small>{text.ready}</small></button>
+        <button type="button" className="tool-card ready" {...toolCardHandlers("artistStringDraw")} onClick={() => setActiveTool("artistStringDraw")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.artistStringDraw} /></i><b>{text.artistStringDrawTitle}</b></span><span>{text.artistStringDrawDesc}</span><small>{text.ready}</small></button>
+      </section>
+    </main>
+  );
+}

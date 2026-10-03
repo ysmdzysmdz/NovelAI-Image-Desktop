@@ -1,9 +1,9 @@
 import { OutputRecoveryNotice } from "./OutputRecoveryNotice";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, CloseIcon, FolderOpenIcon, RefreshIcon } from "../tavern/MaterialIcons";
-import { normalizeAppLanguage } from "../i18n";
-import type { ImageSaveNotice } from "../image-save-feedback";
+import { CheckIcon, CloseIcon, FolderOpenIcon, RefreshIcon } from "./MaterialIcons";
+import { normalizeAppLanguage } from "../shared/i18n";
+import type { ImageSaveNotice } from "../shared/images/image-save-feedback";
 
 export function imageSaveText(language: unknown) {
   switch (normalizeAppLanguage(language)) {

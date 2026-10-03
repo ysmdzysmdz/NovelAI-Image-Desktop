@@ -1,4 +1,4 @@
-import { galleryImageHeaders, galleryImageExtension } from "../../src/gallery-download";
+import { galleryImageHeaders, galleryImageExtension } from "../../src/features/online-gallery/gallery-download";
 import { app } from "electron";
 import axios from "axios";
 import { createHash } from "crypto";

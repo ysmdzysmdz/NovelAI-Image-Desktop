@@ -3,7 +3,7 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileExistsWithDirectoryCache, findMovedHistoryFile, type PersistedData } from "./store";
-import type { AppSettings, HistoryGroup, HistoryItem } from "../../src/types";
+import type { AppSettings, HistoryGroup, HistoryItem } from "../../src/shared/types";
 
 let outputDir: string;
 
@@ -20,8 +20,6 @@ function dataWith(overrides: Partial<PersistedData> = {}): PersistedData {
     settings: { outputDir } as unknown as AppSettings,
     history: [],
     historyGroups: [],
-    convertHistory: [],
-    reverseHistory: [],
     ...overrides,
   };
 }

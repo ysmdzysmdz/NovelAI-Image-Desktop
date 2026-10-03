@@ -18,7 +18,7 @@ if (!process.versions.electron) {
           import { createRoot } from 'react-dom/client';
           import { WorkspaceResizer } from '${root}/src/components/WorkspaceResizer.tsx';
           import { PreviewSidebar } from '${root}/src/components/PreviewSidebar.tsx';
-          import { useAppStore, WS_RIGHT_COLLAPSED_WIDTH } from '${root}/src/store.ts';
+          import { useAppStore, WS_RIGHT_COLLAPSED_WIDTH } from '${root}/src/app/store.ts';
           window.sidebarStore = useAppStore;
           window.initialCollapsed = useAppStore.getState().wsRightCollapsed;
           function Fixture() {
@@ -82,7 +82,7 @@ if (!process.versions.electron) {
     };
     let code=0;
     try {
-      const load = async () => { await win.loadFile(process.argv[2]);await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname,'../src/styles.css'),'utf8'));await wait(); };
+      const load = async () => { await win.loadFile(process.argv[2]);await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname,'../src/styles/styles.css'),'utf8'));await wait(); };
       await load();
       const expanded = await evaluate(`
         window.pointerLog=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,event=>pointerLog.push([type,event.target.className,event.clientX,event.pointerId]),true);

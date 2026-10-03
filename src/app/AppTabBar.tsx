@@ -1,7 +1,7 @@
 import { memo, startTransition, useMemo, type CSSProperties } from "react";
 import clsx from "clsx";
-import { getLocalizedTabItems } from "../i18n";
-import { useAppStore } from "../store";
+import { getLocalizedTabItems } from "../shared/i18n";
+import { useAppStore } from "./store";
 
 // Keep the three left-hand turns circular at the same 16px radius.
 // Fixed-size profiles avoid distorting the curves as tab widths change.

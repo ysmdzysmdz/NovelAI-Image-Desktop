@@ -28,7 +28,7 @@ import {
   normalizeGenerateParams,
   supportsNAIModelMode,
   supportsNAIPreciseReference,
-} from "../../src/types";
+} from "../../src/shared/types";
 
 function b64(text: string) {
   return Buffer.from(text, "utf8").toString("base64");

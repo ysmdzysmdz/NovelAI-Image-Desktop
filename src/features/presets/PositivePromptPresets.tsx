@@ -1,0 +1,714 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
+import clsx from "clsx";
+import { PromptEditor } from "../prompt-editor/PromptEditor";
+import { openPresetImagePreview } from "../../shared/images/open-preset-image-preview";
+import { AppPortal, Button, SelectMenuCompat } from "../../components/ui";
+import { desktopUiText, desktopUiFormat } from "../../shared/i18n";
+import { confirmAction } from "../../components/confirm";
+import { Icon } from "../../components/icons";
+import { droppedImagePaths, hasDraggedFiles } from "../../shared/images/drag-drop";
+import {
+  defaultPositivePromptPresetName,
+  POSITIVE_PROMPT_PRESET_IMAGE_LIMIT,
+  positivePromptPresetStorageId,
+  samePositivePromptPreset,
+  uniquePositivePromptPresetName,
+} from "./positive-prompt-presets";
+import { useAppStore } from "../../app/store";
+import type {
+  AppLanguage,
+  PositivePromptPreset,
+  StylePromptPreviewImage,
+} from "../../shared/types";
+
+type PresetKind = "style" | "prompt";
+type ManagedPreset = PositivePromptPreset & { group?: string };
+const IMAGE_ACTION_TEXT: Record<AppLanguage, { reveal: string; recycle: string }> = {
+  "zh-CN": { reveal: "打开文件夹", recycle: "移到系统回收站" },
+  "zh-TW": { reveal: "在檔案總管中顯示", recycle: "移至資源回收筒" },
+  "en-US": { reveal: "Show in Explorer", recycle: "Move to recycle bin" },
+  "ja-JP": { reveal: "エクスプローラーで表示", recycle: "ごみ箱に移動" },
+  "ko-KR": { reveal: "탐색기에서 표시", recycle: "휴지통으로 이동" },
+};
+const MANAGER_TEXT = {
+  "zh-CN": { title: "预设管理", style: "风格预设", prompt: "提示词预设", saveStyle: "保存当前风格", applyStyle: "应用风格", applyPrompt: "应用提示词预设", styleNotice: "仅替换主界面风格提示词", promptNotice: "替换风格、正面和负面提示词", group: "所属分组", manage: "管理分组", rename: "重命名", empty: "还没有风格预设" },
+  "zh-TW": { title: "預設管理", style: "風格預設", prompt: "提示詞預設", saveStyle: "儲存目前風格", applyStyle: "套用風格", applyPrompt: "套用提示詞預設", styleNotice: "僅取代主介面風格提示詞", promptNotice: "取代風格、正面和負面提示詞", group: "所屬分組", manage: "管理分組", rename: "重新命名", empty: "尚無風格預設" },
+  "en-US": { title: "Preset manager", style: "Style presets", prompt: "Prompt presets", saveStyle: "Save current style", applyStyle: "Apply style", applyPrompt: "Apply prompt preset", styleNotice: "Replaces only the main style prompt", promptNotice: "Replaces style, positive and negative prompts", group: "Group", manage: "Manage groups", rename: "Rename", empty: "No style presets yet" },
+  "ja-JP": { title: "プリセット管理", style: "スタイルプリセット", prompt: "プロンプトプリセット", saveStyle: "現在のスタイルを保存", applyStyle: "スタイルを適用", applyPrompt: "プロンプトを適用", styleNotice: "メインのスタイルのみ置換", promptNotice: "スタイル・正負プロンプトを置換", group: "グループ", manage: "グループ管理", rename: "名前変更", empty: "スタイルプリセットはありません" },
+  "ko-KR": { title: "프리셋 관리", style: "스타일 프리셋", prompt: "프롬프트 프리셋", saveStyle: "현재 스타일 저장", applyStyle: "스타일 적용", applyPrompt: "프롬프트 적용", styleNotice: "메인 스타일 프롬프트만 교체", promptNotice: "스타일 및 긍정·부정 프롬프트 교체", group: "그룹", manage: "그룹 관리", rename: "이름 변경", empty: "스타일 프리셋이 없습니다" },
+} satisfies Record<AppLanguage, Record<string, string>>;
+
+type PresetText = {
+  trigger: string;
+  title: string;
+  saveCurrent: string;
+  createBlank: string;
+  search: string;
+  empty: string;
+  emptyHint: string;
+  unnamed: string;
+  prompt: string;
+  negativePrompt: string;
+  stylePrompt: string;
+  name: string;
+  nameHint: string;
+  promptHint: string;
+  edit: string;
+  remove: string;
+  save: string;
+  cancel: string;
+  close: string;
+  apply: string;
+  images: string;
+  imageCount: string;
+  imageEmpty: string;
+  addImages: string;
+  dropImages: string;
+  imageLimit: string;
+  removeImage: string;
+  viewLarge: string;
+  saveBeforeImages: string;
+  promptRequired: string;
+  duplicate: string;
+  saved: string;
+  deleted: string;
+  deleteConfirm: string;
+  applyNotice: string;
+};
+
+const TEXT: Record<AppLanguage, PresetText> = {
+  "zh-CN": {
+    trigger: "提示词预设",
+    title: "提示词预设",
+    stylePrompt: "风格提示词",
+    saveCurrent: "保存当前",
+    createBlank: "手动新建",
+    search: "搜索名称或提示词",
+    empty: "还没有提示词预设",
+    emptyHint: "可保存当前提示词，也可手动输入后保存。",
+    unnamed: "未命名预设",
+    prompt: "正面提示词", negativePrompt: "负面提示词",
+    name: "预设名称",
+    nameHint: "留空时自动使用提示词开头命名",
+    promptHint: "保存风格、正面和负面提示词内容",
+    edit: "编辑",
+    remove: "删除",
+    save: "保存",
+    cancel: "取消",
+    close: "关闭",
+    apply: "替换当前风格及正负面提示词",
+    images: "参考查看图",
+    imageCount: "{count}/3 张",
+    imageEmpty: "尚未添加参考图",
+    addImages: "添加图片",
+    dropImages: "也可将图片拖到这里",
+    imageLimit: "每个预设最多保存 3 张参考图。",
+    removeImage: "移除图片",
+    viewLarge: "查看大图",
+    saveBeforeImages: "先保存预设，之后即可加入最多 3 张参考图。",
+    promptRequired: "请填写提示词。",
+    duplicate: "相同的预设已存在，未重复保存。",
+    saved: "提示词预设已保存。",
+    deleted: "提示词预设已删除。",
+    deleteConfirm: "确定删除“{name}”吗？参考图也会一并移除。",
+    applyNotice: "已替换当前风格及正负面提示词。",
+  },
+  "zh-TW": {
+    trigger: "預設", title: "提示詞預設",
+    stylePrompt: "風格提示詞",
+    saveCurrent: "儲存目前內容", createBlank: "手動新增", search: "搜尋名稱或提示詞", empty: "尚無提示詞預設", emptyHint: "可儲存目前提示詞，也可手動輸入後儲存。", unnamed: "未命名預設", prompt: "正面提示詞", negativePrompt: "負面提示詞", name: "預設名稱", nameHint: "留空時自動使用提示詞開頭命名", promptHint: "儲存風格、正面與負面提示詞內容", edit: "編輯", remove: "刪除", save: "儲存", cancel: "取消", close: "關閉", apply: "取代目前風格及正負面提示詞", images: "參考查看圖", imageCount: "{count}/3 張", imageEmpty: "尚未加入參考圖", addImages: "加入圖片", dropImages: "也可將圖片拖到這裡", imageLimit: "每個預設最多儲存 3 張參考圖。", removeImage: "移除圖片", viewLarge: "查看大圖", saveBeforeImages: "先儲存預設，之後即可加入最多 3 張參考圖。", promptRequired: "請填寫提示詞。", duplicate: "相同預設已存在，未重複儲存。", saved: "提示詞預設已儲存。", deleted: "提示詞預設已刪除。", deleteConfirm: "確定刪除「{name}」嗎？參考圖也會一併移除。", applyNotice: "已取代目前風格及正負面提示詞。",
+  },
+  "en-US": {
+    trigger: "Presets", title: "Prompt presets",
+    stylePrompt: "Style prompt",
+    saveCurrent: "Save current", createBlank: "Create manually", search: "Search names or prompts", empty: "No prompt presets yet", emptyHint: "Save the current prompt or enter one manually.", unnamed: "Untitled preset", prompt: "Positive prompt", negativePrompt: "Negative prompt", name: "Preset name", nameHint: "Leave blank to name it from the beginning of the prompt", promptHint: "Saves style, positive and negative prompt text", edit: "Edit", remove: "Delete", save: "Save", cancel: "Cancel", close: "Close", apply: "Replace current style, positive and negative prompts", images: "Reference images", imageCount: "{count}/3 images", imageEmpty: "No reference images", addImages: "Add images", dropImages: "You can also drop images here", imageLimit: "Each preset supports up to 3 reference images.", removeImage: "Remove image", viewLarge: "View full image", saveBeforeImages: "Save the preset first, then add up to 3 reference images.", promptRequired: "Enter a prompt.", duplicate: "An identical preset already exists and was not duplicated.", saved: "Prompt preset saved.", deleted: "Prompt preset deleted.", deleteConfirm: "Delete “{name}” and its reference images?", applyNotice: "Current style, positive and negative prompts replaced.",
+  },
+  "ja-JP": {
+    trigger: "正面プリセット", title: "ポジティブプロンプトプリセット",
+    stylePrompt: "スタイルプロンプト",
+    saveCurrent: "現在を保存", createBlank: "手動で新規作成", search: "名前またはプロンプトを検索", empty: "プリセットはまだありません", emptyHint: "現在の内容を保存するか、手動で入力して保存できます。", unnamed: "名称未設定", prompt: "ポジティブプロンプト", negativePrompt: "ネガティブプロンプト", name: "プリセット名", nameHint: "空欄の場合はプロンプト冒頭から自動命名", promptHint: "スタイル・正負プロンプトを保存します", edit: "編集", remove: "削除", save: "保存", cancel: "キャンセル", close: "閉じる", apply: "現在のスタイル・正負プロンプトを置換", images: "参照画像", imageCount: "{count}/3 枚", imageEmpty: "参照画像なし", addImages: "画像を追加", dropImages: "ここに画像をドロップできます", imageLimit: "各プリセットは最大3枚です。", removeImage: "画像を削除", viewLarge: "大きく表示", saveBeforeImages: "先にプリセットを保存すると、最大3枚の画像を追加できます。", promptRequired: "ポジティブプロンプトを入力してください。", duplicate: "同じプリセットが既にあるため重複保存しませんでした。", saved: "プリセットを保存しました。", deleted: "プリセットを削除しました。", deleteConfirm: "「{name}」と参照画像を削除しますか？", applyNotice: "現在のスタイル・正負プロンプトを置換しました。",
+  },
+  "ko-KR": {
+    trigger: "긍정 프리셋", title: "긍정 프롬프트 프리셋",
+    stylePrompt: "스타일 프롬프트",
+    saveCurrent: "현재 내용 저장", createBlank: "직접 만들기", search: "이름 또는 프롬프트 검색", empty: "저장된 긍정 프롬프트가 없습니다", emptyHint: "현재 내용을 저장하거나 직접 입력해 저장할 수 있습니다.", unnamed: "이름 없는 프리셋", prompt: "긍정 프롬프트", negativePrompt: "네거티브 프롬프트", name: "프리셋 이름", nameHint: "비워 두면 프롬프트 앞부분으로 자동 이름 지정", promptHint: "스타일 및 긍정·부정 프롬프트를 저장합니다", edit: "편집", remove: "삭제", save: "저장", cancel: "취소", close: "닫기", apply: "현재 스타일 및 긍정·부정 프롬프트 교체", images: "참고 이미지", imageCount: "{count}/3장", imageEmpty: "참고 이미지 없음", addImages: "이미지 추가", dropImages: "이미지를 여기에 놓을 수도 있습니다", imageLimit: "프리셋당 최대 3장까지 저장할 수 있습니다.", removeImage: "이미지 제거", viewLarge: "큰 이미지 보기", saveBeforeImages: "먼저 프리셋을 저장한 뒤 최대 3장의 참고 이미지를 추가하세요.", promptRequired: "긍정 프롬프트를 입력하세요.", duplicate: "동일한 프리셋이 이미 있어 중복 저장하지 않았습니다.", saved: "긍정 프롬프트 프리셋을 저장했습니다.", deleted: "긍정 프롬프트 프리셋을 삭제했습니다.", deleteConfirm: "‘{name}’과 참고 이미지를 삭제할까요?", applyNotice: "현재 스타일 및 긍정·부정 프롬프트를 교체했습니다.",
+  },
+};
+
+function formatText(value: string, replacements: Record<string, string | number>) {
+  return value.replace(/\{([^}]+)\}/g, (_, key: string) => String(replacements[key] ?? ""));
+}
+
+function randomId() {
+  return globalThis.crypto?.randomUUID?.()
+    ?? `positive-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function imageSignature(images: readonly StylePromptPreviewImage[]) {
+  return images.map((image) => `${image.id}:${image.filePath}`).join("|");
+}
+
+export function PositivePromptPresetControl({
+  value,
+  negativeValue = "",
+  onApply,
+  variant = "toolbar",
+  initialTab = "prompt",
+}: {
+  value: string;
+  negativeValue?: string;
+  onApply: (prompt: string, negativePrompt: string) => void;
+  variant?: "toolbar" | "field";
+  initialTab?: PresetKind;
+}) {
+  const language = useAppStore((state) => state.settings?.language ?? "zh-CN");
+  const settings = useAppStore((state) => state.settings);
+  const refreshSettings = useAppStore((state) => state.refreshSettings);
+  const setToast = useAppStore((state) => state.setToast);
+  const currentStylePrompt = useAppStore((state) => state.params.stylePrompt);
+  const setParam = useAppStore((state) => state.setParam);
+  const text = TEXT[language];
+  const manager = MANAGER_TEXT[language];
+  const imageActions = IMAGE_ACTION_TEXT[language];
+  const t = (key: string) => desktopUiText(language, key);
+  const f = (key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values);
+  const [kind, setKind] = useState<PresetKind>(initialTab);
+  const isStyle = kind === "style";
+  const titleId = useId();
+  const detailContentRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const presets = useMemo<ManagedPreset[]>(() => isStyle
+    ? (settings?.stylePromptPresets ?? []).map(preset => ({ ...preset, prompt: "", stylePrompt: preset.prompt }))
+    : settings?.positivePromptPresets ?? [], [isStyle, settings]);
+  const groups = useMemo(() => [...new Set(["Default", ...(settings?.stylePromptPresetGroups ?? []),
+    ...(settings?.stylePromptPresets ?? []).map(preset => preset.group || "Default")])], [settings]);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [draftPrompt, setDraftPrompt] = useState("");
+  const [draftNegativePrompt, setDraftNegativePrompt] = useState("");
+  const [draftStylePrompt, setDraftStylePrompt] = useState("");
+  const [draftGroup, setDraftGroup] = useState("Default");
+  const [groupEditor, setGroupEditor] = useState<{ original: string; name: string } | null>(null);
+  const [manageGroups, setManageGroups] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const [tabSelections, setTabSelections] = useState<Partial<Record<PresetKind, string>>>({});
+  const [status, setStatus] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) searchInputRef.current?.focus({ preventScroll: true });
+  }, [open, kind]);
+
+  const selected = presets.find((preset) => preset.id === selectedId) ?? null;
+  useEffect(() => { if (detailContentRef.current) detailContentRef.current.scrollTop = 0; }, [selectedId, kind, editingId]);
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    if (!needle) return presets;
+    return presets.filter((preset) =>
+      preset.name.toLocaleLowerCase().includes(needle)
+      || preset.prompt.toLocaleLowerCase().includes(needle)
+      || (preset.negativePrompt ?? "").toLocaleLowerCase().includes(needle)
+      || (preset.stylePrompt ?? "").toLocaleLowerCase().includes(needle));
+  }, [presets, query]);
+  const selectedImages = selected?.previewImages ?? [];
+  const persist = useCallback(async (next: ManagedPreset[]) => {
+    if (isStyle) {
+      await window.naiDesktop.setSetting("stylePromptPresets", next.map(preset => ({
+        id: preset.id, name: preset.name, prompt: preset.stylePrompt ?? "", group: preset.group || "Default",
+        createdAt: preset.createdAt, previewImages: preset.previewImages ?? [],
+      })));
+    } else await window.naiDesktop.setSetting("positivePromptPresets", next);
+    await refreshSettings();
+  }, [isStyle, refreshSettings]);
+  const storageId = useCallback((id: string) => isStyle ? id : positivePromptPresetStorageId(id), [isStyle]);
+
+  function switchTab(next: PresetKind) {
+    if (busy || next === kind) return;
+    setTabSelections(previous => ({ ...previous, [kind]: selectedId }));
+    setKind(next);
+    setSelectedId(tabSelections[next] ?? "");
+    setEditingId(null);
+    setQuery("");
+    setStatus("");
+    setDragging(false);
+    setGroupEditor(null);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    if (!selectedId || !presets.some((preset) => preset.id === selectedId)) {
+      const first = presets[0];
+      setSelectedId(first?.id ?? "");
+      // Reveal a newly selected fallback, without reopening a group the user
+      // collapsed when the dialog reopens or its settings refresh.
+      if (isStyle && first) {
+        const group = first.group || "Default";
+        setExpandedGroups(previous => previous.has(group) ? previous : new Set(previous).add(group));
+      }
+    }
+  }, [isStyle, open, presets, selectedId]);
+
+  useEffect(() => {
+    if (!open || !selected || editingId !== null) return;
+    let cancelled = false;
+    const known = selected.previewImages ?? [];
+    void window.naiDesktop.reconcileStylePromptPresetImages(
+      storageId(selected.id),
+      known,
+    ).then(async (restored) => {
+      if (cancelled || imageSignature(restored) === imageSignature(known)) return;
+      await persist(presets.map((preset) =>
+        preset.id === selected.id ? { ...preset, previewImages: restored } : preset));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [editingId, open, persist, presets, selected, storageId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (groupEditor) setGroupEditor(null);
+      else if (editingId !== null) setEditingId(null);
+      else setOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [editingId, groupEditor, open]);
+
+  function startCreate(useCurrent: boolean) {
+    setEditingId("");
+    setDraftPrompt(!isStyle && useCurrent ? value : "");
+    setDraftNegativePrompt(!isStyle && useCurrent ? negativeValue : "");
+    setDraftStylePrompt(isStyle && !useCurrent ? "" : currentStylePrompt);
+    setDraftGroup(selected?.group || "Default");
+    const namingPrompt = isStyle ? currentStylePrompt : value.trim() ? value : currentStylePrompt.trim() ? currentStylePrompt : negativeValue;
+    setDraftName(useCurrent && namingPrompt.trim()
+      ? defaultPositivePromptPresetName(namingPrompt, presets.length + 1)
+      : "");
+    setStatus("");
+  }
+
+  function startEdit(preset: ManagedPreset) {
+    setEditingId(preset.id);
+    setDraftName(preset.name);
+    setDraftPrompt(preset.prompt);
+    setDraftNegativePrompt(preset.negativePrompt ?? "");
+    setDraftStylePrompt(preset.stylePrompt ?? "");
+    setDraftGroup(preset.group || "Default");
+    setStatus("");
+  }
+
+  async function saveDraft() {
+    const prompt = draftPrompt;
+    const negativePrompt = draftNegativePrompt;
+    const stylePrompt = draftStylePrompt;
+    if (!prompt.trim() && !negativePrompt.trim() && !stylePrompt.trim()) {
+      setStatus(text.promptRequired);
+      return;
+    }
+    setBusy(true);
+    try {
+      const requestedName = draftName.trim()
+        || defaultPositivePromptPresetName(prompt.trim() ? prompt : stylePrompt.trim() ? stylePrompt : negativePrompt, presets.length + 1);
+      const duplicate = presets.find((preset) =>
+        preset.id !== editingId
+        && (!isStyle || (preset.group || "Default") === draftGroup)
+        && samePositivePromptPreset(preset, { name: requestedName, prompt, negativePrompt, stylePrompt }));
+      if (duplicate) {
+        setSelectedId(duplicate.id);
+        setEditingId(null);
+        setStatus(text.duplicate);
+        return;
+      }
+      const name = uniquePositivePromptPresetName(
+        presets,
+        requestedName,
+        editingId || "",
+      ).value;
+      let next: ManagedPreset[];
+      let id = editingId || randomId();
+      if (editingId) {
+        next = presets.map((preset) => preset.id === editingId
+          ? { ...preset, name, prompt, negativePrompt, stylePrompt, ...(isStyle ? { group: draftGroup } : {}) }
+          : preset);
+      } else {
+        next = [{
+          id,
+          name,
+          prompt,
+          negativePrompt,
+          stylePrompt,
+          createdAt: new Date().toISOString(),
+          previewImages: [],
+          ...(isStyle ? { group: draftGroup } : {}),
+        }, ...presets];
+      }
+      await persist(next);
+      setSelectedId(id);
+      setEditingId(null);
+      setStatus("");
+      if (isStyle) setExpandedGroups(previous => new Set(previous).add(draftGroup));
+    } catch (error) {
+      setStatus(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deletePreset(preset: PositivePromptPreset) {
+    if (!(await confirmAction(formatText(text.deleteConfirm, { name: preset.name })))) return;
+    setBusy(true);
+    try {
+      await window.naiDesktop.deleteStylePromptPresetImages(
+        storageId(preset.id),
+      );
+      const next = presets.filter((item) => item.id !== preset.id);
+      await persist(next);
+      setSelectedId(next[0]?.id ?? "");
+      setEditingId(null);
+      setStatus(text.deleted);
+      setToast(text.deleted);
+    } catch (error) {
+      setStatus(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateImages(
+    preset: PositivePromptPreset,
+    images: StylePromptPreviewImage[],
+  ) {
+    await persist(presets.map((item) => item.id === preset.id
+      ? { ...item, previewImages: images.slice(0, POSITIVE_PROMPT_PRESET_IMAGE_LIMIT) }
+      : item));
+  }
+
+  async function importImages(
+    preset: PositivePromptPreset,
+    sourcePaths?: string[],
+  ) {
+    setBusy(true);
+    try {
+      const imageStorageId = storageId(preset.id);
+      const current = await window.naiDesktop.reconcileStylePromptPresetImages(
+        imageStorageId,
+        preset.previewImages ?? [],
+      );
+      const available = POSITIVE_PROMPT_PRESET_IMAGE_LIMIT - current.length;
+      if (available <= 0) {
+        setStatus(text.imageLimit);
+        return;
+      }
+      const imported = sourcePaths
+        ? await window.naiDesktop.importStylePromptPresetImagePaths(sourcePaths, imageStorageId, available)
+        : await window.naiDesktop.importStylePromptPresetImages(imageStorageId, available, text.images);
+      if (!imported.length) return;
+      await updateImages(preset, [...current, ...imported]);
+      setStatus(formatText(text.imageCount, { count: current.length + imported.length }));
+    } catch (error) {
+      setStatus(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeImage(
+    preset: PositivePromptPreset,
+    image: StylePromptPreviewImage,
+  ) {
+    setBusy(true);
+    try {
+      const result = await window.naiDesktop.deleteStylePromptPresetImage(
+        storageId(preset.id),
+        image.id,
+      );
+      if (!result.ok) throw new Error(imageActions.recycle);
+      const next = (preset.previewImages ?? []).filter((item) => item.id !== image.id);
+      await updateImages(preset, next);
+    } catch (error) {
+      setStatus(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>, preset: PositivePromptPreset) {
+    if (!hasDraggedFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    setDragging(false);
+    if (busy) return;
+    const paths = droppedImagePaths(
+      event.dataTransfer,
+      POSITIVE_PROMPT_PRESET_IMAGE_LIMIT - (preset.previewImages?.length ?? 0),
+    );
+    if (paths.length) void importImages(preset, paths);
+  }
+
+  function applyPreset(preset: PositivePromptPreset) {
+    if (!isStyle) onApply(preset.prompt, preset.negativePrompt ?? "");
+    setParam("stylePrompt", preset.stylePrompt ?? "");
+    setToast(isStyle ? f("prompt.stylePresetApplied", { name: preset.name }) : text.applyNotice);
+    setOpen(false);
+  }
+
+  async function saveGroup() {
+    if (!groupEditor || !groupEditor.name.trim()) return;
+    const name = groupEditor.name.trim();
+    const original = groupEditor.original;
+    if (name === "Default" || groups.some(group => group !== original && group.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      setStatus(t("prompt.styleGroupExists")); return;
+    }
+    setBusy(true);
+    try {
+      // Persist the new group before moving presets, so both interrupted and complete saves retain it.
+      await window.naiDesktop.setSetting("stylePromptPresetGroups", [...new Set([...groups, name])]);
+      if (original) {
+        await persist(presets.map(preset => preset.group === original ? { ...preset, group: name } : preset));
+        await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.map(group => group === original ? name : group));
+      }
+      await refreshSettings();
+      setExpandedGroups(previous => {
+        const next = new Set(previous);
+        if (original) next.delete(original);
+        next.add(name);
+        return next;
+      });
+      setGroupEditor(null); setStatus("");
+    } catch (error) { setStatus(String(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteGroup(group: string) {
+    if (group === "Default" || !(await confirmAction(f("prompt.styleGroupDeleteConfirm", { name: group })))) return;
+    setBusy(true);
+    try {
+      await persist(presets.map(preset => preset.group === group ? { ...preset, group: "Default" } : preset));
+      await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.filter(item => item !== group));
+      await refreshSettings();
+      setExpandedGroups(previous => {
+        const next = new Set(previous);
+        next.delete(group);
+        next.add("Default");
+        return next;
+      });
+    } catch (error) { setStatus(String(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function movePreset(preset: ManagedPreset, group: string) {
+    setBusy(true);
+    try { await persist(presets.map(item => item.id === preset.id ? { ...item, group } : item)); }
+    catch (error) { setStatus(String(error)); }
+    finally { setBusy(false); }
+    setExpandedGroups(previous => new Set(previous).add(group));
+  }
+
+  const imagePanel = selected ? (
+    <section
+      className={clsx("positive-preset-images", dragging && "dragging")}
+      onDragEnter={(event) => {
+        if (!hasDraggedFiles(event.dataTransfer)) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragOver={(event) => {
+        if (!hasDraggedFiles(event.dataTransfer)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        setDragging(false);
+      }}
+      data-image-paste="drop" data-image-paste-multiple="true" tabIndex={0} onDrop={(event) => handleDrop(event, selected)}
+    >
+      <header>
+        <div><strong>{text.images}</strong><small>{formatText(text.imageCount, { count: selectedImages.length })}</small></div>
+        <div className="preset-manager-image-toolbar">
+        <Button type="button" variant="secondary" className="preset-manager-image-reveal" disabled={busy || selectedImages.length === 0}
+          onClick={() => {
+            // Imported references share the preset's own storage directory.
+            const directory = selectedImages[0]?.filePath.replace(/[\\/][^\\/]+$/, "");
+            if (directory) void window.naiDesktop.openInExplorer(directory).catch(error => setStatus(String(error)));
+          }}><Icon name="folderOpen" />{imageActions.reveal}</Button>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy || selectedImages.length >= POSITIVE_PROMPT_PRESET_IMAGE_LIMIT}
+          onClick={() => void importImages(selected)}
+        ><Icon name="plus" />{text.addImages}</Button>
+        </div>
+      </header>
+      {selectedImages.length > 0 ? (
+        <div className="positive-preset-image-row">
+          {selectedImages.map((image) => (
+            <article key={image.id} className="positive-preset-image-card">
+              <button
+                type="button"
+                className="positive-preset-large-preview"
+                onClick={() => void openPresetImagePreview(selectedImages, selectedImages.findIndex(item => item.id === image.id))}
+                title={text.viewLarge}
+              >
+                <img src={image.fileUrl} alt={`${selected.name} · ${image.name}`} />
+              </button>
+              <button
+                type="button"
+                className="positive-preset-image-remove"
+                aria-label={`${imageActions.recycle}: ${image.name}`}
+                title={imageActions.recycle}
+                disabled={busy}
+                onClick={() => void removeImage(selected, image)}
+              ><Icon name="trash" /></button>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="positive-preset-image-empty"
+          disabled={busy}
+          onClick={() => void importImages(selected)}
+        >
+          <Icon name="images" />
+          <strong>{text.imageEmpty}</strong>
+          <span>{text.dropImages}</span>
+        </button>
+      )}
+    </section>
+  ) : null;
+
+  const renderPreset = (preset: ManagedPreset) => <button type="button" className={clsx("preset-manager-list-item", preset.id === selected?.id && "active")}
+    key={preset.id} disabled={busy} onClick={() => { setSelectedId(preset.id); setStatus(""); }}>
+    <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" /> : <Icon name={isStyle ? "palette" : "template"} />}</span>
+    <span className="positive-preset-list-copy"><strong>{preset.name || text.unnamed}</strong><small>{preset.prompt || preset.stylePrompt || preset.negativePrompt}</small></span>
+    <span className="positive-preset-list-count"><Icon name="images" />{preset.previewImages?.length ?? 0}</span>
+  </button>;
+
+  return <>
+    <button
+      type="button"
+      className={variant === "toolbar" ? "prompt-tool-btn" : "btn btn-secondary positive-preset-field-trigger"}
+      aria-haspopup="dialog"
+      onClick={() => {
+        setOpen(true);
+        setKind(initialTab);
+        setSelectedId(kind === initialTab ? selectedId : tabSelections[initialTab] ?? "");
+        setEditingId(null);
+        setQuery("");
+        setGroupEditor(null);
+        setStatus("");
+      }}
+    ><Icon name={initialTab === "style" ? "palette" : "template"} /><span>{initialTab === "style" ? manager.style : text.trigger}</span></button>
+    {open && <AppPortal>
+      <div className="modal-backdrop positive-preset-backdrop" onMouseDown={() => setOpen(false)}>
+        <section
+          className={clsx("positive-preset-modal preset-manager-modal", isStyle && "preset-manager-style")}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          <header className="positive-preset-modal-header">
+            <div>
+              <span><Icon name="template" /></span>
+              <div><h2 id={titleId}>{manager.title}</h2></div>
+            </div>
+            <nav className="preset-manager-tabs" role="tablist" aria-label={manager.title}>
+              {(["style", "prompt"] as const).map(tab => <button key={tab} id={`${titleId}-${tab}`} type="button" role="tab"
+                aria-selected={kind === tab} aria-controls={`${titleId}-panel`} disabled={busy} onClick={() => switchTab(tab)}>
+                <Icon name={tab === "style" ? "palette" : "template"} />{manager[tab]}</button>)}
+            </nav>
+            <button type="button" aria-label={text.close} onClick={() => setOpen(false)}><Icon name="close" /></button>
+          </header>
+
+          <div id={`${titleId}-panel`} role="tabpanel" aria-labelledby={`${titleId}-${kind}`} className="preset-manager-panel">
+          {editingId !== null && (
+            <div className="positive-preset-editor-actions">
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>{text.cancel}</Button>
+              <Button type="button" variant="primary" disabled={busy || (!draftPrompt.trim() && !draftNegativePrompt.trim() && !draftStylePrompt.trim())} onClick={() => void saveDraft()}><Icon name="check" />{text.save}</Button>
+            </div>
+          )}
+          {editingId !== null ? <div className="positive-preset-editor">
+            {editingId && selected?.id === editingId ? imagePanel : <div className="positive-preset-save-first"><Icon name="images" /><span>{text.saveBeforeImages}</span></div>}
+            <div className="positive-preset-editor-fields">
+              <label><span>{text.name}</span><input value={draftName} placeholder={text.nameHint} onChange={(event) => setDraftName(event.target.value)} /></label>
+              {isStyle && <label><span>{manager.group}</span><SelectMenuCompat value={draftGroup} onChange={event => setDraftGroup(event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>}
+              <div className="positive-preset-prompt-field positive-preset-style-field"><span>{text.stylePrompt}</span><PromptEditor key={`style-${editingId}`} value={draftStylePrompt} placeholder={text.stylePrompt} onChange={setDraftStylePrompt} /></div>
+              {!isStyle && <><div className="positive-preset-prompt-field"><span>{text.prompt}</span><PromptEditor key={`positive-${editingId}`} value={draftPrompt} placeholder={text.prompt} onChange={setDraftPrompt} /></div>
+              <div className="positive-preset-prompt-field"><span>{text.negativePrompt}</span><PromptEditor key={`negative-${editingId}`} value={draftNegativePrompt} placeholder={text.negativePrompt} onChange={setDraftNegativePrompt} /></div></>}
+            </div>
+            {status && <p className="positive-preset-status" role="status">{status}</p>}
+          </div> : <>
+            <div className="positive-preset-toolbar">
+              <label><Icon name="search" /><input ref={searchInputRef} value={query} placeholder={text.search} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label={text.remove} onClick={() => setQuery("")}><Icon name="clear" /></button>}</label>
+              <div>
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => startCreate(false)}><Icon name="plus" />{text.createBlank}</Button>
+                <Button type="button" variant="primary" disabled={busy || (isStyle ? !currentStylePrompt.trim() : !value.trim() && !negativeValue.trim() && !currentStylePrompt.trim())} onClick={() => startCreate(true)}><Icon name="pin" />{isStyle ? manager.saveStyle : text.saveCurrent}</Button>
+              </div>
+            </div>
+            <div className="positive-preset-browser">
+              <nav
+                className="positive-preset-list"
+                aria-label={isStyle ? manager.style : manager.prompt}
+              >
+                {isStyle ? <>
+                  {groups.map(group => {
+                    const items = filtered.filter(preset => (preset.group || "Default") === group);
+                    const expanded = query.trim() ? items.length > 0 : expandedGroups.has(group);
+                    const label = group === "Default" ? t("prompt.styleGroupDefault") : group;
+                    return <section className="preset-manager-folder" key={group}>
+                      <header><button type="button" aria-expanded={expanded} onClick={() => setExpandedGroups(previous => { const next = new Set(previous); if (next.has(group)) next.delete(group); else next.add(group); return next; })}>
+                        <Icon name={expanded ? "folderOpen" : "folder"} /><strong>{label}</strong><small>{items.length}</small><Icon name="chevronRight" /></button></header>
+                      {manageGroups && group !== "Default" && <div className="preset-manager-group-actions"><Button variant="ghost" disabled={busy} onClick={() => setGroupEditor({ original: group, name: group })}>{manager.rename}</Button><Button variant="ghost" disabled={busy} aria-label={`${text.remove}: ${label}`} onClick={() => void deleteGroup(group)}><Icon name="trash" />{text.remove}</Button></div>}
+                      {expanded && items.map(renderPreset)}
+                    </section>;
+                  })}
+                  <div className="preset-manager-group-actions"><Button variant="ghost" disabled={busy} aria-pressed={groupEditor?.original === ""} aria-expanded={groupEditor?.original === ""} onClick={() => setGroupEditor({ original: "", name: "" })}><Icon name="plus" />{t("prompt.styleGroupCreate")}</Button><Button variant="ghost" aria-pressed={manageGroups} onClick={() => setManageGroups(previous => !previous)}>{manager.manage}</Button></div>
+                  {groupEditor && <form className="preset-manager-group-editor" onSubmit={event => { event.preventDefault(); void saveGroup(); }}>
+                    <label>{groupEditor.original ? manager.rename : t("prompt.styleGroupCreate")}<input autoFocus aria-label={manager.group} value={groupEditor.name} maxLength={120} onChange={event => setGroupEditor({ ...groupEditor, name: event.target.value })} /></label>
+                    <div><Button type="button" variant="ghost" disabled={busy} onClick={() => setGroupEditor(null)}>{text.cancel}</Button><Button type="submit" disabled={busy || !groupEditor.name.trim()}>{text.save}</Button></div>
+                  </form>}
+                </> : filtered.length === 0 ? <div className="positive-preset-list-empty"><Icon name="template" /><strong>{text.empty}</strong><span>{text.emptyHint}</span></div> : filtered.map(renderPreset)}
+              </nav>
+              <article className="positive-preset-detail">
+                {selected ? <>
+                  <div ref={detailContentRef} className="preset-manager-detail-content">
+                  <header>
+                    <div><h3>{selected.name}</h3><small>{isStyle ? selected.group === "Default" ? t("prompt.styleGroupDefault") : selected.group : new Date(selected.createdAt).toLocaleDateString(language)}</small></div>
+                    <div>
+                      {isStyle && <label className="preset-manager-move"><span>{manager.group}</span><SelectMenuCompat value={selected.group || "Default"} disabled={busy} onChange={event => void movePreset(selected, event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>}
+                      <Button type="button" variant="secondary" disabled={busy} onClick={() => startEdit(selected)}><Icon name="draw" />{text.edit}</Button>
+                      <Button type="button" variant="ghost" disabled={busy} onClick={() => void deletePreset(selected)}><Icon name="trash" />{text.remove}</Button>
+                    </div>
+                  </header>
+                  {imagePanel}
+                  <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptEditor key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>
+                  {!isStyle && <><section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptEditor key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
+                  <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptEditor key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section></>}
+                  </div>
+                  <footer className="preset-manager-apply-bar"><span>{isStyle ? manager.styleNotice : manager.promptNotice}</span><Button type="button" variant="primary" disabled={busy} className="positive-preset-apply" onClick={() => applyPreset(selected)}><Icon name="swap" />{isStyle ? manager.applyStyle : manager.applyPrompt}</Button></footer>
+                  {status && <p className="positive-preset-status" role="status">{status}</p>}
+                </> : <div className="positive-preset-detail-empty"><Icon name={isStyle ? "palette" : "template"} /><strong>{isStyle ? manager.empty : text.empty}</strong><span>{text.emptyHint}</span>{status && <p role="status">{status}</p>}</div>}
+              </article>
+            </div>
+          </>}
+          </div>
+         </section>
+       </div>
+    </AppPortal>}
+  </>;
+}

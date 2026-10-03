@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAppStore } from '../store';
+import { useAppStore } from '../app/store';
 
 /** Never persist a half-typed path. A rejected location remains editable with an inline error. */
 export function StorageDirectoryInput({ settingKey, value, placeholder, disabled = false }: { settingKey: 'outputDir' | 'onlineGalleryDownloadDir' | 'logDir'; value: string; placeholder?: string; disabled?: boolean }) {

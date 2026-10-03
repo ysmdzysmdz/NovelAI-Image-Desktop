@@ -6,7 +6,7 @@ import type {
   ResourceDatabaseId,
   ResourceDatabaseOverview,
   ResourceDatabaseProgressEvent,
-} from "../../types";
+} from "../../shared/types";
 import { resourceDefinitionText, resourcePhaseText, resourceText } from "./resource-ui-i18n";
 
 function formatBytes(bytes: number) {

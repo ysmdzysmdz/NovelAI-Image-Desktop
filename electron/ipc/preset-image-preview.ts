@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain } from "electron";
 import path from "node:path";
-import type { AppLanguage } from "../../src/types";
-import type { PresetImagePreviewData, PresetImagePreviewRequest } from "../../src/preset-image-preview";
+import type { AppLanguage } from "../../src/shared/types";
+import type { PresetImagePreviewData, PresetImagePreviewRequest } from "../../src/shared/images/preset-image-preview";
 import { localMediaUrlToPath } from "./local-media-protocol";
 
 export function registerPresetImagePreview(options: {

@@ -24,7 +24,7 @@ import type {
   ArtistStyleCatalogResult,
   ArtistStyleCatalogScope,
   TagSuggestion,
-} from "../../src/types";
+} from "../../src/shared/types";
 import { proxyConfig } from "./proxy";
 import {
   browseResourceArtistStyleCatalog,

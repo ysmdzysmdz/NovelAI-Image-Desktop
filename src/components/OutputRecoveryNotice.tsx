@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useAppStore } from '../store';
-import { FolderOpenIcon, CloseIcon } from '../tavern/MaterialIcons';
+import { useAppStore } from '../app/store';
+import { FolderOpenIcon, CloseIcon } from './MaterialIcons';
 
 const labels = {
   'zh-CN': ['旧图片已恢复到新位置', '图片恢复未完成，原路径已保留', '已校验文件', '新保存位置', '打开新位置', '打开原位置', '知道了', '原文件与备份没有删除。更新前请先将安装目录中的用户文件移到外部。'],

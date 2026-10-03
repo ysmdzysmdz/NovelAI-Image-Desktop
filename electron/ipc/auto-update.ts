@@ -11,7 +11,7 @@ import { mkdir, rm } from "fs/promises";
 import { basename, join } from "path";
 import { Transform } from "stream";
 import { pipeline } from "stream/promises";
-import type { UpdateProgressEvent } from "../../src/types";
+import type { UpdateProgressEvent } from "../../src/shared/types";
 import { proxyConfig } from "./proxy";
 import {
   latestGiteeRelease,

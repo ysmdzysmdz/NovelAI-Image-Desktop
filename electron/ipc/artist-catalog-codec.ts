@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
-import type { ArtistTagRecord } from "../../src/artist-lab";
+import type { ArtistTagRecord } from "../../src/features/artists/artist-lab";
 
 const MAGIC = "LBART001", HEADER = 24, STRIDE = 12;
 export class ArtistCatalog {

@@ -2,7 +2,7 @@ import {beforeEach,afterEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({get:vi.fn()}));
 vi.mock("axios",()=>({default:{get:m.get}}));vi.mock("./proxy",()=>({proxyConfig:()=>({})}));
 import {loadSelectedArtistPool,fetchArtistPoolTotal,createSelectedArtistPoolManager,createArtistPoolTotalService} from "./artist-pool-selected";
-import {normalizeArtistPoolCount} from "../../src/artist-pool-options";
+import {normalizeArtistPoolCount} from "../../src/features/artists/artist-pool-options";
 const row=(id:number)=>({id,name:`artist_${id}`,post_count:id,category:1,is_deprecated:false});
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(10000);m.get.mockReset();});afterEach(()=>vi.useRealTimers());
 async function settle<T>(p:Promise<T>){await vi.runAllTimersAsync();return p;}

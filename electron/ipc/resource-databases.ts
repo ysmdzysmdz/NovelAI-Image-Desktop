@@ -16,7 +16,7 @@ import type {
   ResourceDatabaseProgressEvent,
   ResourceDatabaseStatus,
   TagSuggestion,
-} from "../../src/types";
+} from "../../src/shared/types";
 import { proxyConfig } from "./proxy";
 import { artistStyleExactNames } from "./artist-style-taxonomy";
 

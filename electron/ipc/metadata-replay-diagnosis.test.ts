@@ -1,10 +1,10 @@
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
 import sample from '../../shared/fixtures/metadata-replay-v5.json';
-import {inspectImageMetadata} from '../../src/png-meta';
-import {normalizeGenerateParams} from '../../src/types';
+import {inspectImageMetadata} from '../../src/features/metadata/png-meta';
+import {normalizeGenerateParams} from '../../src/shared/types';
 import {buildPayload} from './nai';
-import {useAppStore} from '../../src/store';
-import type {GenerateParams,GenerateExtras} from '../../src/types';
+import {useAppStore} from '../../src/app/store';
+import type {GenerateParams,GenerateExtras} from '../../src/shared/types';
 
 const source=JSON.parse(sample.metadata.Comment);
 const report=inspectImageMetadata(sample.metadata);

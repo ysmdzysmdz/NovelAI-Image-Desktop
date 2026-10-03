@@ -2,14 +2,10 @@ export const ACTIVE_TABS = [
   "generate",
   "inpaint",
   "postprocess",
-  "inspect",
-  "convert",
   "metadata",
   "tools",
   "referencePresets",
   "onlineGallery",
-  "agent",
-  "records",
 ] as const;
 
 export type ActiveTab = (typeof ACTIVE_TABS)[number];
@@ -25,6 +21,4 @@ export const WIDE_WORKSPACE_TABS = new Set<ActiveTab>([
   "tools",
   "referencePresets",
   "onlineGallery",
-  "agent",
-  "records",
 ]);

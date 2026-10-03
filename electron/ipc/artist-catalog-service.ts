@@ -1,7 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
-import type { ArtistCatalogSelection, ArtistCatalogInfo, ArtistPoolSyncProgress } from "../../src/artist-lab";
-import { normalizeArtistPoolCount } from "../../src/artist-pool-options";
+import type { ArtistCatalogSelection, ArtistCatalogInfo, ArtistPoolSyncProgress } from "../../src/features/artists/artist-lab";
+import { normalizeArtistPoolCount } from "../../src/features/artists/artist-pool-options";
 import { readArtistCatalogPage } from "./artist-pool-selected";
 
 type Job={owner:number;update:boolean;controller:AbortController;resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>;progress?:(p:ArtistPoolSyncProgress)=>void};

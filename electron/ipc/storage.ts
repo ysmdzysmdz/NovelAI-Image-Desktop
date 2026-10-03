@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import JSZip from "jszip";
 import { scanOutputImages } from "./output-images";
-import type { BatchExportFile, HistoryItem } from "../../src/types";
+import type { BatchExportFile, HistoryItem } from "../../src/shared/types";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import {
   addHistory,

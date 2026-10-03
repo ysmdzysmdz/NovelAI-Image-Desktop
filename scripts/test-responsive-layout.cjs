@@ -11,7 +11,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, backgroundThrottling: false } });
   try {
     await win.loadURL('data:text/html,<html><body><div id="root"></div></body></html>');
-    await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles.css'), 'utf8'));
+    await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
     await win.webContents.executeJavaScript(`
       document.body.className = 'theme-mist';
       document.querySelector('#root').innerHTML = \

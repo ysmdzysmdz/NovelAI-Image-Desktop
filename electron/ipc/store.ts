@@ -1,4 +1,4 @@
-import { DEFAULT_PROMPT_SELECTION_COLOR, DEFAULT_PROMPT_COLORS, normalizePromptColors, normalizeRgb } from "../../src/prompt-colors";
+import { DEFAULT_PROMPT_SELECTION_COLOR, DEFAULT_PROMPT_COLORS, normalizePromptColors, normalizeRgb } from "../../src/features/prompt-editor/prompt-colors";
 import { CredentialVault, SENSITIVE_SETTING_KEYS } from "./credential-vault";
 import { assertSafeDataDirectory, PROTECTED_DIRECTORY_KEYS } from "./update-output-protection";
 import { migrateInstalledOutputData } from "./output-recovery";
@@ -7,23 +7,8 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { toLocalMediaUrl } from "./local-media-protocol";
-import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey, TextToolHistoryItem } from "../../src/types";
-import { COMIC_ANALYZE_SYSTEM_PROMPT, SCOPED_REVERSE_SYSTEM_PROMPTS } from "../../src/data/prompt-templates";
+import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey } from "../../src/shared/types";
 import { installedAppDir } from "./app-mode";
-import {
-  adaptiveAgentCompactThreshold,
-  clampContextWindow,
-  DEFAULT_AGENT_COMPACT_THRESHOLD,
-} from "../../src/agent/context";
-import {
-  DEFAULT_AGENT_PROVIDER_PRESET,
-  normalizeAgentApiBaseUrl,
-  normalizeAgentProviderProtocol,
-} from "../../src/agent/provider-catalog";
-import {
-  createDefaultImageTaskPromptPreset,
-  normalizeImageTaskPromptPresets,
-} from "../../src/tavern/image-task-preset";
 
 export interface PersistedData {
   token?: string;
@@ -31,8 +16,6 @@ export interface PersistedData {
   settings: AppSettings;
   history: HistoryItem[];
   historyGroups: HistoryGroup[];
-  convertHistory: TextToolHistoryItem[];
-  reverseHistory: TextToolHistoryItem[];
 }
 
 let cache: PersistedData | null = null;
@@ -82,63 +65,11 @@ function decryptFromDisk(raw: Partial<PersistedData>): Partial<PersistedData> {
   return clone;
 }
 
-function emptyModeTemplates(): AppSettings["reversePromptTemplates"] {
-  return { tags: "", natural: "", mixed: "" };
-}
-
-// Canonical defaults for the AI-reverse templates. Since V5, defaults are
-// versioned with the application instead of being shadowed by an old optional
-// V4.5 text file in Downloads. User-edited overrides remain supported.
-export function getReversePromptTemplateDefaults(): AppSettings["reversePromptTemplates"] {
-  return {
-    tags: SCOPED_REVERSE_SYSTEM_PROMPTS.tags,
-    natural: SCOPED_REVERSE_SYSTEM_PROMPTS.natural,
-    mixed: SCOPED_REVERSE_SYSTEM_PROMPTS.mixed,
-  };
-}
-
-function isEmptyModeTemplates(value: unknown): boolean {
-  if (!value || typeof value !== "object") return true;
-  const next = value as Partial<AppSettings["reversePromptTemplates"]>;
-  return !next.tags?.trim() && !next.natural?.trim() && !next.mixed?.trim();
-}
-
-function isLegacyScopedReverseTemplates(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const next = value as Partial<AppSettings["reversePromptTemplates"]>;
-  const text = [next.tags, next.natural, next.mixed].filter(Boolean).join("\n");
-  return (
-    text.includes("You are a NovelAI V4.5 image-to-prompt specialist") &&
-    text.includes("The user message will include an explicit reverse scope") &&
-    text.includes("Scope rules:")
-  );
-}
-
 // Generated images are user data, not application files. Keeping them beside an
 // installed EXE lets NSIS/electron-updater remove them while replacing the old
 // application directory. Always use the OS Pictures folder for every build.
 function defaultOutputDir(): string {
   return path.join(app.getPath("pictures"), "NovelAI Image Desktop");
-}
-
-function modeTemplatesFingerprint(value: unknown): string {
-  if (!value || typeof value !== "object") return "";
-  const next = value as Partial<AppSettings["reversePromptTemplates"]>;
-  const canonical = (["tags", "natural", "mixed"] as const)
-    .map((mode) => (next[mode] ?? "").replace(/\r\n/g, "\n").trim())
-    .join("\n␞\n");
-  return crypto.createHash("sha256").update(canonical).digest("hex");
-}
-
-const KNOWN_V45_REVERSE_TEMPLATE_FINGERPRINTS = new Set([
-  // v1.9.8 built-in scoped reverse templates.
-  "4798b1d8367f42e448fb124aab6b841aaefe38b3afd3b71ddd9b0dfe05b4090a",
-  // Optional owner template file previously loaded from Downloads.
-  "e940f4b2f5eba04688265f68af186567515c75ec05336533ced5245e174c6fbd",
-]);
-
-function isKnownV45DefaultReverseTemplates(value: unknown): boolean {
-  return KNOWN_V45_REVERSE_TEMPLATE_FINGERPRINTS.has(modeTemplatesFingerprint(value));
 }
 
 /** Kept as a public compatibility entry point for older migration fixtures. */
@@ -168,7 +99,6 @@ export function defaultSettings(): AppSettings {
     proxyUrl: "",
     proxyForNai: true,
     proxyForMcp: true,
-    proxyForAi: true,
     proxyForUpdate: true,
     proxyForTranslate: true,
     updateSource: "github",
@@ -188,44 +118,7 @@ export function defaultSettings(): AppSettings {
     historyRetentionDays: 30,
     loggingEnabled: true,
     keepImageMetadata: true,
-    autoBackupEnabled: true,
-    autoBackupIntervalHours: 24,
-    autoBackupRetentionCount: 7,
-    autoBackupIncludeImages: false,
-    autoBackupAssetPolicyVersion: 1,
     backupDir: "",
-    visionApiUrl: "https://api.openai.com/v1",
-    visionApiKey: "",
-    visionApiModel: "gpt-4o",
-    visionSystemPrompt: "",
-    reversePromptMode: "tags" as const,
-    reversePromptTemplateVersion: "v5" as const,
-    reversePromptTemplates: emptyModeTemplates(),
-    reversePromptTemplatesV45: emptyModeTemplates(),
-    reverseConvertDshEnabled: true,
-    reverseConvertDshMode: "focused" as const,
-    reverseConvertPromptPresets: [createDefaultImageTaskPromptPreset()],
-    reverseConvertPromptPresetId: createDefaultImageTaskPromptPreset().id,
-    comicAnalyzePromptTemplates: { tags: "", natural: "", mixed: "" },
-    comicAnalyzePromptTemplate: COMIC_ANALYZE_SYSTEM_PROMPT,
-    convertApiUrl: "https://api.openai.com/v1",
-    convertApiKey: "",
-    convertApiModel: "gpt-4o-mini",
-    convertSystemPrompt: "",
-    agentApiProtocol: DEFAULT_AGENT_PROVIDER_PRESET.protocol,
-    agentApiBaseUrl: DEFAULT_AGENT_PROVIDER_PRESET.baseUrl,
-    agentApiKey: "",
-    agentApiModel: DEFAULT_AGENT_PROVIDER_PRESET.model,
-    agentProviderName: DEFAULT_AGENT_PROVIDER_PRESET.providerName,
-    agentContextWindow: DEFAULT_AGENT_PROVIDER_PRESET.contextWindow,
-    agentMaxOutputTokens: DEFAULT_AGENT_PROVIDER_PRESET.maxOutputTokens,
-    agentAutoCompact: true,
-    agentAutoCompactThreshold: DEFAULT_AGENT_COMPACT_THRESHOLD,
-    agentVisionEnabled: true,
-    convertMode: "tags" as const,
-    convertPromptTemplateVersion: "v5" as const,
-    convertPromptTemplates: { tags: "", natural: "", mixed: "" },
-    convertPromptTemplatesV45: { tags: "", natural: "", mixed: "" },
     tagServerEnabled: false,
     tagServerUrl: "",
     tagServerApiKey: "",
@@ -233,20 +126,12 @@ export function defaultSettings(): AppSettings {
     tagServerCommand: "",
     tagServerArgs: "",
     tagServerTool: "search_tags",
+    mcpForAutocomplete: true,
     mcpForCapsule: true,
-    mcpForReverse: false,
-    mcpForConvert: false,
-    translateProvider: "google" as const,
-    baiduAppId: "",
-    baiduSecret: "",
-    translateAiApiUrl: "https://api.openai.com/v1",
-    translateAiApiKey: "",
-    translateAiModel: "gpt-4o-mini",
     activeHistoryGroupId: "",
     generationGroupId: "",
     modelMode: "anime" as const,
     imageNameTemplate: "{date}_{seq}_{model}",
-    promptTemplates: [],
     stylePromptPresets: [],
     stylePromptPresetGroups: ["Default"],
     positivePromptPresets: [],
@@ -269,49 +154,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   settings.fontFamily = typeof settings.fontFamily === "string" ? settings.fontFamily.slice(0, 256) : defaults.fontFamily;
   settings.textareaFontSize = Number.isInteger(settings.textareaFontSize) && settings.textareaFontSize >= 10 && settings.textareaFontSize <= 32
     ? settings.textareaFontSize : defaults.textareaFontSize;
-  settings.agentApiProtocol = normalizeAgentProviderProtocol(settings.agentApiProtocol);
-  settings.agentApiBaseUrl = typeof settings.agentApiBaseUrl === "string"
-    ? normalizeAgentApiBaseUrl(settings.agentApiBaseUrl)
-    : defaults.agentApiBaseUrl;
-  settings.agentApiModel = typeof settings.agentApiModel === "string"
-    ? settings.agentApiModel.trim()
-    : defaults.agentApiModel;
-  settings.agentProviderName = typeof settings.agentProviderName === "string" && settings.agentProviderName.trim()
-    ? settings.agentProviderName.trim().slice(0, 80)
-    : defaults.agentProviderName;
-  settings.agentContextWindow = clampContextWindow(settings.agentContextWindow);
-  settings.agentMaxOutputTokens = Math.max(512, Math.min(
-    settings.agentContextWindow,
-    Math.trunc(Number(settings.agentMaxOutputTokens) || defaults.agentMaxOutputTokens),
-  ));
-  settings.agentAutoCompact = settings.agentAutoCompact !== false;
-  // The threshold is an implementation detail, not a user preference. Always
-  // derive it from the effective model limits, including after backup import.
-  settings.agentAutoCompactThreshold = adaptiveAgentCompactThreshold(
-    settings.agentContextWindow,
-    settings.agentMaxOutputTokens,
-  );
-  settings.agentVisionEnabled = settings.agentVisionEnabled !== false;
-  // v2.0.2 enabled full-library image archives for every installation. On a
-  // large gallery that can consume hundreds of MB and starve Electron
-  // shortly after launch. Existing installations are migrated
-  // once to the lightweight policy; manually exporting still includes every
-  // selected asset, and toggling image auto-backup on persists version 1.
-  if (Number(rawSettings.autoBackupAssetPolicyVersion ?? 0) < 1) {
-    settings.autoBackupIncludeImages = false;
-    settings.autoBackupAssetPolicyVersion = 1;
-  }
   settings.language = normalizeLanguage(settings.language);
-  settings.reversePromptTemplateVersion = settings.reversePromptTemplateVersion === "v4.5" ? "v4.5" : "v5";
-  settings.convertPromptTemplateVersion = settings.convertPromptTemplateVersion === "v4.5" ? "v4.5" : "v5";
-  settings.reverseConvertPromptPresets = normalizeImageTaskPromptPresets(
-    rawSettings.reverseConvertPromptPresets,
-  );
-  settings.reverseConvertPromptPresetId = settings.reverseConvertPromptPresets.some(
-    (preset) => preset.id === rawSettings.reverseConvertPromptPresetId,
-  )
-    ? String(rawSettings.reverseConvertPromptPresetId)
-    : settings.reverseConvertPromptPresets[0]?.id ?? "";
   settings.updateSource = settings.updateSource === "gitee" ? "gitee" : "github";
   settings.stylePromptPresetGroups = Array.from(
     new Set(
@@ -460,28 +303,13 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
     settings.proxyMode = "auto";
     settings.proxyUrl = "";
   }
-  if (
-    isEmptyModeTemplates(rawSettings.reversePromptTemplates) ||
-    isLegacyScopedReverseTemplates(rawSettings.reversePromptTemplates) ||
-    isKnownV45DefaultReverseTemplates(rawSettings.reversePromptTemplates)
-  ) {
-    settings.reversePromptTemplates = defaults.reversePromptTemplates;
-  }
-  if (!settings.comicAnalyzePromptTemplate?.trim()) {
-    settings.comicAnalyzePromptTemplate =
-      rawSettings.comicAnalyzePromptTemplates?.natural?.trim() ||
-      rawSettings.comicAnalyzePromptTemplates?.tags?.trim() ||
-      rawSettings.comicAnalyzePromptTemplates?.mixed?.trim() ||
-      defaults.comicAnalyzePromptTemplate;
-  }
+  removeRetiredSettings(settings);
   return {
     token: typeof raw?.token === "string" ? raw.token : undefined,
     account: raw?.account && typeof raw.account === "object" ? raw.account : undefined,
     settings,
     history: [],
     historyGroups: Array.isArray(raw?.historyGroups) ? raw.historyGroups : [],
-    convertHistory: Array.isArray(raw?.convertHistory) ? raw.convertHistory : [],
-    reverseHistory: Array.isArray(raw?.reverseHistory) ? raw.reverseHistory : [],
   };
 }
 
@@ -589,7 +417,37 @@ export function readStore(): PersistedData {
   return cache;
 }
 
+// Compatibility cleanup for old stores and backup archives. Keep this list
+// explicit so optional shared settings, such as output recovery, stay intact.
+const RETIRED_SETTING_KEYS = new Set<string>([
+  "autoBackupEnabled", "autoBackupIntervalHours", "autoBackupRetentionCount",
+  "autoBackupIncludeImages", "autoBackupAssetPolicyVersion",
+  "promptTemplates",
+  "translateProvider", "baiduAppId", "baiduSecret",
+  "translateAiApiUrl", "translateAiApiKey", "translateAiModel",
+  "visionApiUrl", "visionApiKey", "visionApiModel", "visionSystemPrompt", "proxyForAi",
+  "reversePromptTemplates", "reversePromptTemplatesV45",
+  "reverseConvertDshEnabled", "reverseConvertDshMode",
+  "reverseConvertPromptPresets", "reverseConvertPromptPresetId",
+  "comicAnalyzePromptTemplates", "comicAnalyzePromptTemplate",
+  "reversePromptMode", "reversePromptTemplateVersion", "mcpForReverse",
+  "convertApiUrl", "convertApiKey", "convertApiModel", "convertSystemPrompt",
+  "convertMode", "convertPromptTemplateVersion", "convertPromptTemplates",
+  "convertPromptTemplatesV45", "mcpForConvert",
+  "agentApiProtocol", "agentApiBaseUrl", "agentApiKey", "agentApiModel",
+  "agentProviderName", "agentContextWindow", "agentMaxOutputTokens",
+  "agentAutoCompact", "agentAutoCompactThreshold", "agentVisionEnabled",
+]);
+
+function removeRetiredSettings(settings: AppSettings) {
+  const legacy = settings as AppSettings & Record<string, unknown>;
+  // Legacy configuration imports must not restore retired feature settings.
+  for (const key of RETIRED_SETTING_KEYS) delete legacy[key];
+}
+
 export function writeStore(next: PersistedData) {
+  removeRetiredSettings(next.settings);
+  delete (next as PersistedData & Record<string, unknown>).convertHistory;
   const file = storePath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   rotateBackupsSync(file);
@@ -606,6 +464,7 @@ export function getSetting<K extends SettingKey>(key: K): AppSettings[K] {
 }
 
 export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K]): AppSettings[K] {
+  if (RETIRED_SETTING_KEYS.has(key)) throw new Error("Unknown setting.");
   if (key === "promptSelectionColor" && (typeof value !== "string" || !normalizeRgb(value))) throw new Error("Invalid prompt selection color.");
   if (key === "promptLineColors" && (!Array.isArray(value) || value.length !== 4 || !value.every(color => typeof color === "string" && normalizeRgb(color)))) throw new Error("Invalid prompt line colors.");
   if (key === "fontFamily" && (typeof value !== "string" || value.length > 256)) throw new Error("Invalid font family.");
@@ -671,47 +530,6 @@ export function addHistory(items: HistoryItem[]) {
   // explicitly on their history items.
   data.history = [...items, ...data.history];
   writeStore(data);
-}
-
-function textToolHistoryKey(kind: "convert" | "reverse"): "convertHistory" | "reverseHistory" {
-  return kind === "convert" ? "convertHistory" : "reverseHistory";
-}
-
-export function getTextToolHistory(kind: "convert" | "reverse"): TextToolHistoryItem[] {
-  return readStore()[textToolHistoryKey(kind)];
-}
-
-export function addTextToolHistoryItem(kind: "convert" | "reverse", item: TextToolHistoryItem) {
-  const data = readStore();
-  const key = textToolHistoryKey(kind);
-  data[key] = [item, ...data[key]];
-  writeStore(data);
-}
-
-export function removeTextToolHistoryItem(kind: "convert" | "reverse", id: string) {
-  const data = readStore();
-  const key = textToolHistoryKey(kind);
-  data[key] = data[key].filter((item) => item.id !== id);
-  writeStore(data);
-}
-
-export function clearTextToolHistory(kind: "convert" | "reverse") {
-  const data = readStore();
-  data[textToolHistoryKey(kind)] = [];
-  writeStore(data);
-}
-
-/** Reverse-only: drop a history record once its source image is gone. Unlike
- * pruneMissingHistoryItem, there's no "moved file" search — the source image
- * is an arbitrary user-picked path outside our managed output folders. */
-export function pruneMissingReverseHistoryItem(id: string): boolean {
-  const data = readStore();
-  const item = data.reverseHistory.find((h) => h.id === id);
-  if (!item || !item.sourceImagePath) return false;
-  if (fileExists(item.sourceImagePath)) return false;
-  data.reverseHistory = data.reverseHistory.filter((h) => h.id !== id);
-  writeStore(data);
-  return true;
 }
 
 function sanitizeGroupFolderName(name: string): string {

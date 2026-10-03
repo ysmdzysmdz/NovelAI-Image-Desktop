@@ -1,64 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import { createImageSaveTracker, type ImageSaveNotice } from "../src/image-save-feedback";
-import type {
-  AnlasQuoteRequest,
-  AppSettings,
-  ArtistStyleCatalogResult,
-  ArtistStyleCatalogScope,
-  ArtistStylePreviewResult,
-  ArtistStylePreviewPage,
-  AugmentOptions,
-  BatchExportFile,
-  BatchRedrawRequest,
-  ComicAnalyzeRequest,
-  ComicConvertRequest,
-  ComicConsistencyRequest,
-  ComicGeneratePanelRequest,
-  TagComicExportZipRequest,
-  TagComicGenerateRequest,
-  TagComicReferenceImportRequest,
-  DirectorTool,
-  DataBackupExportRequest,
-  DataBackupImportRequest,
-  DataBackupImportResult,
-  DataBackupInspectResult,
-  DataBackupOperationResult,
-  DataBackupStatus,
-  GenerateExtras,
-  GenerationPreviewEvent,
-  TagSuggestion,
-  GenerateParams,
-  HistoryItem,
-  I2IParams,
-  NAIInpaintModel,
-  SettingKey,
-  TextToolHistoryItem,
-  UpscaleScale,
-  UpdateProgressEvent,
-  StylePromptPreviewImage,
-  ReferencePresetExportRequest,
-  ReferencePresetLibrary,
-  ReferencePresetOperationResult,
-  ReferencePresetSaveRequest,
-  MetadataSnapshotPayload,
-  ResourceDatabaseDownloadResult,
-  ResourceDatabaseId,
-  ResourceDatabaseOverview,
-  ResourceDatabaseProgressEvent,
-} from "../src/types";
-import type { AitagSearchRequest } from "../src/aitag";
-import type { PromptCodexSnapshot } from "../src/prompt-codex";
-import type {
-  AgentEvent,
-  AgentMemory,
-  AgentProviderProbe,
-  AgentSendRequest,
-  AgentSkill,
-  AgentWorkspaceData,
-  TavernCardExportRequest,
-  TavernImageRequest,
-} from "../src/agent/types";
-
+import { createImageSaveTracker, type ImageSaveNotice } from "../src/shared/images/image-save-feedback";
+import type { AnlasQuoteRequest, AppSettings, ArtistStyleCatalogResult, ArtistStyleCatalogScope, ArtistStylePreviewResult, ArtistStylePreviewPage, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, DataBackupImportResult, DataBackupInspectResult, DataBackupOperationResult, DataBackupStatus, GenerateExtras, GenerationPreviewEvent, TagSuggestion, GenerateParams, HistoryItem, I2IParams, NAIInpaintModel, SettingKey, UpscaleScale, UpdateProgressEvent, StylePromptPreviewImage, ReferencePresetExportRequest, ReferencePresetLibrary, ReferencePresetOperationResult, ReferencePresetSaveRequest, MetadataSnapshotPayload, ResourceDatabaseDownloadResult, ResourceDatabaseId, ResourceDatabaseOverview, ResourceDatabaseProgressEvent } from "../src/shared/types";
+import type { AitagSearchRequest } from "../src/features/tags/aitag";
+import type { PromptCodexSnapshot } from "../src/features/prompt-codex/prompt-codex";
 const imageSaves = createImageSaveTracker();
 
 contextBridge.exposeInMainWorld("naiDesktop", {
@@ -93,51 +37,16 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("dataBackup:import", request),
   getDataBackupStatus: (): Promise<DataBackupStatus> =>
     ipcRenderer.invoke("dataBackup:status"),
-  runAutomaticBackup: (workspaceData?: Record<string, string>): Promise<DataBackupOperationResult> =>
-    ipcRenderer.invoke("dataBackup:runAutomatic", workspaceData),
   selectBackupDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke("dataBackup:selectDirectory"),
   openBackupDirectory: (): Promise<{ ok: boolean; message?: string }> =>
     ipcRenderer.invoke("dataBackup:openDirectory"),
-  getAgentWorkspace: () => ipcRenderer.invoke("agent:getWorkspace"),
-  saveTavernWorkspace: (workspace: AgentWorkspaceData) => ipcRenderer.invoke("agent:saveWorkspace", workspace),
-  createAgentConversation: (title?: string) => ipcRenderer.invoke("agent:createConversation", title),
-  selectAgentConversation: (conversationId: string) => ipcRenderer.invoke("agent:selectConversation", conversationId),
-  renameAgentConversation: (conversationId: string, title: string) => ipcRenderer.invoke("agent:renameConversation", conversationId, title),
-  deleteAgentConversation: (conversationId: string) => ipcRenderer.invoke("agent:deleteConversation", conversationId),
-  importAgentFiles: (conversationId: string, sourcePaths?: string[]) => ipcRenderer.invoke("agent:importFiles", conversationId, sourcePaths),
-  deleteAgentAttachment: (conversationId: string, attachmentId: string) => ipcRenderer.invoke("agent:deleteAttachment", conversationId, attachmentId),
-  exportAgentAttachment: (conversationId: string, messageId: string, attachmentId: string) => imageSaves.run(`agent:${conversationId}:${messageId}:${attachmentId}`, "image", () => ipcRenderer.invoke("agent:exportAttachment", conversationId, messageId, attachmentId), 1),
-  sendAgentMessage: (request: AgentSendRequest) => ipcRenderer.invoke("agent:send", request),
-  generateTavernImage: (request: TavernImageRequest) => ipcRenderer.invoke("agent:generateImage", request),
-  importTavernCards: (sourcePaths?: string[]) => ipcRenderer.invoke("agent:importCards", sourcePaths),
-  exportTavernCard: (request: TavernCardExportRequest) => ipcRenderer.invoke("agent:exportCard", request),
-  importTavernVisualAsset: (kind: "avatar" | "background", sourcePath?: string) => ipcRenderer.invoke("agent:importVisual", kind, sourcePath),
-  abortAgentMessage: (conversationId: string) => ipcRenderer.invoke("agent:abort", conversationId),
-  compactAgentConversation: (conversationId: string) => ipcRenderer.invoke("agent:compact", conversationId),
-  respondAgentPermission: (permissionId: string, response: "once" | "always" | "reject") => ipcRenderer.invoke("agent:respondPermission", permissionId, response),
-  upsertAgentSkill: (skill: Partial<AgentSkill> & Pick<AgentSkill, "name" | "instructions">) => ipcRenderer.invoke("agent:upsertSkill", skill),
-  deleteAgentSkill: (skillId: string) => ipcRenderer.invoke("agent:deleteSkill", skillId),
-  upsertAgentMemory: (memory: Partial<AgentMemory> & Pick<AgentMemory, "title" | "content" | "scope">) => ipcRenderer.invoke("agent:upsertMemory", memory),
-  deleteAgentMemory: (memoryId: string) => ipcRenderer.invoke("agent:deleteMemory", memoryId),
-  getAgentRuntimeStatus: () => ipcRenderer.invoke("agent:runtimeStatus"),
-  getAgentPendingPermissions: () => ipcRenderer.invoke("agent:pendingPermissions"),
-  restartAgentRuntime: () => ipcRenderer.invoke("agent:restartRuntime"),
-  discoverAgentModels: (probe: AgentProviderProbe) => ipcRenderer.invoke("agent:discoverModels", probe),
-  getAgentWorkspaceLocation: () => ipcRenderer.invoke("agent:workspaceLocation"),
-  openAgentWorkspaceDirectory: () => ipcRenderer.invoke("agent:openWorkspace"),
-  onAgentEvent: (callback: (event: AgentEvent) => void) => {
-    const listener = (_event: unknown, payload: AgentEvent) => callback(payload);
-    ipcRenderer.on("agent:event", listener);
-    return () => ipcRenderer.removeListener("agent:event", listener);
-  },
   promptCodexCache: (): Promise<PromptCodexSnapshot | null> =>
     ipcRenderer.invoke("promptCodex:cache"),
   promptCodexBundled: (): Promise<PromptCodexSnapshot> =>
     ipcRenderer.invoke("promptCodex:bundled"),
   promptCodexUpdate: (): Promise<PromptCodexSnapshot> =>
     ipcRenderer.invoke("promptCodex:update"),
-  artistLabPickTarget: (sourcePath?: string) => ipcRenderer.invoke("artistLab:pickTarget", sourcePath),
   artistLabSearchArtists: (query?: string, limit?: number) =>
     ipcRenderer.invoke("artistLab:searchArtists", query, limit),
   artistLabPopularArtists: (limit?: number, force?: boolean) =>
@@ -151,35 +60,13 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   artistLabSelectedArtists: (requestId: string, count: number) => ipcRenderer.invoke("artistLab:selectedArtists", requestId, count),
   artistLabArtistTotal: (force = false) => ipcRenderer.invoke("artistLab:artistTotal", force),
   artistLabCancelArtistSync: (requestId: string) => ipcRenderer.invoke("artistLab:cancelSync", requestId),
-  onArtistPoolSyncProgress: (callback: (progress: import("../src/artist-lab").ArtistPoolSyncProgress) => void) => {
-    const listener = (_event: unknown, progress: import("../src/artist-lab").ArtistPoolSyncProgress) => callback(progress);
+  onArtistPoolSyncProgress: (callback: (progress: import("../src/features/artists/artist-lab").ArtistPoolSyncProgress) => void) => {
+    const listener = (_event: unknown, progress: import("../src/features/artists/artist-lab").ArtistPoolSyncProgress) => callback(progress);
     ipcRenderer.on("artistLab:syncProgress", listener);
     return () => ipcRenderer.removeListener("artistLab:syncProgress", listener);
   },
   artistLabArtistRanking: (page?: number, pageSize?: number, query?: string, force?: boolean) =>
     ipcRenderer.invoke("artistLab:artistRanking", page, pageSize, query, force),
-  artistLabScoreImages: (
-    mode: "high" | "light",
-    targetPath: string,
-    candidatePath: string,
-  ) =>
-    ipcRenderer.invoke(
-      "artistLab:scoreImages",
-      mode,
-      targetPath,
-      candidatePath,
-    ),
-  artistLabModelStatus: (mode: "high" | "light") =>
-    ipcRenderer.invoke("artistLab:modelStatus", mode),
-  artistLabDiscoverSimilar: (
-    mode: "high" | "light",
-    targetPath: string,
-    offset?: number,
-    scanCount?: number,
-    shortlist?: number,
-    force?: boolean,
-  ) => ipcRenderer.invoke("artistLab:discoverSimilar", mode, targetPath, offset, scanCount, shortlist, force),
-  artistLabClearModels: () => ipcRenderer.invoke("artistLab:clearModels"),
   artistLabStylePreview: (tag: string) =>
     ipcRenderer.invoke("artistLab:stylePreview", tag) as Promise<ArtistStylePreviewResult | null>,
   artistLabStylePreviewPage: (tag: string, page = 1, pageSize = 12) =>
@@ -198,16 +85,16 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("aitag:cache-image", url, retentionDays, force),
   aitagCacheStats: () => ipcRenderer.invoke("aitag:cache-stats"),
   aitagClearCache: () => ipcRenderer.invoke("aitag:clear-cache"),
-  onlineGallerySearch: (request: import("../src/online-gallery").OnlineGallerySearchRequest) =>
+  onlineGallerySearch: (request: import("../src/features/online-gallery/online-gallery").OnlineGallerySearchRequest) =>
     ipcRenderer.invoke("online-gallery:search", request),
-  onlineGalleryDetail: (request: import("../src/online-gallery").OnlineGalleryDetailRequest) =>
+  onlineGalleryDetail: (request: import("../src/features/online-gallery/online-gallery").OnlineGalleryDetailRequest) =>
     ipcRenderer.invoke("online-gallery:detail", request),
-  downloadOnlineGalleryImages: (request: import("../src/online-gallery").OnlineGalleryDownloadRequest) =>
+  downloadOnlineGalleryImages: (request: import("../src/features/online-gallery/online-gallery").OnlineGalleryDownloadRequest) =>
     imageSaves.run(`gallery:${request.source}:${request.itemId}:${request.images.map(item => item.id).join(",")}`, "download", () => ipcRenderer.invoke("online-gallery:download-images", request), request.images.length),
   selectOnlineGalleryDownloadDir: () => ipcRenderer.invoke("online-gallery:select-download-dir"),
   onlineGalleryClearDataCache: () => ipcRenderer.invoke("online-gallery:clear-data-cache"),
   onlineGalleryCacheImage: (
-    source: import("../src/online-gallery").OnlineGallerySourceId,
+    source: import("../src/features/online-gallery/online-gallery").OnlineGallerySourceId,
     url: string,
     retentionDays?: number,
     force?: boolean,
@@ -229,11 +116,10 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.on("nai:generationPreview", listener);
     return () => ipcRenderer.removeListener("nai:generationPreview", listener);
   },
-  generateArtistLab: (
+  generateArtistStringDraw: (
     params: GenerateParams,
     extras: GenerateExtras,
-    mode: "target" | "random" | "v5-random",
-  ) => ipcRenderer.invoke("nai:generateArtistLab", params, extras, mode),
+  ) => ipcRenderer.invoke("nai:generateArtistStringDraw", params, extras),
   artistLabPromoteFavorite: (item: HistoryItem) =>
     ipcRenderer.invoke("artistLab:promoteFavorite", item),
   artistLabListPromotedFavorites: () =>
@@ -250,8 +136,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     i2i: I2IParams,
     extras: GenerateExtras,
   ) => ipcRenderer.invoke("nai:generateI2I", params, i2i, extras),
-  redrawImage: (request: BatchRedrawRequest) =>
-    ipcRenderer.invoke("nai:redrawImage", request),
   inpaint: (
     params: GenerateParams,
     inpaintModel: NAIInpaintModel,
@@ -272,48 +156,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   augmentImage: (tool: DirectorTool, options: AugmentOptions) =>
     ipcRenderer.invoke("nai:augment", tool, options),
   cancel: () => ipcRenderer.invoke("nai:cancel"),
-  reversePrompt: (
-    imageBase64: string,
-    mode: string,
-    scope?: string,
-    hint?: string,
-    knownCharacter?: boolean,
-    templateVersion?: string,
-  ) =>
-    ipcRenderer.invoke(
-      "nai:reversePrompt",
-      imageBase64,
-      mode,
-      scope,
-      hint,
-      knownCharacter,
-      templateVersion,
-    ),
-  convertPrompt: (text: string, mode: string, knownCharacter?: boolean, templateVersion?: string) =>
-    ipcRenderer.invoke("nai:convertPrompt", text, mode, knownCharacter, templateVersion),
-  comicAnalyzeScript: (request: ComicAnalyzeRequest) =>
-    ipcRenderer.invoke("comic:analyzeScript", request),
-  comicConvertPanels: (request: ComicConvertRequest) =>
-    ipcRenderer.invoke("comic:convertPanels", request),
-  comicCheckConsistency: (request: ComicConsistencyRequest) =>
-    ipcRenderer.invoke("comic:checkConsistency", request),
-  comicReverseAsset: (
-    imageBase64: string,
-    mode: string,
-    scope?: string,
-    hint?: string,
-    knownCharacter?: boolean,
-  ) =>
-    ipcRenderer.invoke(
-      "comic:reverseAsset",
-      imageBase64,
-      mode,
-      scope,
-      hint,
-      knownCharacter,
-    ),
-  comicGeneratePanel: (request: ComicGeneratePanelRequest) =>
-    ipcRenderer.invoke("comic:generatePanel", request),
   tagComicGenerateCandidate: (request: TagComicGenerateRequest) =>
     ipcRenderer.invoke("tagComic:generateCandidate", request),
   tagComicImportReference: (request: TagComicReferenceImportRequest) =>
@@ -322,12 +164,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("tagComic:deleteReference", projectId, referenceId),
   tagComicExportSelectedZip: (request: TagComicExportZipRequest) =>
     ipcRenderer.invoke("tagComic:exportSelectedZip", request),
-  getAiCallLog: () => ipcRenderer.invoke("ai:getLog"),
-  clearAiCallLog: () => ipcRenderer.invoke("ai:clearLog"),
-  getReverseTemplateDefaults: () =>
-    ipcRenderer.invoke("settings:getReverseDefaults"),
-  listAiModels: (kind: "reverse" | "convert" | "translate") =>
-    ipcRenderer.invoke("nai:listModels", kind),
   testTagServer: (query: string) =>
     ipcRenderer.invoke("nai:testTagServer", query),
   suggestTags: (model: string, prompt: string) =>
@@ -410,20 +246,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("storage:renameItem", id, name),
   openInExplorer: (targetPath: string) =>
     ipcRenderer.invoke("storage:open", targetPath),
-  getConvertHistory: () => ipcRenderer.invoke("texttool:getConvertHistory"),
-  addConvertHistoryItem: (item: TextToolHistoryItem) =>
-    ipcRenderer.invoke("texttool:addConvertHistoryItem", item),
-  deleteConvertHistoryItem: (id: string) =>
-    ipcRenderer.invoke("texttool:deleteConvertHistoryItem", id),
-  clearConvertHistory: () => ipcRenderer.invoke("texttool:clearConvertHistory"),
-  getReverseHistory: () => ipcRenderer.invoke("texttool:getReverseHistory"),
-  addReverseHistoryItem: (item: TextToolHistoryItem) =>
-    ipcRenderer.invoke("texttool:addReverseHistoryItem", item),
-  deleteReverseHistoryItem: (id: string) =>
-    ipcRenderer.invoke("texttool:deleteReverseHistoryItem", id),
-  clearReverseHistory: () => ipcRenderer.invoke("texttool:clearReverseHistory"),
-  pruneMissingReverseHistoryItem: (id: string) =>
-    ipcRenderer.invoke("texttool:pruneMissingReverseHistoryItem", id),
   selectOutputDir: () => ipcRenderer.invoke("storage:selectDir"),
   openImage: (filePathOrUrl: string) => ipcRenderer.invoke("image:open", filePathOrUrl),
   startImageDrag: (filePath: string) =>
@@ -518,7 +340,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.on("app:updateEvent", listener);
     return () => ipcRenderer.removeListener("app:updateEvent", listener);
   },
-  openPresetImagePreview: (request: import("../src/preset-image-preview").PresetImagePreviewRequest) => ipcRenderer.invoke("presetImagePreview:open", request),
+  openPresetImagePreview: (request: import("../src/shared/images/preset-image-preview").PresetImagePreviewRequest) => ipcRenderer.invoke("presetImagePreview:open", request),
   setTitleBarOverlay: (options: { symbolColor: string; height: number }) => ipcRenderer.invoke("window:setTitleBarOverlay", options),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   maximize: () => ipcRenderer.invoke("window:maximize"),

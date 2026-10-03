@@ -1,4 +1,4 @@
-import type { AppLanguage, ResourceDatabaseId, ResourceDatabaseProgressEvent } from "../../types";
+import type { AppLanguage, ResourceDatabaseId, ResourceDatabaseProgressEvent } from "../../shared/types";
 
 const EN = {
   title: "Models & resource libraries", subtitle: "Resource paths and replaceable local completion databases. User images are never treated as cache.", localModel: "Local ONNX tagger model", unavailable: "Not configured (local ONNX tagger is not connected in this version)", dataPath: "Data storage path", loading: "Loading…",

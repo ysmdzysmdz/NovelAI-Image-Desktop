@@ -30,7 +30,7 @@ export function isInstallationDataPath(directory: string, installDirectory: stri
 }
 
 export function outputProtectionMessage(paths: string[]): string {
-  return `更新已停止：以下用户数据目录位于软件安装目录内，更新会清理该位置。请先把文件复制到安装目录以外，核对图片完整，再在设置中更改输出/下载目录后重试。安装目录下的旧 outputs / LangbaiWorkspace 也需保存到外部并移出安装目录；酒馆可先导出工作区。原文件未移动或删除。\n${[...new Set(paths)].join('\n')}`;
+  return `更新已停止：以下用户数据目录位于软件安装目录内，更新会清理该位置。请先把文件复制到安装目录以外，核对图片完整，再在设置中更改输出/下载目录后重试。安装目录下的旧 outputs / LangbaiWorkspace 也需保存到外部并移出安装目录。原文件未移动或删除。\n${[...new Set(paths)].join('\n')}`;
 }
 
 export function assertSafeDataDirectory(directory: string, installDirectory: string): void {

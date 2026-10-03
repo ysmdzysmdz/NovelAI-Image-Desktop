@@ -1,5 +1,5 @@
-import { galleryImageHeaders, validateGalleryImage, MAX_GALLERY_IMAGE_BYTES } from "../../src/gallery-download";
-import { quickCatalogNavigation, quickResolveCollection, quickCollectionType, quickCategories, quickLink, quickMatch, quickSafe, quickSourceUrl } from "../../src/quicktag";
+import { galleryImageHeaders, validateGalleryImage, MAX_GALLERY_IMAGE_BYTES } from "../../src/features/online-gallery/gallery-download";
+import { quickCatalogNavigation, quickResolveCollection, quickCollectionType, quickCategories, quickLink, quickMatch, quickSafe, quickSourceUrl } from "../../src/features/tags/quicktag";
 import axios, { type AxiosRequestConfig } from "axios";
 import { createHash } from "crypto";
 import { dialog } from "electron";
@@ -15,13 +15,13 @@ import type {
   OnlineGalleryPage,
   OnlineGallerySearchRequest,
   OnlineGalleryTagGroups,
-} from "../../src/online-gallery";
+} from "../../src/features/online-gallery/online-gallery";
 import {
   DEFAULT_GELBOORU_API_KEY,
   DEFAULT_GELBOORU_USER_ID,
   emptyOnlineGalleryTagGroups,
   splitOnlineGalleryTags,
-} from "../../src/online-gallery";
+} from "../../src/features/online-gallery/online-gallery";
 import { proxyConfig } from "./proxy";
 import { getSettings, setSetting } from "./store";
 

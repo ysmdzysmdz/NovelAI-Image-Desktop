@@ -18,16 +18,8 @@ import type {
   ReferencePreset,
   StylePromptPreset,
   StylePromptPreviewImage,
-  TextToolHistoryItem,
-} from "../../src/types";
-import type {
-  AgentAttachment,
-  AgentConversation,
-  AgentMessage,
-  AgentToolExecution,
-  AgentWorkspaceData,
-} from "../../src/agent/types";
-import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS } from "../../src/types";
+} from "../../src/shared/types";
+import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS } from "../../src/shared/types";
 import {
   defaultSettings,
   readStore,
@@ -48,13 +40,7 @@ import {
   stylePromptPreviewDirectory,
 } from "./style-preset-images";
 import { toLocalMediaUrl } from "./local-media-protocol";
-import { positivePromptPresetStorageId } from "../../src/positive-prompt-presets";
-import {
-  agentAttachmentsDirectory,
-  mergeImportedAgentWorkspace,
-  readAgentWorkspace,
-} from "./agent-store";
-
+import { positivePromptPresetStorageId } from "../../src/features/presets/positive-prompt-presets";
 const FORMAT = "langbai-novelai-studio-backup";
 const FORMAT_VERSION = 1;
 const MAX_JSON_BYTES = 128 * 1024 * 1024;
@@ -62,9 +48,7 @@ const MAX_ASSET_BYTES = 256 * 1024 * 1024;
 const ALL_CATEGORIES: DataBackupCategory[] = [
   "configuration",
   "apiCredentials",
-  "agentWorkspace",
   "artistLibrary",
-  "textHistory",
   "referencePresets",
   "promptPresets",
   "workspaceData",
@@ -74,14 +58,6 @@ const API_SETTING_KEYS: Array<keyof AppSettings> = [
   "imageBaseUrl",
   "allowCustomEndpoint",
   "allowCustomEndpointFallback",
-  "visionApiUrl",
-  "visionApiKey",
-  "visionApiModel",
-  "visionSystemPrompt",
-  "convertApiUrl",
-  "convertApiKey",
-  "convertApiModel",
-  "convertSystemPrompt",
   "tagServerEnabled",
   "tagServerUrl",
   "tagServerApiKey",
@@ -89,28 +65,10 @@ const API_SETTING_KEYS: Array<keyof AppSettings> = [
   "tagServerCommand",
   "tagServerArgs",
   "tagServerTool",
+  "mcpForAutocomplete",
   "mcpForCapsule",
-  "mcpForReverse",
-  "mcpForConvert",
-  "agentApiProtocol",
-  "agentApiBaseUrl",
-  "agentApiKey",
-  "agentApiModel",
-  "agentProviderName",
-  "agentContextWindow",
-  "agentMaxOutputTokens",
-  "agentAutoCompact",
-  "agentAutoCompactThreshold",
-  "agentVisionEnabled",
-  "translateProvider",
-  "baiduAppId",
-  "baiduSecret",
-  "translateAiApiUrl",
-  "translateAiApiKey",
-  "translateAiModel",
 ];
 const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
-  "promptTemplates",
   "stylePromptPresets",
   "stylePromptPresetGroups",
   "positivePromptPresets",
@@ -130,10 +88,6 @@ type PortableHistoryItem = Omit<HistoryItem, "filePath" | "fileUrl"> & {
   asset?: AssetReference;
 };
 
-type PortableTextHistoryItem = TextToolHistoryItem & {
-  sourceAsset?: AssetReference;
-};
-
 type PortableReferencePreset = Omit<ReferencePreset, "filePath" | "fileUrl"> & {
   asset?: AssetReference;
 };
@@ -148,28 +102,6 @@ type PortableStylePreset = Omit<StylePromptPreset, "previewImages"> & {
 
 type PortablePositivePromptPreset = Omit<PositivePromptPreset, "previewImages"> & {
   previewImages: PortableStylePreview[];
-};
-
-type PortableAgentAttachment = Omit<AgentAttachment, "filePath" | "fileUrl"> & {
-  asset?: AssetReference;
-};
-
-type PortableAgentToolExecution = Omit<AgentToolExecution, "generatedImages"> & {
-  generatedImages?: PortableAgentAttachment[];
-};
-
-type PortableAgentMessage = Omit<AgentMessage, "attachments" | "tools"> & {
-  attachments: PortableAgentAttachment[];
-  tools: PortableAgentToolExecution[];
-};
-
-type PortableAgentConversation = Omit<AgentConversation, "messages" | "draftAttachments"> & {
-  messages: PortableAgentMessage[];
-  draftAttachments: PortableAgentAttachment[];
-};
-
-type PortableAgentWorkspace = Omit<AgentWorkspaceData, "conversations"> & {
-  conversations: PortableAgentConversation[];
 };
 
 type BackupManifest = {
@@ -268,9 +200,8 @@ async function addAsset(
   zip: JSZip,
   filePath: string | undefined,
   assetByHash: Map<string, AssetReference>,
-  includeAssets: boolean,
 ): Promise<AssetReference | undefined> {
-  if (!includeAssets || !filePath) return undefined;
+  if (!filePath) return undefined;
   let bytes: Buffer;
   try {
     const stat = await fs.stat(filePath);
@@ -297,74 +228,16 @@ async function addAsset(
   return reference;
 }
 
-async function portableAgentAttachment(
-  attachment: AgentAttachment,
-  zip: JSZip,
-  assetByHash: Map<string, AssetReference>,
-  includeAssets: boolean,
-): Promise<PortableAgentAttachment> {
-  const { filePath: _filePath, fileUrl: _fileUrl, ...metadata } = cloneJson(attachment);
-  return {
-    ...metadata,
-    asset: await addAsset(zip, attachment.filePath, assetByHash, includeAssets),
-  };
-}
-
-async function portableAgentWorkspace(
-  workspace: AgentWorkspaceData,
-  zip: JSZip,
-  assetByHash: Map<string, AssetReference>,
-  includeAssets: boolean,
-): Promise<PortableAgentWorkspace> {
-  const conversations: PortableAgentConversation[] = [];
-  for (const conversation of workspace.conversations) {
-    const messages: PortableAgentMessage[] = [];
-    for (const message of conversation.messages) {
-      const attachments = await Promise.all(message.attachments.map((attachment) =>
-        portableAgentAttachment(attachment, zip, assetByHash, includeAssets)));
-      const tools: PortableAgentToolExecution[] = [];
-      for (const tool of message.tools) {
-        tools.push({
-          ...cloneJson(tool),
-          ...(tool.generatedImages?.length
-            ? {
-                generatedImages: await Promise.all(tool.generatedImages.map((attachment) =>
-                  portableAgentAttachment(attachment, zip, assetByHash, includeAssets))),
-              }
-            : {}),
-        });
-      }
-      messages.push({ ...cloneJson(message), attachments, tools });
-    }
-    conversations.push({
-      ...cloneJson(conversation),
-      // OpenCode session ids are private runtime handles backed by a separate
-      // local database. Imported chats intentionally create a fresh session
-      // and use the stored transcript as handoff context.
-      runtimeSessionId: undefined,
-      messages,
-      draftAttachments: await Promise.all(conversation.draftAttachments.map((attachment) =>
-        portableAgentAttachment(attachment, zip, assetByHash, includeAssets))),
-      status: "idle",
-    });
-  }
-  return {
-    ...cloneJson(workspace),
-    conversations,
-  };
-}
-
 async function portableHistory(
   item: HistoryItem,
   zip: JSZip,
   assetByHash: Map<string, AssetReference>,
-  includeAssets: boolean,
 ): Promise<PortableHistoryItem> {
   const { fileUrl: _fileUrl, ...stored } = cloneJson(item);
   return {
     ...stored,
     filePath: "",
-    asset: await addAsset(zip, item.filePath, assetByHash, includeAssets),
+    asset: await addAsset(zip, item.filePath, assetByHash),
   };
 }
 
@@ -372,11 +245,10 @@ async function portableFavorite(
   favorite: unknown,
   zip: JSZip,
   assetByHash: Map<string, AssetReference>,
-  includeAssets: boolean,
 ) {
   const cloned = cloneJson(favorite) as Record<string, unknown>;
   const image = cloned?.image as HistoryItem | undefined;
-  if (image?.filePath) cloned.image = await portableHistory(image, zip, assetByHash, includeAssets);
+  if (image?.filePath) cloned.image = await portableHistory(image, zip, assetByHash);
   return cloned;
 }
 
@@ -462,13 +334,11 @@ function summary(category: DataBackupCategory, items = 0, bytes = 0): DataBackup
 async function buildArchive(
   requestedCategories: DataBackupCategory[],
   workspaceData?: Record<string, string>,
-  options: { includeAssets?: boolean } = {},
 ): Promise<BuiltArchive> {
   const categories = sanitizeCategories(requestedCategories);
   const selected = new Set(categories);
   const zip = new JSZip();
   const data = readStore();
-  const includeAssets = options.includeAssets !== false;
   const assetByHash = new Map<string, AssetReference>();
   const summaries: DataBackupCategorySummary[] = [];
 
@@ -493,53 +363,13 @@ async function buildArchive(
     summaries.push(summary("apiCredentials", API_SETTING_KEYS.length + (data.token ? 1 : 0)));
   }
 
-  if (selected.has("agentWorkspace")) {
-    const workspace = await portableAgentWorkspace(
-      readAgentWorkspace(),
-      zip,
-      assetByHash,
-      includeAssets,
-    );
-    zip.file("data/agent-workspace.json", JSON.stringify(workspace));
-    const attachments = workspace.conversations.flatMap((conversation) => [
-      ...conversation.draftAttachments,
-      ...conversation.messages.flatMap((message) => [
-        ...message.attachments,
-        ...message.tools.flatMap((tool) => tool.generatedImages ?? []),
-      ]),
-    ]);
-    summaries.push(summary(
-      "agentWorkspace",
-      workspace.conversations.length
-        + workspace.characters.length
-        + workspace.personas.length
-        + workspace.lorebooks.length
-        + workspace.samplerPresets.length,
-      attachments.reduce((total, attachment) => total + (attachment.asset?.bytes ?? 0), 0),
-    ));
-  }
-
-  if (selected.has("textHistory")) {
-    const reverse: PortableTextHistoryItem[] = [];
-    for (const item of data.reverseHistory) {
-      reverse.push({
-        ...cloneJson(item),
-        sourceImagePath: item.sourceImagePath ? "" : undefined,
-        sourceAsset: await addAsset(zip, item.sourceImagePath, assetByHash, includeAssets),
-      });
-    }
-    const payload = { convert: data.convertHistory, reverse };
-    zip.file("data/text-history.json", JSON.stringify(payload));
-    summaries.push(summary("textHistory", data.convertHistory.length + reverse.length));
-  }
-
   if (selected.has("artistLibrary")) {
     const library = await loadArtistFavoriteLibrary(app.getPath("userData"));
     const collections: Record<string, unknown[]> = {};
     for (const collection of ARTIST_FAVORITE_COLLECTIONS) {
       collections[collection] = [];
       for (const favorite of library.collections[collection]) {
-        collections[collection].push(await portableFavorite(favorite, zip, assetByHash, includeAssets));
+        collections[collection].push(await portableFavorite(favorite, zip, assetByHash));
       }
     }
     zip.file("data/artist-library.json", JSON.stringify({ ...library, collections }));
@@ -556,7 +386,7 @@ async function buildArchive(
       const { filePath: _filePath, fileUrl: _fileUrl, ...stored } = cloneJson(preset);
       presets.push({
         ...stored,
-        asset: await addAsset(zip, preset.filePath, assetByHash, includeAssets),
+        asset: await addAsset(zip, preset.filePath, assetByHash),
       });
     }
     zip.file("data/reference-presets.json", JSON.stringify({ groups: library.groups, presets }));
@@ -575,7 +405,7 @@ async function buildArchive(
         const { filePath: _filePath, fileUrl: _fileUrl, ...stored } = cloneJson(preview);
         previewImages.push({
           ...stored,
-          asset: await addAsset(zip, preview.filePath, assetByHash, includeAssets),
+          asset: await addAsset(zip, preview.filePath, assetByHash),
         });
       }
       const { previewImages: _previews, ...storedPreset } = cloneJson(preset);
@@ -588,14 +418,13 @@ async function buildArchive(
         const { filePath: _filePath, fileUrl: _fileUrl, ...stored } = cloneJson(preview);
         previewImages.push({
           ...stored,
-          asset: await addAsset(zip, preview.filePath, assetByHash, includeAssets),
+          asset: await addAsset(zip, preview.filePath, assetByHash),
         });
       }
       const { previewImages: _previews, ...storedPreset } = cloneJson(preset);
       positivePrompts.push({ ...storedPreset, stylePrompt: preset.stylePrompt ?? "", previewImages });
     }
     const payload = {
-      promptTemplates: data.settings.promptTemplates ?? [],
       stylePromptPresetGroups: data.settings.stylePromptPresetGroups ?? [],
       stylePromptPresets: styles,
       positivePromptPresets: positivePrompts,
@@ -603,7 +432,7 @@ async function buildArchive(
     zip.file("data/prompt-presets.json", JSON.stringify(payload));
     summaries.push(summary(
       "promptPresets",
-      payload.promptTemplates.length + styles.length + positivePrompts.length,
+      styles.length + positivePrompts.length,
     ));
   }
 
@@ -660,14 +489,13 @@ async function saveBuiltArchive(filePath: string, built: BuiltArchive) {
 }
 
 async function createInternalBackup(
-  prefix: "auto" | "before-import" | "manual",
+  prefix: "before-import" | "manual",
   workspaceData?: Record<string, string>,
   categories = ALL_CATEGORIES,
-  options: { includeAssets?: boolean } = {},
 ) {
   const directory = configuredBackupDirectory();
   await fs.mkdir(directory, { recursive: true });
-  const built = await buildArchive(categories, workspaceData, options);
+  const built = await buildArchive(categories, workspaceData);
   return saveBuiltArchive(
     path.join(directory, `${prefix}-${stampForFile()}.naisbackup`),
     built,
@@ -677,11 +505,11 @@ async function createInternalBackup(
 export async function exportDataBackup(
   request: DataBackupExportRequest,
 ): Promise<DataBackupOperationResult> {
+  if (request.destination !== undefined && request.destination !== "dialog" && request.destination !== "internal") {
+    return { ok: false, message: "不支持的备份目标。" };
+  }
   const categories = sanitizeCategories(request.categories);
   if (!categories.length) return { ok: false, message: "请至少选择一类数据。" };
-  if (request.destination === "automatic") {
-    return createInternalBackup("auto", request.workspaceData, categories);
-  }
   if (request.destination === "internal") {
     return createInternalBackup("manual", request.workspaceData, categories);
   }
@@ -787,116 +615,6 @@ async function readAsset(zip: JSZip, value: unknown) {
   return { bytes, reference: value };
 }
 
-async function restoreAgentAttachment(
-  zip: JSZip,
-  raw: PortableAgentAttachment,
-  restoredByHash: Map<string, { filePath: string; fileUrl: string }>,
-  counters: { count: number; skipped: number; renamed: number },
-): Promise<AgentAttachment | null> {
-  const asset = await readAsset(zip, raw.asset);
-  if (!asset) {
-    counters.skipped += 1;
-    return null;
-  }
-  let restored = restoredByHash.get(asset.reference.sha256);
-  if (!restored) {
-    const directory = path.join(agentAttachmentsDirectory(), "restored");
-    await fs.mkdir(directory, { recursive: true });
-    const extension = /^\.[a-z0-9]{1,8}$/i.test(path.extname(asset.reference.originalName))
-      ? path.extname(asset.reference.originalName).toLowerCase()
-      : ".bin";
-    let filePath = path.join(directory, `${asset.reference.sha256}${extension}`);
-    const existingHash = await sha256File(filePath);
-    if (existingHash !== asset.reference.sha256) {
-      if (existingHash) {
-        const destination = await uniqueDestination(directory, `${asset.reference.sha256}${extension}`);
-        filePath = destination.filePath;
-        if (destination.renamed) counters.renamed += 1;
-      } else {
-        await fs.rm(filePath, { force: true }).catch(() => undefined);
-      }
-      await atomicWrite(filePath, asset.bytes);
-      counters.count += 1;
-    }
-    restored = {
-      filePath,
-      fileUrl: toLocalMediaUrl(filePath),
-    };
-    restoredByHash.set(asset.reference.sha256, restored);
-  }
-  return {
-    id: typeof raw.id === "string" && raw.id ? raw.id : randomUUID(),
-    name: safeFileName(raw.name || asset.reference.originalName, "attachment"),
-    mime: typeof raw.mime === "string" ? raw.mime : "application/octet-stream",
-    size: asset.bytes.length,
-    kind: ["image", "document", "text", "other"].includes(String(raw.kind))
-      ? raw.kind
-      : "other",
-    filePath: restored.filePath,
-    fileUrl: restored.fileUrl,
-    ...(Number.isFinite(Number(raw.width)) ? { width: Math.max(1, Math.trunc(Number(raw.width))) } : {}),
-    ...(Number.isFinite(Number(raw.height)) ? { height: Math.max(1, Math.trunc(Number(raw.height))) } : {}),
-    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
-  };
-}
-
-async function restoreAgentWorkspace(
-  zip: JSZip,
-  raw: PortableAgentWorkspace,
-  counters: { count: number; skipped: number; renamed: number },
-) {
-  const restoredByHash = new Map<string, { filePath: string; fileUrl: string }>();
-  const conversations: AgentConversation[] = [];
-  for (const portableConversation of Array.isArray(raw?.conversations) ? raw.conversations : []) {
-    if (!portableConversation || typeof portableConversation.id !== "string") continue;
-    const messages: AgentMessage[] = [];
-    for (const portableMessage of Array.isArray(portableConversation.messages) ? portableConversation.messages : []) {
-      if (!portableMessage || typeof portableMessage.id !== "string") continue;
-      const attachments = (await Promise.all((portableMessage.attachments ?? []).map((attachment) =>
-        restoreAgentAttachment(zip, attachment, restoredByHash, counters))))
-        .filter((attachment): attachment is AgentAttachment => Boolean(attachment));
-      const tools: AgentToolExecution[] = [];
-      for (const portableTool of Array.isArray(portableMessage.tools) ? portableMessage.tools : []) {
-        const generatedImages = (await Promise.all((portableTool.generatedImages ?? []).map((attachment) =>
-          restoreAgentAttachment(zip, attachment, restoredByHash, counters))))
-          .filter((attachment): attachment is AgentAttachment => Boolean(attachment));
-        const { generatedImages: _portableImages, ...tool } = cloneJson(portableTool);
-        tools.push({
-          ...tool,
-          ...(generatedImages.length ? { generatedImages } : {}),
-        } as AgentToolExecution);
-      }
-      const { attachments: _portableAttachments, tools: _portableTools, ...message } = cloneJson(portableMessage);
-      messages.push({ ...message, attachments, tools } as AgentMessage);
-    }
-    const draftAttachments = (await Promise.all((portableConversation.draftAttachments ?? []).map((attachment) =>
-      restoreAgentAttachment(zip, attachment, restoredByHash, counters))))
-      .filter((attachment): attachment is AgentAttachment => Boolean(attachment));
-    const {
-      messages: _portableMessages,
-      draftAttachments: _portableDrafts,
-      runtimeSessionId: _runtimeSessionId,
-      ...conversation
-    } = cloneJson(portableConversation);
-    conversations.push({
-      ...conversation,
-      messages,
-      draftAttachments,
-      status: "idle",
-    } as AgentConversation);
-  }
-  const incoming: AgentWorkspaceData = {
-    ...cloneJson(raw),
-    conversations,
-    skills: Array.isArray(raw?.skills) ? cloneJson(raw.skills) : [],
-    memories: Array.isArray(raw?.memories) ? cloneJson(raw.memories) : [],
-  } as AgentWorkspaceData;
-  const merged = mergeImportedAgentWorkspace(incoming);
-  counters.count += merged.imported;
-  counters.skipped += merged.skipped;
-  counters.renamed += merged.renamed;
-}
-
 async function historyHashIndex(items: HistoryItem[]) {
   const index = new Map<string, HistoryItem>();
   for (const item of items) {
@@ -984,55 +702,6 @@ function uniqueLabel(existing: Set<string>, requested: string) {
   while (existing.has(candidate.toLocaleLowerCase())) candidate = `${base} (${index++})`;
   existing.add(candidate.toLocaleLowerCase());
   return { value: candidate, renamed: candidate !== base };
-}
-
-function textHistoryIdentity(item: TextToolHistoryItem) {
-  return [item.createdAt, item.mode, item.input, item.result].join("\u241f");
-}
-
-async function restoreTextHistory(
-  zip: JSZip,
-  payload: { convert?: TextToolHistoryItem[]; reverse?: PortableTextHistoryItem[] },
-  store: PersistedData,
-  outputDir: string,
-  counters: { count: number; skipped: number; renamed: number },
-) {
-  const merge = (existing: TextToolHistoryItem[], incoming: TextToolHistoryItem[]) => {
-    const identities = new Set(existing.map(textHistoryIdentity));
-    const ids = new Set(existing.map((item) => item.id));
-    for (const raw of incoming) {
-      if (!raw || typeof raw.input !== "string" || typeof raw.result !== "string") continue;
-      if (identities.has(textHistoryIdentity(raw))) {
-        counters.skipped += 1;
-        continue;
-      }
-      const item = cloneJson(raw);
-      if (!item.id || ids.has(item.id)) item.id = randomUUID();
-      ids.add(item.id);
-      identities.add(textHistoryIdentity(item));
-      existing.push(item);
-      counters.count += 1;
-    }
-  };
-  merge(store.convertHistory, Array.isArray(payload.convert) ? payload.convert : []);
-  const restoredReverse: TextToolHistoryItem[] = [];
-  for (const raw of Array.isArray(payload.reverse) ? payload.reverse : []) {
-    const item = cloneJson(raw) as PortableTextHistoryItem;
-    delete item.sourceAsset;
-    if (raw.sourceAsset) {
-      const asset = await readAsset(zip, raw.sourceAsset);
-      if (asset) {
-        const directory = path.join(outputDir, "Imported sources");
-        await fs.mkdir(directory, { recursive: true });
-        const destination = await uniqueDestination(directory, asset.reference.originalName);
-        await atomicWrite(destination.filePath, asset.bytes);
-        item.sourceImagePath = destination.filePath;
-        if (destination.renamed) counters.renamed += 1;
-      }
-    }
-    restoredReverse.push(item);
-  }
-  merge(store.reverseHistory, restoredReverse);
 }
 
 async function restoreArtistLibrary(
@@ -1152,7 +821,6 @@ async function restoreStylePreviews(
 async function restorePromptPresets(
   zip: JSZip,
   payload: {
-    promptTemplates?: AppSettings["promptTemplates"];
     stylePromptPresetGroups?: string[];
     stylePromptPresets?: PortableStylePreset[];
     positivePromptPresets?: PortablePositivePromptPreset[];
@@ -1160,33 +828,6 @@ async function restorePromptPresets(
   store: PersistedData,
   counters: { count: number; skipped: number; renamed: number },
 ) {
-  const promptTemplates = [...(store.settings.promptTemplates ?? [])];
-  const promptIdentity = new Set(promptTemplates.map((item) =>
-    [item.name, item.prefix, item.suffix, item.negativePrompt].join("\u241f")));
-  const promptNames = new Set(promptTemplates.map((item) => item.name.toLocaleLowerCase()));
-  const promptIds = new Set(promptTemplates.map((item) => item.id));
-  for (const raw of payload.promptTemplates ?? []) {
-    const identity = [raw.name, raw.prefix, raw.suffix, raw.negativePrompt].join("\u241f");
-    const existingBySourceId = raw.id
-      ? promptTemplates.find((item) =>
-          item.id === raw.id
-          && item.prefix === raw.prefix
-          && item.suffix === raw.suffix
-          && item.negativePrompt === raw.negativePrompt)
-      : undefined;
-    if (promptIdentity.has(identity) || existingBySourceId) {
-      counters.skipped += 1;
-      continue;
-    }
-    const name = uniqueLabel(promptNames, raw.name);
-    if (name.renamed) counters.renamed += 1;
-    const id = raw.id && !promptIds.has(raw.id) ? raw.id : randomUUID();
-    promptIds.add(id);
-    promptIdentity.add(identity);
-    promptTemplates.push({ ...cloneJson(raw), id, name: name.value });
-    counters.count += 1;
-  }
-
   const styles = [...(store.settings.stylePromptPresets ?? [])];
   const styleNames = new Set(styles.map((item) => item.name.toLocaleLowerCase()));
   const styleIds = new Set(styles.map((item) => item.id));
@@ -1219,7 +860,6 @@ async function restorePromptPresets(
       counters,
     );
   }
-  store.settings.promptTemplates = promptTemplates;
   store.settings.stylePromptPresets = styles;
   store.settings.stylePromptPresetGroups = Array.from(new Set([
     "Default",
@@ -1339,14 +979,6 @@ export async function importDataBackup(
       imported: counters,
     };
 
-    if (selected.has("textHistory")) {
-      const payload = await readJsonEntry<{
-        convert?: TextToolHistoryItem[];
-        reverse?: PortableTextHistoryItem[];
-      }>(archive.zip, "data/text-history.json", {});
-      await restoreTextHistory(archive.zip, payload, next, outputDir, counters);
-    }
-
     if (selected.has("artistLibrary")) {
       await restoreArtistLibrary(archive.zip, artistPayload, storeState, counters);
     }
@@ -1361,7 +993,6 @@ export async function importDataBackup(
 
     if (selected.has("promptPresets")) {
       const payload = await readJsonEntry<{
-        promptTemplates?: AppSettings["promptTemplates"];
         stylePromptPresetGroups?: string[];
         stylePromptPresets?: PortableStylePreset[];
         positivePromptPresets?: PortablePositivePromptPreset[];
@@ -1444,21 +1075,7 @@ export async function importDataBackup(
       if (incoming.account && typeof incoming.account === "object") next.account = incoming.account;
     }
 
-    if (selected.has("agentWorkspace")) {
-      const incoming = await readJsonEntry<PortableAgentWorkspace | null>(
-        archive.zip,
-        "data/agent-workspace.json",
-        null,
-      );
-      if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
-        throw new Error("备份缺少有效的 Agent 工作区数据。");
-      }
-      await restoreAgentWorkspace(archive.zip, incoming, counters);
-    }
-
     next.history.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-    next.convertHistory.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-    next.reverseHistory.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     writeStore(next);
 
     const workspaceData = selected.has("workspaceData")
@@ -1485,11 +1102,11 @@ export async function importDataBackup(
   }
 }
 
-async function automaticBackupFiles(directory: string) {
+async function safetyBackupFiles(directory: string) {
   try {
     const entries = await fs.readdir(directory, { withFileTypes: true });
     const files = await Promise.all(entries
-      .filter((entry) => entry.isFile() && entry.name.startsWith("auto-") && entry.name.endsWith(".naisbackup"))
+      .filter((entry) => entry.isFile() && entry.name.startsWith("before-import-") && entry.name.endsWith(".naisbackup"))
       .map(async (entry) => {
         const filePath = path.join(directory, entry.name);
         const stat = await fs.stat(filePath);
@@ -1504,48 +1121,20 @@ async function automaticBackupFiles(directory: string) {
 export async function getDataBackupStatus(): Promise<DataBackupStatus> {
   const settings = readStore().settings;
   const directory = configuredBackupDirectory(settings);
-  const files = await automaticBackupFiles(directory);
-  const intervalHours = Math.max(1, Math.min(24 * 30, Math.trunc(Number(settings.autoBackupIntervalHours) || 24)));
-  const retentionCount = Math.max(1, Math.min(100, Math.trunc(Number(settings.autoBackupRetentionCount) || 7)));
+  const files = await safetyBackupFiles(directory);
   const latest = files[0];
-  const due = !latest || Date.now() - latest.createdAt.getTime() >= intervalHours * 60 * 60 * 1000;
   return {
     directory,
-    automaticEnabled: settings.autoBackupEnabled !== false,
-    intervalHours,
-    retentionCount,
     latestPath: latest?.path,
     latestCreatedAt: latest?.createdAt.toISOString(),
     backupCount: files.length,
     totalBytes: files.reduce((total, file) => total + file.bytes, 0),
-    due,
   };
-}
-
-export async function runAutomaticBackup(
-  workspaceData?: Record<string, string>,
-): Promise<DataBackupOperationResult> {
-  const settings = readStore().settings;
-  const status = await getDataBackupStatus();
-  if (!settings.autoBackupEnabled) return { ok: true, message: "自动备份已关闭。" };
-  if (!status.due) return { ok: true, message: "自动备份尚未到期。", path: status.latestPath };
-  // Metadata and grouping remain protected in lightweight mode; only the
-  // large binary payloads are omitted. Manual export continues to include all
-  // checked assets by default.
-  const result = await createInternalBackup("auto", workspaceData, ALL_CATEGORIES, {
-    includeAssets: settings.autoBackupIncludeImages === true,
-  });
-  const files = await automaticBackupFiles(configuredBackupDirectory(settings));
-  const retention = Math.max(1, Math.min(100, Math.trunc(Number(settings.autoBackupRetentionCount) || 7)));
-  for (const obsolete of files.slice(retention)) {
-    await fs.rm(obsolete.path, { force: true }).catch(() => undefined);
-  }
-  return result;
 }
 
 export async function selectBackupDirectory() {
   const result = await dialog.showOpenDialog({
-    title: "选择自动备份目录",
+    title: "选择备份目录",
     properties: ["openDirectory", "createDirectory"],
     defaultPath: configuredBackupDirectory(),
   });

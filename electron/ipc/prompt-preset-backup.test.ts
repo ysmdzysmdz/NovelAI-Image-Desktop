@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { PositivePromptPreset } from "../../src/types";
+import type { PositivePromptPreset } from "../../src/shared/types";
 
 const env = vi.hoisted(() => ({ root: "" }));
 vi.mock("electron", () => ({
@@ -96,4 +96,38 @@ it("restores legacy archives with no style field as empty style prompts", async 
   store.setSetting("positivePromptPresets", []);
   await restore(legacyPath);
   expect(store.getSettings().positivePromptPresets[0].stylePrompt).toBe("");
+});
+
+it("omits retired templates from exports and ignores legacy template payloads while restoring active presets", async () => {
+  const store = await import("./store");
+  store.setSetting("positivePromptPresets", [preset()]);
+  store.setSetting("stylePromptPresets", [{
+    id: "style", name: "Style", prompt: "watercolor", group: "Default",
+    createdAt: "2026-09-30T00:00:00.000Z", previewImages: [],
+  }]);
+  const { result, zip } = await exported();
+  const payload = JSON.parse(await zip.file("data/prompt-presets.json")!.async("string"));
+  expect(payload).not.toHaveProperty("promptTemplates");
+  expect(result.categories).toEqual([expect.objectContaining({ category: "promptPresets", items: 2 })]);
+
+  // Older archives may still carry this field, including entries that would
+  // fail the old importer. It must have no effect on supported presets.
+  payload.promptTemplates = [
+    { id: "retired", name: "Template", prefix: "quality", suffix: "detail", negativePrompt: "blur" },
+    null,
+  ];
+  zip.file("data/prompt-presets.json", JSON.stringify(payload));
+  const legacyPath = path.join(env.root, "legacy-templates.naisbackup");
+  fs.writeFileSync(legacyPath, await zip.generateAsync({ type: "nodebuffer" }));
+  store.setSetting("positivePromptPresets", []);
+  store.setSetting("stylePromptPresets", []);
+  const restored = await restore(legacyPath);
+  expect(restored.imported).toBe(2);
+  expect(store.getSettings()).not.toHaveProperty("promptTemplates");
+  expect(store.getSettings().positivePromptPresets).toEqual([preset()]);
+  expect(store.getSettings().stylePromptPresets).toEqual([
+    expect.objectContaining({ name: "Style", prompt: "watercolor" }),
+  ]);
+  expect(JSON.parse(fs.readFileSync(path.join(env.root, "novelai-image-desktop.json"), "utf8")).settings)
+    .not.toHaveProperty("promptTemplates");
 });

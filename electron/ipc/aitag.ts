@@ -1,7 +1,7 @@
 import axios from "axios";
 import { readAitagResponse, aitagTransportError, type AitagResponseKind } from "./aitag-response";
-import type { AitagSearchRequest } from "../../src/aitag";
-import { AITAG_PAGE_SIZE, aitagImageUrl, normalizeAitagConfig, normalizeAitagDetail, normalizeAitagSearch } from "../../src/aitag";
+import type { AitagSearchRequest } from "../../src/features/tags/aitag";
+import { AITAG_PAGE_SIZE, aitagImageUrl, normalizeAitagConfig, normalizeAitagDetail, normalizeAitagSearch } from "../../src/features/tags/aitag";
 import { proxyConfig } from "./proxy";
 import { cacheAitagImage } from "./aitag-cache";
 

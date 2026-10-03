@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_PARAMS } from "../../src/types";
-import { calculateFeatureAnlasQuote } from "../../src/anlas";
+import { DEFAULT_PARAMS } from "../../src/shared/types";
+import { calculateFeatureAnlasQuote } from "../../src/features/generation/anlas";
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), setAccount: vi.fn() }));
 vi.mock("axios", () => ({ default: { get: mocks.get, post: mocks.post } }));
