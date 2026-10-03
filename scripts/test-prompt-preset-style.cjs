@@ -68,7 +68,7 @@ if (!process.versions.electron) {
             click('应用提示词预设');await wait();
             check(useAppStore.getState().params.stylePrompt==='manual style','Apply did not replace main style');
             check(useAppStore.getState().params.positivePrompt==='manual positive'&&useAppStore.getState().params.negativePrompt==='manual negative','Apply lost positive/negative prompts');
-            click('提示词预设');await wait();click('保存当前');await wait();
+            click('提示词预设');await wait();click('保存当前提示词');await wait();
             check(read('风格提示词')==='manual style'&&read('正面提示词')==='manual positive'&&read('负面提示词')==='manual negative','Save current did not capture all three prompts');
             write('风格提示词','saved current style');click('保存');await wait();
             check(settings.positivePromptPresets.length===2,'Different styles incorrectly deduplicated');
@@ -88,7 +88,7 @@ if (!process.versions.electron) {
             click('应用提示词预设');await wait();
             check(useAppStore.getState().params.stylePrompt==='','Legacy preset must apply an empty style');
             flushSync(()=>useAppStore.setState({params:{...useAppStore.getState().params,positivePrompt:'',negativePrompt:'',stylePrompt:'style only'}}));
-            click('提示词预设');await wait();click('保存当前');await wait();click('保存');await wait();
+            click('提示词预设');await wait();click('保存当前提示词');await wait();click('保存');await wait();
             check(settings.positivePromptPresets[0].stylePrompt==='style only'&&settings.positivePromptPresets[0].prompt==='','Style-only preset cannot be saved');
             return 'PASS: legacy presets clear style; style-only presets can be saved';
           };

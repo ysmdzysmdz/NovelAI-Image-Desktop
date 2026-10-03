@@ -89,7 +89,7 @@ const TEXT: Record<AppLanguage, PresetText> = {
     trigger: "提示词预设",
     title: "提示词预设",
     stylePrompt: "风格提示词",
-    saveCurrent: "保存当前",
+    saveCurrent: "保存当前提示词",
     createBlank: "手动新建",
     search: "搜索名称或提示词",
     empty: "还没有提示词预设",
