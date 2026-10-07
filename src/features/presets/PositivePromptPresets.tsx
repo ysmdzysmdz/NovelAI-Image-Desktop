@@ -39,11 +39,11 @@ const IMAGE_ACTION_TEXT: Record<AppLanguage, { reveal: string; recycle: string }
   "ko-KR": { reveal: "탐색기에서 표시", recycle: "휴지통으로 이동" },
 };
 const MANAGER_TEXT = {
-  "zh-CN": { title: "预设管理", style: "风格预设", prompt: "提示词预设", saveStyle: "保存当前风格", applyStyle: "应用风格", applyPrompt: "应用提示词预设", styleNotice: "仅替换主界面风格提示词", promptNotice: "替换风格、正面和负面提示词", group: "所属分组", manage: "管理分组", rename: "重命名", empty: "还没有风格预设" },
-  "zh-TW": { title: "預設管理", style: "風格預設", prompt: "提示詞預設", saveStyle: "儲存目前風格", applyStyle: "套用風格", applyPrompt: "套用提示詞預設", styleNotice: "僅取代主介面風格提示詞", promptNotice: "取代風格、正面和負面提示詞", group: "所屬分組", manage: "管理分組", rename: "重新命名", empty: "尚無風格預設" },
-  "en-US": { title: "Preset manager", style: "Style presets", prompt: "Prompt presets", saveStyle: "Save current style", applyStyle: "Apply style", applyPrompt: "Apply prompt preset", styleNotice: "Replaces only the main style prompt", promptNotice: "Replaces style, positive and negative prompts", group: "Group", manage: "Manage groups", rename: "Rename", empty: "No style presets yet" },
-  "ja-JP": { title: "プリセット管理", style: "スタイルプリセット", prompt: "プロンプトプリセット", saveStyle: "現在のスタイルを保存", applyStyle: "スタイルを適用", applyPrompt: "プロンプトを適用", styleNotice: "メインのスタイルのみ置換", promptNotice: "スタイル・正負プロンプトを置換", group: "グループ", manage: "グループ管理", rename: "名前変更", empty: "スタイルプリセットはありません" },
-  "ko-KR": { title: "프리셋 관리", style: "스타일 프리셋", prompt: "프롬프트 프리셋", saveStyle: "현재 스타일 저장", applyStyle: "스타일 적용", applyPrompt: "프롬프트 적용", styleNotice: "메인 스타일 프롬프트만 교체", promptNotice: "스타일 및 긍정·부정 프롬프트 교체", group: "그룹", manage: "그룹 관리", rename: "이름 변경", empty: "스타일 프리셋이 없습니다" },
+  "zh-CN": { title: "预设管理", style: "风格预设", prompt: "提示词预设", saveStyle: "保存当前风格", applyStyle: "应用风格", applyPrompt: "应用提示词预设", styleNotice: "仅替换主界面风格提示词", promptNotice: "替换风格、正面和负面提示词", replaceStyle: "替换风格", promptOnlyNotice: "仅替换正面和负面提示词，保留当前风格", promptOnlyApplied: "已替换正面和负面提示词，保留当前风格。", group: "所属分组", manage: "管理分组", rename: "重命名", empty: "还没有风格预设" },
+  "zh-TW": { title: "預設管理", style: "風格預設", prompt: "提示詞預設", saveStyle: "儲存目前風格", applyStyle: "套用風格", applyPrompt: "套用提示詞預設", styleNotice: "僅取代主介面風格提示詞", promptNotice: "取代風格、正面和負面提示詞", replaceStyle: "取代風格", promptOnlyNotice: "僅取代正面和負面提示詞，保留目前風格", promptOnlyApplied: "已取代正面和負面提示詞，保留目前風格。", group: "所屬分組", manage: "管理分組", rename: "重新命名", empty: "尚無風格預設" },
+  "en-US": { title: "Preset manager", style: "Style presets", prompt: "Prompt presets", saveStyle: "Save current style", applyStyle: "Apply style", applyPrompt: "Apply prompt preset", styleNotice: "Replaces only the main style prompt", promptNotice: "Replaces style, positive and negative prompts", replaceStyle: "Replace style", promptOnlyNotice: "Replaces positive and negative prompts, keeping the current style", promptOnlyApplied: "Positive and negative prompts replaced. Current style kept.", group: "Group", manage: "Manage groups", rename: "Rename", empty: "No style presets yet" },
+  "ja-JP": { title: "プリセット管理", style: "スタイルプリセット", prompt: "プロンプトプリセット", saveStyle: "現在のスタイルを保存", applyStyle: "スタイルを適用", applyPrompt: "プロンプトを適用", styleNotice: "メインのスタイルのみ置換", promptNotice: "スタイル・正負プロンプトを置換", replaceStyle: "スタイルを置換", promptOnlyNotice: "正負プロンプトのみ置換し、現在のスタイルを維持", promptOnlyApplied: "正負プロンプトを置換しました。現在のスタイルは維持されます。", group: "グループ", manage: "グループ管理", rename: "名前変更", empty: "スタイルプリセットはありません" },
+  "ko-KR": { title: "프리셋 관리", style: "스타일 프리셋", prompt: "프롬프트 프리셋", saveStyle: "현재 스타일 저장", applyStyle: "스타일 적용", applyPrompt: "프롬프트 적용", styleNotice: "메인 스타일 프롬프트만 교체", promptNotice: "스타일 및 긍정·부정 프롬프트 교체", replaceStyle: "스타일 교체", promptOnlyNotice: "긍정·부정 프롬프트만 교체하고 현재 스타일 유지", promptOnlyApplied: "긍정·부정 프롬프트를 교체했습니다. 현재 스타일은 유지됩니다.", group: "그룹", manage: "그룹 관리", rename: "이름 변경", empty: "스타일 프리셋이 없습니다" },
 } satisfies Record<AppLanguage, Record<string, string>>;
 
 type PresetText = {
@@ -191,6 +191,7 @@ export function PositivePromptPresetControl({
   const groups = useMemo(() => [...new Set(["Default", ...(settings?.stylePromptPresetGroups ?? []),
     ...(settings?.stylePromptPresets ?? []).map(preset => preset.group || "Default")])], [settings]);
   const [open, setOpen] = useState(false);
+  const [replaceStyle, setReplaceStyle] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -459,8 +460,8 @@ export function PositivePromptPresetControl({
 
   function applyPreset(preset: PositivePromptPreset) {
     if (!isStyle) onApply(preset.prompt, preset.negativePrompt ?? "");
-    setParam("stylePrompt", preset.stylePrompt ?? "");
-    setToast(isStyle ? f("prompt.stylePresetApplied", { name: preset.name }) : text.applyNotice);
+    if (isStyle || replaceStyle) setParam("stylePrompt", preset.stylePrompt ?? "");
+    setToast(isStyle ? f("prompt.stylePresetApplied", { name: preset.name }) : replaceStyle ? text.applyNotice : manager.promptOnlyApplied);
     setOpen(false);
   }
 
@@ -605,6 +606,7 @@ export function PositivePromptPresetControl({
       aria-haspopup="dialog"
       onClick={() => {
         setOpen(true);
+        setReplaceStyle(false);
         setKind(initialTab);
         setSelectedId(kind === initialTab ? selectedId : tabSelections[initialTab] ?? "");
         setEditingId(null);
@@ -638,8 +640,8 @@ export function PositivePromptPresetControl({
           <div id={`${titleId}-panel`} role="tabpanel" aria-labelledby={`${titleId}-${kind}`} className="preset-manager-panel">
           {editingId !== null && (
             <div className="positive-preset-editor-actions">
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>{text.cancel}</Button>
               <Button type="button" variant="primary" disabled={busy || (!draftPrompt.trim() && !draftNegativePrompt.trim() && !draftStylePrompt.trim())} onClick={() => void saveDraft()}><Icon name="check" />{text.save}</Button>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>{text.cancel}</Button>
             </div>
           )}
           {editingId !== null ? <div className="positive-preset-editor">
@@ -654,11 +656,11 @@ export function PositivePromptPresetControl({
             {status && <p className="positive-preset-status" role="status">{status}</p>}
           </div> : <>
             <div className="positive-preset-toolbar">
-              <label><Icon name="search" /><input ref={searchInputRef} value={query} placeholder={text.search} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label={text.remove} onClick={() => setQuery("")}><Icon name="clear" /></button>}</label>
               <div>
-                <Button type="button" variant="secondary" disabled={busy} onClick={() => startCreate(false)}><Icon name="plus" />{text.createBlank}</Button>
                 <Button type="button" variant="primary" disabled={busy || (isStyle ? !currentStylePrompt.trim() : !value.trim() && !negativeValue.trim() && !currentStylePrompt.trim())} onClick={() => startCreate(true)}><Icon name="pin" />{isStyle ? manager.saveStyle : text.saveCurrent}</Button>
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => startCreate(false)}><Icon name="plus" />{text.createBlank}</Button>
               </div>
+              <label><Icon name="search" /><input ref={searchInputRef} value={query} placeholder={text.search} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label={text.remove} onClick={() => setQuery("")}><Icon name="clear" /></button>}</label>
             </div>
             <div className="positive-preset-browser">
               <nav
@@ -700,7 +702,14 @@ export function PositivePromptPresetControl({
                   {!isStyle && <><section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptEditor key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
                   <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptEditor key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section></>}
                   </div>
-                  <footer className="preset-manager-apply-bar"><span>{isStyle ? manager.styleNotice : manager.promptNotice}</span><Button type="button" variant="primary" disabled={busy} className="positive-preset-apply" onClick={() => applyPreset(selected)}><Icon name="swap" />{isStyle ? manager.applyStyle : manager.applyPrompt}</Button></footer>
+                  <footer className="preset-manager-apply-bar">
+                    <span>{isStyle ? manager.styleNotice : replaceStyle ? manager.promptNotice : manager.promptOnlyNotice}</span>
+                    {!isStyle && <button type="button" className="preset-manager-replace-style" role="switch"
+                      aria-checked={replaceStyle} disabled={busy} onClick={() => setReplaceStyle(previous => !previous)}>
+                      {manager.replaceStyle}<span className={clsx("toggle", replaceStyle && "toggle-on")} aria-hidden="true"><span /></span>
+                    </button>}
+                    <Button type="button" variant="primary" disabled={busy} className="positive-preset-apply" onClick={() => applyPreset(selected)}><Icon name="swap" />{isStyle ? manager.applyStyle : manager.applyPrompt}</Button>
+                  </footer>
                   {status && <p className="positive-preset-status" role="status">{status}</p>}
                 </> : <div className="positive-preset-detail-empty"><Icon name={isStyle ? "palette" : "template"} /><strong>{isStyle ? manager.empty : text.empty}</strong><span>{text.emptyHint}</span>{status && <p role="status">{status}</p>}</div>}
               </article>

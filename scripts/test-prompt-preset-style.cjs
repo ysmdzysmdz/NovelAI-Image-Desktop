@@ -65,9 +65,16 @@ if (!process.versions.electron) {
             write('风格提示词','manual style');write('正面提示词','manual positive');write('负面提示词','manual negative');
             click('保存');await wait();
             check(settings.positivePromptPresets[0].stylePrompt==='manual style','Manual style not saved');
+            check(document.querySelector('[role="switch"]').getAttribute('aria-checked')==='false','Replace style must default off');
+            check(document.querySelector('.preset-manager-apply-bar').textContent.includes('保留当前风格'),'Default notice must describe preserved style');
             click('应用提示词预设');await wait();
-            check(useAppStore.getState().params.stylePrompt==='manual style','Apply did not replace main style');
+            check(useAppStore.getState().params.stylePrompt==='main style','Unchecked apply replaced main style');
             check(useAppStore.getState().params.positivePrompt==='manual positive'&&useAppStore.getState().params.negativePrompt==='manual negative','Apply lost positive/negative prompts');
+            check(useAppStore.getState().toast.includes('保留当前风格'),'Unchecked apply toast claims style replacement');
+            click('提示词预设');await wait();click('替换风格');await wait();
+            check(document.querySelector('[role="switch"]').getAttribute('aria-checked')==='true','Replace style did not turn on');
+            click('应用提示词预设');await wait();
+            check(useAppStore.getState().params.stylePrompt==='manual style','Checked apply did not replace main style');
             click('提示词预设');await wait();click('保存当前提示词');await wait();
             check(read('风格提示词')==='manual style'&&read('正面提示词')==='manual positive'&&read('负面提示词')==='manual negative','Save current did not capture all three prompts');
             write('风格提示词','saved current style');click('保存');await wait();
@@ -79,18 +86,21 @@ if (!process.versions.electron) {
             flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'edited style');input.dispatchEvent(new Event('input',{bubbles:true}));});
             check(document.querySelectorAll('.preset-manager-list-item').length===1,'Search did not include style prompt');
             window.fixtureReady=true;
-            return 'PASS: manual creation prefills main style; CodeMirror editing, save current, apply all three prompts, style-aware duplicates and search';
+            return 'PASS: replace-style defaults off and preserves style; enabled switch replaces style; CodeMirror editing, save current, duplicates and search';
           };
           window.runLegacyTest=async()=>{
             window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
             settings={...settings,positivePromptPresets:[{id:'legacy',name:'Legacy',prompt:'old positive',negativePrompt:'old negative',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}]};
             flushSync(()=>useAppStore.setState({settings}));click('提示词预设');await wait();
+            check(document.querySelector('[role="switch"]').getAttribute('aria-checked')==='false','Reopening must default replace-style off');
             click('应用提示词预设');await wait();
-            check(useAppStore.getState().params.stylePrompt==='','Legacy preset must apply an empty style');
+            check(useAppStore.getState().params.stylePrompt==='manual style','Unchecked legacy preset cleared style');
+            click('提示词预设');await wait();click('替换风格');await wait();click('应用提示词预设');await wait();
+            check(useAppStore.getState().params.stylePrompt==='','Checked legacy preset must apply an empty style');
             flushSync(()=>useAppStore.setState({params:{...useAppStore.getState().params,positivePrompt:'',negativePrompt:'',stylePrompt:'style only'}}));
             click('提示词预设');await wait();click('保存当前提示词');await wait();click('保存');await wait();
             check(settings.positivePromptPresets[0].stylePrompt==='style only'&&settings.positivePromptPresets[0].prompt==='','Style-only preset cannot be saved');
-            return 'PASS: legacy presets clear style; style-only presets can be saved';
+            return 'PASS: legacy presets preserve style by default and clear it only when enabled; style-only presets can be saved';
           };
           window.runStyleTests=async()=>{
             click('风格预设');await wait();

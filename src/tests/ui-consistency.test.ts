@@ -161,13 +161,14 @@ describe("desktop UI consistency guards", () => {
     const source = fs.readFileSync(path.join(projectRoot, "src", "app/App.tsx"), "utf8");
     const store = fs.readFileSync(path.join(projectRoot, "src", "app/store.ts"), "utf8");
     const styles = fs.readFileSync(path.join(projectRoot, "src", "styles/styles.css"), "utf8");
-    expect(source).toContain("handoffPreview");
+    expect(source).toContain("selectedGenerationSlotId === generationSlotId");
+    expect(source).toContain('className="output-generation-slot"');
     expect(source).toContain('className="run-state-swap"');
     expect(source).toContain('className="output-image-strip"');
     expect(source).not.toContain('f("account.lastSpent", { amount: lastAnlasSpent })');
     expect(store).toContain("completedImageBridges");
     expect(store).toContain("preloadCompletedImage(item.fileUrl)");
-    expect(styles).toContain(".generating-overlay.is-completing.is-leaving");
+    expect(styles).toContain(".output-generation-frame progress");
     expect(styles).toContain("grid-template-rows: 0fr");
     expect(styles).toContain(".history-item-pending");
   });
@@ -235,7 +236,7 @@ describe("desktop UI consistency guards", () => {
     const store = fs.readFileSync(path.join(projectRoot, "src", "app/store.ts"), "utf8");
     expect(store).toContain("comparisonSurface: CanvasSurface | null");
     expect(store).toContain("activeCanvasSurface: CanvasSurface");
-    expect(store).toContain("comparisonSurface: options.compareBefore ? options.comparisonSurface ?? state.activeCanvasSurface : null");
+    expect(store).toContain("options.compareBefore ? options.comparisonSurface ?? state.activeCanvasSurface : null");
     expect(app).toContain("comparisonBelongsToActiveTab && comparisonSurface === activeCanvasSurface");
     expect(app).toContain('comparisonSurface?.startsWith("generate:")');
     expect(app).toContain('comparisonSurface?.startsWith("postprocess:")');

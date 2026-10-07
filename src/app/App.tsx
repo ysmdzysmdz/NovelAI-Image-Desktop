@@ -3005,15 +3005,16 @@ function ImageCanvas() {
   const language = settings?.language;
   const loadWorkbenchFromPath = useAppStore((state) => state.loadWorkbenchFromPath);
   const [dropOver, setDropOver] = useState(false);
-  const [handoffPreview, setHandoffPreview] = useState<typeof generationPreview>(null);
-  const [handoffLeaving, setHandoffLeaving] = useState(false);
+  const generationSlotId = useAppStore((state) => state.generationSlotId);
+  const selectedGenerationSlotId = useAppStore((state) => state.selectedGenerationSlotId);
+  const showGeneration = isGenerating && generationSlotId !== null && selectedGenerationSlotId === generationSlotId;
   const superDrop = settings?.superDrop ?? false;
   const dropEnabled = superDrop || activeTab === "generate" || activeTab === "postprocess";
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
   const streamPreviewComplete = generationPhase === "saving" || (generationPreview?.progress ?? 0) >= 1;
-  const visibleGenerationPreview = isGenerating ? generationPreview : handoffPreview;
-  const previewComplete = !isGenerating || streamPreviewComplete;
+  const visibleGenerationPreview = generationPreview;
+  const previewComplete = streamPreviewComplete;
   const waitingCopy = generationPhase === "preparing"
     ? { title: t("canvas.preparingTitle"), hint: t("canvas.preparingHint") }
     : generationPhase === "requesting"
@@ -3025,45 +3026,6 @@ function ImageCanvas() {
     (activeTab === "generate" && comparisonSurface?.startsWith("generate:")) ||
     (activeTab === "inpaint" && comparisonSurface === "inpaint") ||
     (activeTab === "postprocess" && comparisonSurface?.startsWith("postprocess:"));
-
-  useEffect(() => {
-    if (isGenerating) {
-      if (generationPreview?.imageDataUrl && streamPreviewComplete) {
-        setHandoffPreview(generationPreview);
-        setHandoffLeaving(false);
-      } else if (generationPhase === "preparing" || generationPhase === "requesting") {
-        setHandoffPreview(null);
-        setHandoffLeaving(false);
-      }
-      return;
-    }
-    if (!handoffPreview?.imageDataUrl) return;
-    // A successful store handoff uses the exact final stream frame while the
-    // durable local URL decodes. If it does not match, the request failed or was
-    // cancelled and no completion cross-fade should be shown.
-    if (currentImage?.fileUrl !== handoffPreview.imageDataUrl) {
-      setHandoffPreview(null);
-      setHandoffLeaving(false);
-      return;
-    }
-    let firstFrame = 0;
-    let secondFrame = 0;
-    let finishTimer = 0;
-    firstFrame = window.requestAnimationFrame(() => {
-      secondFrame = window.requestAnimationFrame(() => {
-        setHandoffLeaving(true);
-        finishTimer = window.setTimeout(() => {
-          setHandoffPreview(null);
-          setHandoffLeaving(false);
-        }, 180);
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(firstFrame);
-      window.cancelAnimationFrame(secondFrame);
-      window.clearTimeout(finishTimer);
-    };
-  }, [generationPhase, generationPreview, handoffPreview, isGenerating, streamPreviewComplete]);
 
   function handleDragOver(e: React.DragEvent) {
     if (!dropEnabled || !hasDraggedFiles(e.dataTransfer)) return;
@@ -3081,7 +3043,7 @@ function ImageCanvas() {
     }
   }
 
-  if (activeTab === "postprocess" && !currentImage && !isGenerating) {
+  if (activeTab === "postprocess" && !currentImage && !showGeneration) {
     return (
       <main
         className="canvas-area"
@@ -3115,13 +3077,11 @@ function ImageCanvas() {
           <span>{t("canvas.dropToLoad")}</span>
         </div>
       )}
-      {(isGenerating || handoffPreview) && (
+      {showGeneration && (
         <div
           className={clsx(
             "generating-overlay",
             visibleGenerationPreview?.imageDataUrl ? "has-stream-preview" : "is-waiting",
-            !isGenerating && "is-completing",
-            handoffLeaving && "is-leaving",
           )}
           aria-live="polite"
         >
@@ -3158,8 +3118,8 @@ function ImageCanvas() {
           )}
         </div>
       )}
-      {!currentImage && !isGenerating && (
-        <button className="empty-canvas" onClick={generate}>
+      {!currentImage && !showGeneration && (
+        <button className="empty-canvas" disabled={isGenerating} onClick={generate}>
           <span className="empty-illustration" aria-hidden="true">
             <span className="empty-orb empty-orb-a" />
             <span className="empty-orb empty-orb-b" />
@@ -3174,7 +3134,7 @@ function ImageCanvas() {
           </span>
         </button>
       )}
-      {currentImage && <ZoomableImageStage
+      {currentImage && !showGeneration && <ZoomableImageStage
         image={currentImage}
         compareBeforeImage={comparisonBelongsToActiveTab && comparisonSurface === activeCanvasSurface ? comparisonBeforeImage : null}
         alt={t("canvas.resultAlt")}
@@ -3310,6 +3270,18 @@ function OutputImageStrip() {
   const imageList = useAppStore(state => state.history);
   const history = useMemo(() => [...imageList].reverse(), [imageList]);
   const currentImage = useAppStore(state => state.currentImage);
+  const isGenerating = useAppStore(state => state.isGenerating);
+  const generationSlotId = useAppStore(state => state.generationSlotId);
+  const selectedGenerationSlotId = useAppStore(state => state.selectedGenerationSlotId);
+  const generationPreview = useAppStore(state => state.generationPreview);
+  const generationPhase = useAppStore(state => state.generationPhase);
+  const language = useAppStore(state => state.settings?.language);
+  const hasGenerationSlot = isGenerating && generationSlotId !== null;
+  const slotOffset = hasGenerationSlot ? 1 : 0;
+  const slotSelected = hasGenerationSlot && selectedGenerationSlotId === generationSlotId;
+  const slotTitle = desktopUiText(language, generationPhase === "preparing" ? "canvas.preparingTitle"
+    : generationPhase === "requesting" ? "canvas.requestingTitle"
+    : generationPhase === "saving" ? "canvas.savingTitle" : "canvas.streamingTitle");
   const selectImage = useAppStore(state => state.selectImage);
   const outputDir = useAppStore(state => state.settings?.outputDir);
   const bootDone = useAppStore(state => state.bootDone);
@@ -3346,7 +3318,8 @@ function OutputImageStrip() {
           const index = state.history.findIndex(item => item.id === gesture.id);
           if (index >= 0) {
             const from = state.history.length - 1 - index;
-            const to = Math.max(0, Math.min(state.history.length - 1, Math.floor((event.clientX - bounds.left + strip.scrollLeft - 6) / 102)));
+            const slotOffset = state.isGenerating && state.generationSlotId ? 1 : 0;
+            const to = Math.max(0, Math.min(state.history.length - 1, Math.floor((event.clientX - bounds.left + strip.scrollLeft - 6) / 102) - slotOffset));
             pendingThumbnailFocus.current = gesture.id;
             useAppStore.setState({ history: movePreviewImage(state.history, from, to) });
             state.selectImage(state.history[index]);
@@ -3403,7 +3376,9 @@ function OutputImageStrip() {
       setRename(null);
     } catch (error) { setRenameError(String(error)); } finally { setRenaming(false); }
   }
-  const virtualizer = useVirtualizer({ horizontal: true, count: history.length, getScrollElement: () => stripRef.current, estimateSize: () => 102, overscan: 8 });
+  const virtualizer = useVirtualizer({ horizontal: true, count: history.length + slotOffset,
+    getItemKey: index => hasGenerationSlot && index === 0 ? generationSlotId! : history[index - slotOffset].id,
+    getScrollElement: () => stripRef.current, estimateSize: () => 102, overscan: 8 });
   useEffect(() => {
     if (!bootDone || !outputDir) return;
     useAppStore.setState({ history: [], currentImage: null, comparisonBeforeImage: null });
@@ -3412,13 +3387,22 @@ function OutputImageStrip() {
     });
   }, [bootDone, outputDir]);
   useEffect(() => {
-    pendingThumbnailFocus.current = currentImage?.id ?? null;
-    const index = history.findIndex(item => item.id === currentImage?.id);
+    // Inserting a generation slot or refreshing history must not move focus.
+    const selectedId = slotSelected ? generationSlotId : currentImage?.id;
+    const shouldFocus = (selectedId != null && pendingThumbnailFocus.current === selectedId)
+      || stripRef.current?.contains(document.activeElement);
+    pendingThumbnailFocus.current = shouldFocus ? selectedId ?? null : null;
+    const historyIndex = history.findIndex(item => item.id === currentImage?.id);
+    const index = slotSelected ? 0 : historyIndex < 0 ? -1 : historyIndex + slotOffset;
     if (index >= 0 && !drag.current?.active) {
       virtualizer.scrollToIndex(index, { align: "auto" });
-      stripRef.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]')?.focus({ preventScroll: true });
+      const button = stripRef.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
+      if (shouldFocus && button) {
+        pendingThumbnailFocus.current = null;
+        button.focus({ preventScroll: true });
+      }
     }
-  }, [currentImage?.id, history, virtualizer]);
+  }, [currentImage?.id, selectedGenerationSlotId]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -3448,18 +3432,33 @@ function OutputImageStrip() {
     catch { useAppStore.getState().setToast("无法读取输出目录，请检查目录和访问权限。"); }
   }
   return <><div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: Math.min(event.clientX, window.innerWidth - 160), y: Math.min(event.clientY, window.innerHeight - 185) }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
-    {history.length ? <div style={{ width: virtualizer.getTotalSize(), height: "100%", position: "relative", flexShrink: 0 }}>{virtualizer.getVirtualItems().map(entry => {
-      const item = history[entry.index];
+    {history.length + slotOffset ? <div style={{ width: virtualizer.getTotalSize(), height: "100%", position: "relative", flexShrink: 0 }}>{virtualizer.getVirtualItems().map(entry => {
+      if (hasGenerationSlot && entry.index === 0) return <button type="button" key={generationSlotId}
+        className="output-generation-slot" tabIndex={slotSelected || !currentImage ? 0 : -1}
+        style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }}
+        aria-current={slotSelected} aria-label={slotTitle} title={slotTitle}
+        onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
+        onPointerDown={event => { if (event.button === 0) { event.preventDefault(); event.currentTarget.focus({ preventScroll: true }); } }}
+        onClick={() => useAppStore.setState({ selectedGenerationSlotId: generationSlotId })}>
+        <div className="output-generation-frame" aria-busy="true">
+          {generationPreview?.imageDataUrl
+            ? <img src={generationPreview.imageDataUrl} alt={slotTitle} draggable={false} />
+            : <div className="spinner" />}
+          <progress max={1} value={generationPreview?.progress} aria-label={slotTitle} />
+        </div>
+        <span>{generationPreview && generationPhase === "streaming" ? `${Math.round(generationPreview.progress * 100)}%` : slotTitle}</span>
+      </button>;
+      const item = history[entry.index - slotOffset];
       const name = item.filePath.split(/[\\/]/).pop() ?? "图片";
       return <button type="button" key={item.id}
-        tabIndex={item.id === currentImage?.id ? 0 : -1}
+        tabIndex={!slotSelected && item.id === currentImage?.id ? 0 : -1}
         ref={button => {
           if (button && pendingThumbnailFocus.current === item.id) {
             pendingThumbnailFocus.current = null;
             button.focus({ preventScroll: true });
           }
         }}
-        style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }} aria-current={item.id === currentImage?.id} title={name} draggable={false}
+        style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }} aria-current={!slotSelected && item.id === currentImage?.id} title={name} draggable={false}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setMenu({ id: item.id, x: Math.min(event.clientX, window.innerWidth - 160), y: Math.min(event.clientY, window.innerHeight - 185) }); }}
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;

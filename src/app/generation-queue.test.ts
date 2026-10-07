@@ -204,6 +204,7 @@ describe("main generation queue", () => {
 
     const running = useAppStore.getState().generate();
     await vi.waitFor(() => expect(naiDesktop.generate).toHaveBeenCalledTimes(1));
+    useAppStore.setState({ selectedGenerationSlotId: useAppStore.getState().generationSlotId });
     const previewUrl = "data:image/png;base64,final-stream-frame";
     useAppStore.setState({
       generationPreview: {
@@ -290,8 +291,9 @@ describe("main generation queue", () => {
 
     expect(useAppStore.getState().generationPhase).toBe("idle");
     expect(useAppStore.getState().isGenerating).toBe(false);
-    expect(useAppStore.getState().currentImage?.id).toBe(item.id);
-    expect(useAppStore.getState().currentImage?.fileUrl).toBe(item.fileUrl);
+    expect(useAppStore.getState().currentImage?.id).toBe(previous.id);
+    expect(useAppStore.getState().currentImage?.fileUrl).toBe(previous.fileUrl);
+    expect(useAppStore.getState().history.some(candidate => candidate.id === item.id)).toBe(true);
   });
 
   it("snapshots a queued prompt and runs it after the active image", async () => {
@@ -555,7 +557,7 @@ describe("main generation queue", () => {
 
     expect(generate.mock.calls[0][0].positivePrompt).toBe("active generation prompt");
     expect(useAppStore.getState().params.positivePrompt).toBe("active generation prompt");
-    expect(useAppStore.getState().currentImage?.id).toBe("fresh");
+    expect(useAppStore.getState().currentImage).toBeNull();
     expect(useAppStore.getState().history.some((item) => item.id === deletedItem.id)).toBe(false);
   });
 

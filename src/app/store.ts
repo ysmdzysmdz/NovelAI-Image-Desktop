@@ -284,6 +284,19 @@ export interface QueuedGenerationJob {
 
 export type GenerationPhase = "idle" | "preparing" | "requesting" | "streaming" | "saving";
 
+const EMPTY_GENERATION_SLOT = {
+  generationSlotId: null,
+  selectedGenerationSlotId: null,
+  generationPreview: null,
+};
+
+function newGenerationSlot() {
+  return {
+    ...EMPTY_GENERATION_SLOT,
+    generationSlotId: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  };
+}
+
 export type CanvasSurface =
   | "generate:t2i"
   | "generate:i2i"
@@ -355,6 +368,9 @@ interface AppState {
   isGenerateQueueRunning: boolean;
   activeGenerationRunId: string | null;
   generationPreview: GenerationPreviewEvent | null;
+  /** One thumbnail slot per image; selection changes only on user input. */
+  generationSlotId: string | null;
+  selectedGenerationSlotId: string | null;
   /** Explicit UI phase. Keeping this separate from localized status text avoids
    * rendering the balance/quote preflight as if image sampling had started. */
   generationPhase: GenerationPhase;
@@ -545,10 +561,17 @@ function showCompletedImage(
   }
   const visibleItem = withCompletedImageBridge(item);
   set((state) => {
+    const selected = state.generationSlotId !== null
+      && state.selectedGenerationSlotId === state.generationSlotId;
     return {
-      currentImage: visibleItem,
-      comparisonBeforeImage: options.compareBefore ?? null,
-      comparisonSurface: options.compareBefore ? options.comparisonSurface ?? state.activeCanvasSurface : null,
+      generationSlotId: null,
+      selectedGenerationSlotId: null,
+      generationPreview: null,
+      currentImage: selected ? visibleItem : state.currentImage,
+      comparisonBeforeImage: selected ? options.compareBefore ?? null : state.comparisonBeforeImage,
+      comparisonSurface: selected
+        ? options.compareBefore ? options.comparisonSurface ?? state.activeCanvasSurface : null
+        : state.comparisonSurface,
       selectedDate: "",
       historyDates: [item.date, ...state.historyDates.filter((date) => date !== item.date)].sort((a, b) => b.localeCompare(a)),
       history: [...state.history.filter(candidate => candidate.id !== item.id), visibleItem],
@@ -706,6 +729,7 @@ async function preparePaidRun(
     const message = compactStoreError(settings, error);
     set({
       isGenerating: false,
+      ...EMPTY_GENERATION_SLOT,
       generationPhase: "idle",
       currentAnlasSpent: null,
       statusText: message,
@@ -722,10 +746,12 @@ async function refreshAfterImage(
   item: HistoryItem,
   options: { compareBefore?: WorkingImage | null; comparisonSurface?: CanvasSurface; loadWorkbench?: boolean } = {},
 ) {
+  const slotId = get().generationSlotId;
   if (!get().generationPreview?.imageDataUrl && item.fileUrl) {
     set({ generationPhase: "saving" });
     await preloadCompletedImage(item.fileUrl);
   }
+  if (get().generationSlotId !== slotId || !get().isGenerating) return;
   showCompletedImage(set, get, item, options);
   await runAfterImageRefresh(get, item, options);
 }
@@ -736,13 +762,13 @@ async function refreshAfterImageInBackground(
   item: HistoryItem,
   options: { compareBefore?: WorkingImage | null; comparisonSurface?: CanvasSurface; loadWorkbench?: boolean } = {},
 ) {
+  const slotId = get().generationSlotId;
   if (!get().generationPreview?.imageDataUrl && item.fileUrl) {
-    // With streaming disabled there is no decoded final frame to bridge the
-    // canvas. Keep the saving overlay mounted until the durable local image is
-    // decoded, then reveal canvas/history/idle controls in one paint.
+    // Keep the thumbnail slot until its durable local image is decoded.
     set({ generationPhase: "saving" });
     await preloadCompletedImage(item.fileUrl);
   }
+  if (get().generationSlotId !== slotId || !get().isGenerating) return;
   showCompletedImage(set, get, item, options);
   // Disk reconciliation can finish later, and account balance is fetched only
   // once after the whole run rather than once per image.
@@ -779,6 +805,7 @@ async function invokePaidRequest<T>(
     );
     set({
       isGenerating: false,
+      ...EMPTY_GENERATION_SLOT,
       generationPhase: "idle",
       currentAnlasSpent: null,
       lastAnlasSpent: spent,
@@ -962,6 +989,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   isGenerateQueueRunning: false,
   activeGenerationRunId: null,
   generationPreview: null,
+  generationSlotId: null,
+  selectedGenerationSlotId: null,
   generationPhase: "idle",
   queueAdding: false,
   generationQueue: [],
@@ -1346,7 +1375,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const byId = new Map(history.map(item => [item.id, item]));
       const existingIds = new Set(state.history.map(item => item.id));
       const ordered = resetOrder ? history : [...state.history.flatMap(item => byId.has(item.id) ? [byId.get(item.id)!] : []), ...history.filter(item => !existingIds.has(item.id))];
-      return { ...(resetOrder ? { comparisonBeforeImage: null } : {}), historyDates: dates, historyGroups: groups, selectedDate, selectedGroupId, history: ordered, currentImage: (resetOrder ? undefined : ordered.find(item => item.id === state.currentImage?.id)) ?? ordered.at(-1) ?? null };
+      return { ...(resetOrder ? { comparisonBeforeImage: null } : {}), historyDates: dates, historyGroups: groups, selectedDate, selectedGroupId, history: ordered, currentImage: resetOrder
+        ? ordered.at(-1) ?? null
+        : state.currentImage ? ordered.find(item => item.id === state.currentImage?.id) ?? null : null };
     });
   },
 
@@ -1892,7 +1923,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerating: true,
       isGenerateQueueRunning: true,
       activeGenerationRunId: runId,
-      generationPreview: null,
+      ...newGenerationSlot(),
       generationPhase: "preparing",
       statusText: storeText(state.settings, "status.preparing"),
     });
@@ -1931,7 +1962,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           isGenerating: false,
           isGenerateQueueRunning: false,
           activeGenerationRunId: null,
-          generationPhase: "idle",
+          ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
           statusText: message,
           toast: message,
           lastError: message,
@@ -1945,7 +1976,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           isGenerating: false,
           isGenerateQueueRunning: false,
           activeGenerationRunId: null,
-          generationPhase: "idle",
+          ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
         });
       }
       return;
@@ -2069,7 +2100,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // main-process retry). The main process now retries only pre-charge 429s.
       let result: GenerateResult;
       try {
-        set({ generationPreview: null, generationPhase: "requesting" });
+        set({ ...(get().generationSlotId ? {} : newGenerationSlot()), generationPreview: null, generationPhase: "requesting" });
         result = await window.naiDesktop.generate(currentParams, extras, runId);
       } catch (error) {
         // ipcRenderer.invoke can reject before the main handler returns its
@@ -2107,7 +2138,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           skipInitial = true;
         }
       }
+      if (get().activeGenerationRunId !== runId) return;
       set((current) => ({
+        generationSlotId: null,
+        selectedGenerationSlotId: null,
+        generationPreview: null,
         queueProgress: {
           done: completed,
           failed,
@@ -2133,8 +2168,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerating: false,
       isGenerateQueueRunning: false,
       activeGenerationRunId: null,
-      generationPreview: null,
-      generationPhase: "idle",
+      ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
       queueAdding: false,
       generationQueue: [],
       queuePaused: false,
@@ -2197,8 +2231,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isGenerating: true,
       activeGenerationRunId: runId,
+      ...newGenerationSlot(),
       generationPhase: "preparing",
-      generationPreview: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2222,7 +2256,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
     if (!prepared || get().activeGenerationRunId !== runId) {
       if (get().activeGenerationRunId === runId) {
-        set({ isGenerating: false, activeGenerationRunId: null, generationPhase: "idle" });
+        set({ isGenerating: false, activeGenerationRunId: null, ...EMPTY_GENERATION_SLOT, generationPhase: "idle" });
       }
       return;
     }
@@ -2269,6 +2303,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         negativePrompt: initialParams.preservePromptText ? initialParams.negativePrompt : expandWildcards(initialParams.negativePrompt),
       };
       set({
+        ...(get().generationSlotId ? {} : newGenerationSlot()),
         generationPreview: null,
         generationPhase: "requesting",
         statusText: storeFormat(get().settings, "i2i.progress", {
@@ -2305,6 +2340,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         });
       } else {
         failed += 1;
+        set({ generationSlotId: null, selectedGenerationSlotId: null, generationPreview: null });
         lastError = compactStoreError(get().settings, result.message);
         if (
           result.statusCode === 400 ||
@@ -2333,8 +2369,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isGenerating: false,
       activeGenerationRunId: null,
-      generationPreview: null,
-      generationPhase: "idle",
+      ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: failed > 0 ? lastError : "",
@@ -2408,6 +2443,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     workbenchLoadRevision += 1;
     set({
       isGenerating: true,
+      ...newGenerationSlot(),
       generationPhase: "preparing",
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2431,7 +2467,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       state.settings,
     );
     if (!prepared || !get().isGenerating) {
-      if (get().isGenerating) set({ isGenerating: false, generationPhase: "idle" });
+      if (get().isGenerating) set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle" });
       return;
     }
     const { account: freshAccount, quote } = prepared;
@@ -2467,12 +2503,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       const spent = anlasSpent(anlasBefore, get().account.anlasBalance);
       const message = withAnlasSpent(get().settings, result.message, spent);
-      set({ isGenerating: false, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, statusText: message, toast: message });
+      set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, statusText: message, toast: message });
     } else {
       const finalAccount = await refreshAccountBestEffort(get);
       const spent = anlasSpent(anlasBefore, finalAccount.anlasBalance);
       const message = withAnlasSpent(get().settings, result.message, spent);
-      set({ isGenerating: false, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, lastError: message, statusText: storeText(get().settings, "status.inpaintFailed"), toast: message });
+      set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, lastError: message, statusText: storeText(get().settings, "status.inpaintFailed"), toast: message });
     }
   },
 
@@ -2489,6 +2525,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     workbenchLoadRevision += 1;
     set({
       isGenerating: true,
+      ...newGenerationSlot(),
       generationPhase: "preparing",
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2508,7 +2545,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       state.settings,
     );
     if (!prepared || !get().isGenerating) {
-      if (get().isGenerating) set({ isGenerating: false, generationPhase: "idle" });
+      if (get().isGenerating) set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle" });
       return;
     }
     const { account: freshAccount, quote } = prepared;
@@ -2536,12 +2573,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       const spent = anlasSpent(anlasBefore, get().account.anlasBalance);
       const message = withAnlasSpent(get().settings, result.message, spent);
-      set({ isGenerating: false, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, statusText: message, toast: message });
+      set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, statusText: message, toast: message });
     } else {
       const finalAccount = await refreshAccountBestEffort(get);
       const spent = anlasSpent(anlasBefore, finalAccount.anlasBalance);
       const message = withAnlasSpent(get().settings, result.message, spent);
-      set({ isGenerating: false, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, lastError: message, statusText: storeText(get().settings, "status.upscaleFailed"), toast: message });
+      set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, lastError: message, statusText: storeText(get().settings, "status.upscaleFailed"), toast: message });
     }
   },
 
@@ -2558,6 +2595,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     workbenchLoadRevision += 1;
     set({
       isGenerating: true,
+      ...newGenerationSlot(),
       generationPhase: "preparing",
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2577,7 +2615,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       state.settings,
     );
     if (!prepared || !get().isGenerating) {
-      if (get().isGenerating) set({ isGenerating: false, generationPhase: "idle" });
+      if (get().isGenerating) set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle" });
       return;
     }
     const { account: freshAccount, quote } = prepared;
@@ -2606,12 +2644,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       const spent = anlasSpent(anlasBefore, get().account.anlasBalance);
       const message = withAnlasSpent(get().settings, result.message, spent);
-      set({ isGenerating: false, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, statusText: message, toast: message });
+      set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, statusText: message, toast: message });
     } else {
       const finalAccount = await refreshAccountBestEffort(get);
       const spent = anlasSpent(anlasBefore, finalAccount.anlasBalance);
       const message = withAnlasSpent(get().settings, result.message, spent);
-      set({ isGenerating: false, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, lastError: message, statusText: storeText(get().settings, "status.postFailed"), toast: message });
+      set({ isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: spent, lastError: message, statusText: storeText(get().settings, "status.postFailed"), toast: message });
     }
   },
 
@@ -2622,8 +2660,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerating: false,
       isGenerateQueueRunning: false,
       activeGenerationRunId: null,
-      generationPreview: null,
-      generationPhase: "idle",
+      ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
       queueAdding: false,
       generationQueue: [],
       queueVersion: current.queueVersion + 1, // invalidate any in-flight enqueue quote
@@ -2645,7 +2682,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectImage(item) {
     const generating = get().isGenerating;
-    set({ currentImage: item, comparisonBeforeImage: null, statusText: storeFormat(get().settings, "status.historySelected", { date: item.date }) });
+    set({ selectedGenerationSlotId: null, currentImage: item, comparisonBeforeImage: null, statusText: storeFormat(get().settings, "status.historySelected", { date: item.date }) });
     // A history thumbnail is always a preview-only action. Embedded PNG
     // metadata must never replace the user's current prompt or generation
     // parameters implicitly; explicit parameter/variation actions own that job.
@@ -2681,10 +2718,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (deletingCurrent) workbenchLoadRevision += 1;
     set({
       history: nextHistory,
-      // Do not swap an arbitrary old thumbnail into the canvas underneath an
-      // active generating overlay. It looked like the running request had
-      // changed to the deleted record. The successful result will become the
-      // current image naturally; a failed run leaves an honest empty canvas.
+      // Deleting the viewed image during generation leaves an empty canvas;
+      // incoming results still require explicit thumbnail selection.
       currentImage: deletingCurrent
         ? get().isGenerating
           ? null
