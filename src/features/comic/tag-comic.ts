@@ -10,7 +10,7 @@ import {
   type TagComicReferenceAsset,
 } from "../../shared/types";
 
-export const TAG_COMIC_STORAGE_KEY = "langbai.novelai.tag-comic-project.v2";
+export { COMIC_PROJECT_STORAGE_KEY as TAG_COMIC_STORAGE_KEY } from "../../shared/backup-workspace";
 
 export const TAG_COMIC_SIZE_PRESETS = [
   { width: 1024, height: 1024 },

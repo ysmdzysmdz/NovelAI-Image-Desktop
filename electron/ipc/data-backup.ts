@@ -13,7 +13,6 @@ import type {
   DataBackupInspectResult,
   DataBackupOperationResult,
   DataBackupStatus,
-  HistoryItem,
   PositivePromptPreset,
   ReferencePreset,
   StylePromptPreset,
@@ -27,12 +26,8 @@ import {
   type PersistedData,
 } from "./store";
 import {
-  ARTIST_FAVORITE_COLLECTIONS,
-  loadArtistFavoriteLibrary,
-  saveArtistFavoriteCollection,
-} from "./artist-favorites";
-import {
   listReferencePresets,
+  resetReferencePresets,
   saveReferencePreset,
 } from "./reference-presets";
 import {
@@ -41,6 +36,8 @@ import {
 } from "./style-preset-images";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { positivePromptPresetStorageId } from "../../src/features/presets/positive-prompt-presets";
+import { filterPortableWorkspaceData } from "../../src/shared/backup-workspace";
+import { packComicWorkspace, restoreComicWorkspace } from "./comic-project-backup";
 const FORMAT = "langbai-novelai-studio-backup";
 const FORMAT_VERSION = 1;
 const MAX_JSON_BYTES = 128 * 1024 * 1024;
@@ -48,7 +45,6 @@ const MAX_ASSET_BYTES = 256 * 1024 * 1024;
 const ALL_CATEGORIES: DataBackupCategory[] = [
   "configuration",
   "apiCredentials",
-  "artistLibrary",
   "referencePresets",
   "promptPresets",
   "workspaceData",
@@ -75,17 +71,11 @@ const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
 ];
 const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
 
-type AssetReference = {
+export type AssetReference = {
   asset: string;
   sha256: string;
   bytes: number;
   originalName: string;
-};
-
-type PortableHistoryItem = Omit<HistoryItem, "filePath" | "fileUrl"> & {
-  filePath?: string;
-  fileUrl?: string;
-  asset?: AssetReference;
 };
 
 type PortableReferencePreset = Omit<ReferencePreset, "filePath" | "fileUrl"> & {
@@ -118,6 +108,7 @@ type BackupManifest = {
 type BuiltArchive = {
   bytes: Buffer;
   categories: DataBackupCategorySummary[];
+  warnings: string[];
 };
 
 function sanitizeCategories(categories: unknown): DataBackupCategory[] {
@@ -150,21 +141,6 @@ function safeFileName(value: string, fallback = "image") {
     .slice(0, 150) || fallback;
   const extension = /^\.[a-zA-Z0-9]{1,8}$/.test(parsed.ext) ? parsed.ext.toLowerCase() : ".png";
   return `${base}${extension}`;
-}
-
-async function uniqueDestination(directory: string, requested: string) {
-  const safe = safeFileName(requested);
-  const parsed = path.parse(safe);
-  let candidate = path.join(directory, safe);
-  let index = 1;
-  while (true) {
-    try {
-      await fs.access(candidate);
-      candidate = path.join(directory, `${parsed.name} (${index++})${parsed.ext}`);
-    } catch {
-      return { filePath: candidate, renamed: index > 1 };
-    }
-  }
 }
 
 async function atomicWrite(filePath: string, bytes: Uint8Array) {
@@ -228,105 +204,6 @@ async function addAsset(
   return reference;
 }
 
-async function portableHistory(
-  item: HistoryItem,
-  zip: JSZip,
-  assetByHash: Map<string, AssetReference>,
-): Promise<PortableHistoryItem> {
-  const { fileUrl: _fileUrl, ...stored } = cloneJson(item);
-  return {
-    ...stored,
-    filePath: "",
-    asset: await addAsset(zip, item.filePath, assetByHash),
-  };
-}
-
-async function portableFavorite(
-  favorite: unknown,
-  zip: JSZip,
-  assetByHash: Map<string, AssetReference>,
-) {
-  const cloned = cloneJson(favorite) as Record<string, unknown>;
-  const image = cloned?.image as HistoryItem | undefined;
-  if (image?.filePath) cloned.image = await portableHistory(image, zip, assetByHash);
-  return cloned;
-}
-
-function normalizeArtistFavoriteForDesktop(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== "object") return null;
-  const favorite = cloneJson(value) as Record<string, unknown>;
-  const nested = favorite.recipe && typeof favorite.recipe === "object"
-    ? favorite.recipe as Record<string, unknown>
-    : undefined;
-  if (nested) {
-    for (const key of [
-      "id",
-      "pairId",
-      "variant",
-      "prompt",
-      "basePrompt",
-      "artistPrompt",
-      "artists",
-      "auxiliary",
-      "mutations",
-      "franchiseStyles",
-    ]) {
-      if (favorite[key] === undefined && nested[key] !== undefined) favorite[key] = nested[key];
-    }
-  }
-
-  const id = typeof favorite.id === "string" ? favorite.id.trim() : "";
-  if (!id) return null;
-  const prompt = String(favorite.artistPrompt ?? favorite.prompt ?? "");
-  const weights = new Map<string, number>();
-  const pattern = /(-?\d+(?:\.\d+)?)\s*::\s*artist\s*:\s*([^,]+?)\s*::/gi;
-  for (const match of prompt.matchAll(pattern)) {
-    const name = String(match[2] ?? "").trim();
-    const weight = Number(match[1]);
-    if (name && Number.isFinite(weight)) weights.set(name.toLowerCase().replace(/\s+/g, "_"), weight);
-  }
-  favorite.artists = (Array.isArray(favorite.artists) ? favorite.artists : [])
-    .map((entry) => {
-      if (entry && typeof entry === "object") {
-        const artist = entry as Record<string, unknown>;
-        const name = typeof artist.name === "string" ? artist.name.trim() : "";
-        if (!name) return null;
-        const rawWeight = Number(artist.weight);
-        return {
-          name,
-          weight: Number.isFinite(rawWeight)
-            ? rawWeight
-            : weights.get(name.toLowerCase().replace(/\s+/g, "_")) ?? 1,
-        };
-      }
-      const name = String(entry ?? "").trim();
-      if (!name) return null;
-      return {
-        name,
-        weight: weights.get(name.toLowerCase().replace(/\s+/g, "_")) ?? 1,
-      };
-    })
-    .filter(Boolean);
-  favorite.id = id;
-  favorite.pairId = typeof favorite.pairId === "string" && favorite.pairId.trim()
-    ? favorite.pairId
-    : id;
-  favorite.variant = favorite.variant === "mutated" ? "mutated" : "plain";
-  favorite.prompt = String(favorite.prompt ?? favorite.basePrompt ?? prompt);
-  favorite.basePrompt = String(favorite.basePrompt ?? favorite.prompt);
-  favorite.auxiliary = Array.isArray(favorite.auxiliary) ? favorite.auxiliary : [];
-  favorite.mutations = Array.isArray(favorite.mutations) ? favorite.mutations : [];
-  favorite.franchiseStyles = Array.isArray(favorite.franchiseStyles) ? favorite.franchiseStyles : [];
-  favorite.sequence = Number.isFinite(Number(favorite.sequence)) ? Number(favorite.sequence) : 1;
-  favorite.status = ["pending", "generating", "done", "failed"].includes(String(favorite.status))
-    ? favorite.status
-    : "done";
-  favorite.generationSeed ??= favorite.seed;
-  favorite.liked = true;
-  delete favorite.saving;
-  return favorite;
-}
-
 function summary(category: DataBackupCategory, items = 0, bytes = 0): DataBackupCategorySummary {
   return { category, items, bytes };
 }
@@ -341,6 +218,7 @@ async function buildArchive(
   const data = readStore();
   const assetByHash = new Map<string, AssetReference>();
   const summaries: DataBackupCategorySummary[] = [];
+  const warnings: string[] = [];
 
   if (selected.has("configuration")) {
     const payload = portableConfiguration(data.settings);
@@ -361,22 +239,6 @@ async function buildArchive(
     };
     zip.file("data/api-credentials.json", JSON.stringify(payload));
     summaries.push(summary("apiCredentials", API_SETTING_KEYS.length + (data.token ? 1 : 0)));
-  }
-
-  if (selected.has("artistLibrary")) {
-    const library = await loadArtistFavoriteLibrary(app.getPath("userData"));
-    const collections: Record<string, unknown[]> = {};
-    for (const collection of ARTIST_FAVORITE_COLLECTIONS) {
-      collections[collection] = [];
-      for (const favorite of library.collections[collection]) {
-        collections[collection].push(await portableFavorite(favorite, zip, assetByHash));
-      }
-    }
-    zip.file("data/artist-library.json", JSON.stringify({ ...library, collections }));
-    summaries.push(summary(
-      "artistLibrary",
-      Object.values(collections).reduce((total, items) => total + items.length, 0),
-    ));
   }
 
   if (selected.has("referencePresets")) {
@@ -437,12 +299,13 @@ async function buildArchive(
   }
 
   if (selected.has("workspaceData")) {
-    const owned = Object.fromEntries(
-      Object.entries(workspaceData ?? {}).filter(([key, value]) =>
-        key.startsWith("langbai.") && typeof value === "string"),
+    const comic = await packComicWorkspace(
+      filterPortableWorkspaceData(workspaceData),
+      (filePath) => addAsset(zip, filePath, assetByHash),
     );
-    zip.file("data/workspace.json", JSON.stringify(owned));
-    summaries.push(summary("workspaceData", Object.keys(owned).length));
+    zip.file("data/workspace.json", JSON.stringify(comic.data));
+    summaries.push(summary("workspaceData", comic.items, comic.bytes));
+    if (comic.missing) warnings.push(`${comic.missing} 张漫画图片无法读取，仅保存了对应项目数据。`);
   }
 
   const manifest: BackupManifest = {
@@ -466,6 +329,7 @@ async function buildArchive(
       platform: "UNIX",
     }),
     categories: summaries,
+    warnings,
   };
 }
 
@@ -482,7 +346,7 @@ async function saveBuiltArchive(filePath: string, built: BuiltArchive) {
   await atomicWrite(filePath, built.bytes);
   return {
     ok: true,
-    message: "备份已创建。",
+    message: ["备份已创建。", ...built.warnings].join(" "),
     path: filePath,
     categories: built.categories,
   } satisfies DataBackupOperationResult;
@@ -615,86 +479,6 @@ async function readAsset(zip: JSZip, value: unknown) {
   return { bytes, reference: value };
 }
 
-async function historyHashIndex(items: HistoryItem[]) {
-  const index = new Map<string, HistoryItem>();
-  for (const item of items) {
-    const digest = await sha256File(item.filePath);
-    if (digest && !index.has(digest)) index.set(digest, item);
-  }
-  return index;
-}
-
-function dateFolder(value: unknown) {
-  const date = String(value ?? "");
-  return /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? date
-    : new Date().toISOString().slice(0, 10);
-}
-
-function safeHistoryShape(raw: PortableHistoryItem): Omit<HistoryItem, "id" | "filePath" | "fileUrl" | "groupId"> {
-  return {
-    date: dateFolder(raw.date),
-    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
-    params: raw.params && typeof raw.params === "object" ? raw.params : cloneJson(DEFAULT_PARAMS),
-    actualSeed: Number.isFinite(Number(raw.actualSeed)) ? Number(raw.actualSeed) : 0,
-    model: String(raw.model ?? "unknown"),
-    width: Math.max(0, Math.trunc(Number(raw.width) || 0)),
-    height: Math.max(0, Math.trunc(Number(raw.height) || 0)),
-    feature: typeof raw.feature === "string" ? raw.feature : undefined,
-    comicProjectId: typeof raw.comicProjectId === "string" ? raw.comicProjectId : undefined,
-    comicPanelNo: Number.isFinite(Number(raw.comicPanelNo)) ? Number(raw.comicPanelNo) : undefined,
-  };
-}
-
-async function restoreHistoryItem(
-  zip: JSZip,
-  raw: PortableHistoryItem,
-  state: {
-    store: PersistedData;
-    outputDir: string;
-    groupIdMap: Map<string, string>;
-    historyByHash: Map<string, HistoryItem>;
-    historyBySourceId: Map<string, HistoryItem>;
-    importedIds: Set<string>;
-    imported: { count: number; skipped: number; renamed: number };
-  },
-) {
-  const asset = await readAsset(zip, raw.asset);
-  if (!asset) {
-    state.imported.skipped += 1;
-    return null;
-  }
-  const duplicate = state.historyByHash.get(asset.reference.sha256);
-  if (duplicate) {
-    state.imported.skipped += 1;
-    if (typeof raw.id === "string") state.historyBySourceId.set(raw.id, duplicate);
-    return duplicate;
-  }
-  const groupId = raw.groupId ? state.groupIdMap.get(raw.groupId) : undefined;
-  const folder = state.outputDir;
-  await fs.mkdir(folder, { recursive: true });
-  const destination = await uniqueDestination(folder, asset.reference.originalName);
-  await atomicWrite(destination.filePath, asset.bytes);
-  if (destination.renamed) state.imported.renamed += 1;
-  let id = typeof raw.id === "string" && raw.id && !state.importedIds.has(raw.id)
-    ? raw.id
-    : randomUUID();
-  if (state.importedIds.has(id)) id = randomUUID();
-  state.importedIds.add(id);
-  const item: HistoryItem = {
-    id,
-    filePath: destination.filePath,
-    fileUrl: toLocalMediaUrl(destination.filePath),
-    groupId,
-    ...safeHistoryShape(raw),
-  };
-  state.store.history.push(item);
-  state.historyByHash.set(asset.reference.sha256, item);
-  if (typeof raw.id === "string") state.historyBySourceId.set(raw.id, item);
-  state.imported.count += 1;
-  return item;
-}
-
 function uniqueLabel(existing: Set<string>, requested: string) {
   const base = String(requested ?? "").trim().slice(0, 120) || "Imported";
   let candidate = base;
@@ -704,38 +488,18 @@ function uniqueLabel(existing: Set<string>, requested: string) {
   return { value: candidate, renamed: candidate !== base };
 }
 
-async function restoreArtistLibrary(
-  zip: JSZip,
-  payload: { collections?: Record<string, unknown[]> },
-  storeState: Parameters<typeof restoreHistoryItem>[2],
-  counters: { count: number; skipped: number; renamed: number },
-) {
-  const existing = await loadArtistFavoriteLibrary(app.getPath("userData"));
-  for (const collection of ARTIST_FAVORITE_COLLECTIONS) {
-    const current = [...existing.collections[collection]] as Array<Record<string, unknown>>;
-    const ids = new Set(current.map((item) => String(item?.id ?? "")).filter(Boolean));
-    for (const rawValue of payload.collections?.[collection] ?? []) {
-      const favorite = normalizeArtistFavoriteForDesktop(rawValue);
-      const incomingId = favorite?.id as string | undefined;
-      if (!favorite || !incomingId || ids.has(incomingId)) {
-        counters.skipped += 1;
-        continue;
-      }
-      const image = favorite.image as PortableHistoryItem | undefined;
-      if (image?.asset) favorite.image = await restoreHistoryItem(zip, image, storeState) ?? undefined;
-      current.push(favorite);
-      ids.add(incomingId);
-      counters.count += 1;
-    }
-    await saveArtistFavoriteCollection(app.getPath("userData"), collection, current);
-  }
-}
-
 async function restoreReferencePresets(
   zip: JSZip,
   payload: { groups?: string[]; presets?: PortableReferencePreset[] },
   counters: { count: number; skipped: number; renamed: number },
+  overwrite = false,
 ) {
+  if (overwrite) {
+    await resetReferencePresets(
+      (payload.groups ?? []).filter((group) => typeof group === "string"),
+      app.getPath("userData"),
+    );
+  }
   const existing = await listReferencePresets(app.getPath("userData"));
   const hashes = new Set<string>();
   for (const preset of existing.presets) {
@@ -745,7 +509,7 @@ async function restoreReferencePresets(
   const names = new Set(existing.presets.map((preset) => preset.name.toLocaleLowerCase()));
   for (const raw of Array.isArray(payload.presets) ? payload.presets : []) {
     const asset = await readAsset(zip, raw.asset);
-    if (!asset || hashes.has(asset.reference.sha256)) {
+    if (!asset || (!overwrite && hashes.has(asset.reference.sha256))) {
       counters.skipped += 1;
       continue;
     }
@@ -773,6 +537,8 @@ async function restoreReferencePresets(
     if (result.ok) {
       hashes.add(asset.reference.sha256);
       counters.count += 1;
+    } else if (overwrite) {
+      throw new Error(result.message || "参考预设恢复失败。");
     } else {
       counters.skipped += 1;
     }
@@ -919,6 +685,10 @@ async function restorePromptPresets(
 export async function importDataBackup(
   request: DataBackupImportRequest,
 ): Promise<DataBackupImportResult> {
+  if (request.mode !== undefined && request.mode !== "merge" && request.mode !== "overwrite") {
+    return { ok: false, message: "无效的备份导入方式。", imported: 0, skipped: 0, renamed: 0 };
+  }
+  const overwrite = request.mode === "overwrite";
   const categories = sanitizeCategories(request.categories);
   const requiresConfirmation = categories.includes("configuration") || categories.includes("apiCredentials");
   if (requiresConfirmation && request.confirmConfigurationOverwrite !== true) {
@@ -962,33 +732,60 @@ export async function importDataBackup(
   try {
     const current = readStore();
     const next = cloneJson(current);
-    const outputDir = current.settings.outputDir;
-    const artistPayload = await readJsonEntry<{ collections?: Record<string, unknown[]> }>(
-      archive.zip,
-      "data/artist-library.json",
-      {},
-    );
-
-    const storeState = {
-      store: next,
-      outputDir,
-      groupIdMap: new Map<string, string>(),
-      historyByHash: await historyHashIndex(next.history),
-      historyBySourceId: new Map<string, HistoryItem>(),
-      importedIds: new Set(next.history.map((item) => item.id)),
-      imported: counters,
-    };
-
-    if (selected.has("artistLibrary")) {
-      await restoreArtistLibrary(archive.zip, artistPayload, storeState, counters);
+    if (overwrite) {
+      // Never clear a category because it was omitted from a partial archive,
+      // and verify all supplied assets before deleting existing preset files.
+      const entries: Record<DataBackupCategory, string> = {
+        configuration: "data/configuration.json",
+        apiCredentials: "data/api-credentials.json",
+        referencePresets: "data/reference-presets.json",
+        promptPresets: "data/prompt-presets.json",
+        workspaceData: "data/workspace.json",
+      };
+      for (const category of categories) {
+        if (!archive.manifest.categories.some((item) => item.category === category)) {
+          throw new Error(`备份不包含所选类别：${category}，未执行覆盖。`);
+        }
+        const payload = await readJsonEntry<Record<string, unknown> | null>(archive.zip, entries[category], null);
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          throw new Error(`备份缺少有效数据：${category}，未执行覆盖。`);
+        }
+        const arrayKeys = category === "referencePresets" ? ["groups", "presets"]
+          : category === "promptPresets" ? ["stylePromptPresetGroups", "stylePromptPresets", "positivePromptPresets"] : [];
+        for (const key of arrayKeys) {
+          if (payload[key] !== undefined && !Array.isArray(payload[key])) {
+            throw new Error(`备份中的 ${key} 无效，未执行覆盖。`);
+          }
+        }
+        const validateAssets = async (value: unknown): Promise<void> => {
+          if (!value || typeof value !== "object") return;
+          const object = value as Record<string, unknown>;
+          if (object.asset !== undefined && !validAssetReference(object)) {
+            if (!await readAsset(archive.zip, object.asset)) throw new Error("备份图片资源无效或缺失，未执行覆盖。");
+          }
+          for (const child of Object.values(object)) {
+            if (typeof child === "object") await validateAssets(child);
+          }
+        };
+        await validateAssets(payload);
+        // Comic snapshots are stored as JSON strings inside workspace.json.
+        if (category === "workspaceData") {
+          for (const value of Object.values(filterPortableWorkspaceData(payload as Record<string, string>))) {
+            const project = JSON.parse(value);
+            if (!project || project.schemaVersion !== 2 || !Array.isArray(project.panels)) {
+              throw new Error("备份中的漫画项目无效，未执行覆盖。");
+            }
+            await validateAssets(project);
+          }
+        }
+      }
     }
-
     if (selected.has("referencePresets")) {
       const payload = await readJsonEntry<{
         groups?: string[];
         presets?: PortableReferencePreset[];
       }>(archive.zip, "data/reference-presets.json", {});
-      await restoreReferencePresets(archive.zip, payload, counters);
+      await restoreReferencePresets(archive.zip, payload, counters, overwrite);
     }
 
     if (selected.has("promptPresets")) {
@@ -997,6 +794,14 @@ export async function importDataBackup(
         stylePromptPresets?: PortableStylePreset[];
         positivePromptPresets?: PortablePositivePromptPreset[];
       }>(archive.zip, "data/prompt-presets.json", {});
+      if (overwrite) {
+        next.settings.stylePromptPresets = [];
+        next.settings.stylePromptPresetGroups = [];
+        next.settings.positivePromptPresets = [];
+        // Reconciliation scans disk, so old manifests and orphan images must
+        // be cleared too, including directories with the same incoming IDs.
+        await fs.rm(path.join(app.getPath("userData"), "style-prompt-previews"), { recursive: true, force: true });
+      }
       await restorePromptPresets(archive.zip, payload, next, counters);
     }
 
@@ -1065,6 +870,11 @@ export async function importDataBackup(
       if (!incoming || typeof incoming !== "object") {
         throw new Error("备份缺少有效的 API 与敏感数据，未执行覆盖。");
       }
+      if (overwrite) {
+        Object.assign(next.settings, pickSettings(defaultSettings(), API_SETTING_KEYS));
+        next.token = "";
+        next.account = undefined;
+      }
       for (const key of API_SETTING_KEYS) {
         if (incoming.settings && key in incoming.settings) {
           (next.settings as unknown as Record<string, unknown>)[key] = cloneJson(incoming.settings[key]);
@@ -1075,15 +885,23 @@ export async function importDataBackup(
       if (incoming.account && typeof incoming.account === "object") next.account = incoming.account;
     }
 
-    next.history.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+    let workspaceData: Record<string, string> | undefined;
+    if (selected.has("workspaceData")) {
+      const comic = await restoreComicWorkspace(
+        filterPortableWorkspaceData(await readJsonEntry<Record<string, string>>(archive.zip, "data/workspace.json", {})),
+        (asset) => readAsset(archive.zip, asset),
+        app.getPath("userData"),
+        current.settings.outputDir,
+      );
+      workspaceData = comic.data;
+      counters.count += comic.imported + Object.keys(comic.data).length;
+      counters.skipped += comic.skipped;
+      counters.renamed += comic.renamed;
+    }
     writeStore(next);
-
-    const workspaceData = selected.has("workspaceData")
-      ? await readJsonEntry<Record<string, string>>(archive.zip, "data/workspace.json", {})
-      : undefined;
     return {
       ok: true,
-      message: `导入完成：新增 ${counters.count} 项，跳过 ${counters.skipped} 项，重命名 ${counters.renamed} 项。`,
+      message: `${overwrite ? "覆盖导入完成" : "导入完成"}：${overwrite ? "导入" : "新增"} ${counters.count} 项，跳过 ${counters.skipped} 项，重命名 ${counters.renamed} 项。`,
       imported: counters.count,
       skipped: counters.skipped,
       renamed: counters.renamed,

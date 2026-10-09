@@ -26,6 +26,7 @@ import {
   type ArtistStyleCatalogScope,
   type ArtistStylePreviewResult,
   type GenerateParams,
+  type HistoryItem,
   type TagSuggestion,
 } from "../../shared/types";
 import {
@@ -33,14 +34,6 @@ import {
   maxNAIDimensionFor,
   snapNAIDimensionWithinArea,
 } from "../generation/nai-dimensions";
-import {
-  addArtistFavorite,
-  ARTIST_FAVORITES_CHANGED_EVENT,
-  loadArtistFavorites,
-  removeArtistFavorite,
-  type ArtistFavoriteCollection,
-  type SharedArtistFavorite,
-} from "./artist-favorite-library";
 import {
   ensureTrailingPromptComma,
   formatArtistCardTags,
@@ -204,19 +197,19 @@ const TEXT = {
   "zh-CN": {
     reset: "恢复默认", back: "返回工具首页",
     drawPageTitle: "输入画师串抽卡", drawPageSubtitle: "识别并规范输入 Tag，保留全部有效内容，在自定义范围内独立重抽权重。", drawTitle: "抽卡设置", drawHint: "每个有效 Tag 都会完整保留，并在最低/最高权重之间独立随机；旧权重只用于识别与规范，不限制最终抽卡范围。", drawInput: "完整 Tag 串", drawInputHint: "例如：xiaoluo_xl, 1.2::artist:pottsness ::, artist:nonco", drawEmpty: "请先粘贴画师串。", drawNone: "没有识别到有效 Tag；请检查输入和分隔符。", weightMin: "最低权重", weightMax: "最高权重", candidateCount: "候选组数", basePrompt: "正面提示词（固定内容）", seedMode: "对照 Seed", fixedSeed: "全批固定", randomSeed: "每张随机", seed: "Seed", randomizeSeed: "随机 Seed", draw: "重新抽权重", generate: "生成这一批", stop: "停止", needDraw: "请先抽取候选。", needPrompt: "请填写正面提示词。", generating: "正在生成 {done}/{total}", complete: "生成完成；图片已保存到输出目录的 V5 random 文件夹。", allTags: "已识别 {count} 个有效 Tag（画师 {artists}、质量词 {quality}、其他 {other}）；每组完整保留。",
-    results: "本批候选", favorites: "收藏夹", sharedFavorites: "图片自动保存到输出目录 / V5 random；重新抽权重不会删除旧图片。收藏独立保存。", pending: "等待", generatingOne: "生成中", done: "完成", failed: "失败", favorite: "收藏", saved: "已收藏", saving: "保存中", remove: "移除收藏", apply: "应用到生成", retry: "重试", preview: "双击预览大图", noResults: "输入画师串后即可抽取权重候选。", noFavorites: "本工具收藏库暂无内容。", applied: "已应用到生成页。", removed: "已移除收藏和本地图片。",
+    results: "本批候选", outputHint: "图片自动保存到输出目录 / V5 random；重新抽权重不会删除旧图片。", pending: "等待", generatingOne: "生成中", done: "完成", failed: "失败", apply: "应用到生成", retry: "重试", preview: "双击预览大图", noResults: "输入画师串后即可抽取权重候选。", applied: "已应用到生成页。",
   },
   "zh-TW": {
-    reset: "恢復預設", back: "返回工具首頁", drawPageTitle: "輸入畫師串抽卡", drawPageSubtitle: "識別並規範輸入 Tag，保留全部有效內容，在自訂範圍內獨立重抽權重。", drawTitle: "抽卡設定", drawHint: "每個有效 Tag 都會完整保留，並在最低／最高權重之間獨立隨機；舊權重不會限制最終抽卡範圍。", drawInput: "完整 Tag 串", drawInputHint: "例如：xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "請先貼上畫師串。", drawNone: "未識別到有效 Tag；請檢查輸入與分隔符。", weightMin: "最低權重", weightMax: "最高權重", candidateCount: "候選組數", basePrompt: "固定內容提示詞", currentParams: "沿用生成頁目前參數", currentParamsHint: "{model} · {width}×{height} · {steps} 步；非 V5 會改用 V5 Full。", seedMode: "對照 Seed", fixedSeed: "全批固定", randomSeed: "每張隨機", seed: "Seed", randomizeSeed: "隨機 Seed", draw: "重新抽權重", generate: "生成這一批", stop: "停止", needDraw: "請先抽取候選。", needPrompt: "請填寫固定內容提示詞。", generating: "生成中 {done}/{total}", complete: "生成完成；圖片已儲存到輸出目錄的 V5 random 資料夾。", allTags: "已識別 {count} 個有效 Tag（畫師 {artists}、品質詞 {quality}、其他 {other}）；每組完整保留。", results: "本批候選", favorites: "收藏夾", sharedFavorites: "圖片自動儲存到輸出目錄 / V5 random；重新抽權重不會刪除舊圖片。收藏獨立儲存。", pending: "等待", generatingOne: "生成中", done: "完成", failed: "失敗", favorite: "收藏", saved: "已收藏", saving: "儲存中", remove: "移除收藏", apply: "套用到生成", retry: "重試", preview: "雙擊預覽大圖", noResults: "輸入畫師串後即可抽取候選。", noFavorites: "本工具收藏庫暫無內容。", applied: "已套用到生成頁。", removed: "已移除收藏和本機圖片。",
+    reset: "恢復預設", back: "返回工具首頁", drawPageTitle: "輸入畫師串抽卡", drawPageSubtitle: "識別並規範輸入 Tag，保留全部有效內容，在自訂範圍內獨立重抽權重。", drawTitle: "抽卡設定", drawHint: "每個有效 Tag 都會完整保留，並在最低／最高權重之間獨立隨機；舊權重不會限制最終抽卡範圍。", drawInput: "完整 Tag 串", drawInputHint: "例如：xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "請先貼上畫師串。", drawNone: "未識別到有效 Tag；請檢查輸入與分隔符。", weightMin: "最低權重", weightMax: "最高權重", candidateCount: "候選組數", basePrompt: "固定內容提示詞", currentParams: "沿用生成頁目前參數", currentParamsHint: "{model} · {width}×{height} · {steps} 步；非 V5 會改用 V5 Full。", seedMode: "對照 Seed", fixedSeed: "全批固定", randomSeed: "每張隨機", seed: "Seed", randomizeSeed: "隨機 Seed", draw: "重新抽權重", generate: "生成這一批", stop: "停止", needDraw: "請先抽取候選。", needPrompt: "請填寫固定內容提示詞。", generating: "生成中 {done}/{total}", complete: "生成完成；圖片已儲存到輸出目錄的 V5 random 資料夾。", allTags: "已識別 {count} 個有效 Tag（畫師 {artists}、品質詞 {quality}、其他 {other}）；每組完整保留。", results: "本批候選", outputHint: "圖片自動儲存到輸出目錄 / V5 random；重新抽權重不會刪除舊圖片。", pending: "等待", generatingOne: "生成中", done: "完成", failed: "失敗", apply: "套用到生成", retry: "重試", preview: "雙擊預覽大圖", noResults: "輸入畫師串後即可抽取候選。", applied: "已套用到生成頁。",
   },
   "en-US": {
-    reset: "Restore defaults", back: "Back to Tools", drawPageTitle: "Artist-string Weight Draw", drawPageSubtitle: "Normalize input tags, retain all valid content, and independently reroll weights within the custom range.", drawTitle: "Draw settings", drawHint: "Every valid tag is retained and independently draws a final weight between the selected minimum and maximum; legacy weights do not narrow the range.", drawInput: "Complete tag string", drawInputHint: "Example: xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "Paste an artist string first.", drawNone: "No valid tags were detected. Check the input and separators.", weightMin: "Minimum weight", weightMax: "Maximum weight", candidateCount: "Candidate sets", basePrompt: "Fixed content prompt", currentParams: "Uses current Generate settings", currentParamsHint: "{model} · {width}×{height} · {steps} steps; non-V5 models switch to V5 Full.", seedMode: "Comparison seed", fixedSeed: "Fixed for batch", randomSeed: "Random per image", seed: "Seed", randomizeSeed: "Random seed", draw: "Reroll weights", generate: "Generate batch", stop: "Stop", needDraw: "Draw candidates first.", needPrompt: "Enter a fixed content prompt.", generating: "Generating {done}/{total}", complete: "Generation complete. Images saved in V5 random under the output folder.", allTags: "{count} valid tags detected ({artists} artist, {quality} quality, {other} other); every set retains all of them.", results: "Candidates", favorites: "Favorites", sharedFavorites: "Images are saved under V5 random in the output folder. Rerolling preserves previous images. Favorites are saved separately.", pending: "Pending", generatingOne: "Generating", done: "Done", failed: "Failed", favorite: "Favorite", saved: "Saved", saving: "Saving", remove: "Remove", apply: "Apply to Generate", retry: "Retry", preview: "Double-click to preview", noResults: "Paste an artist string, then draw weight candidates.", noFavorites: "No favorites in this tool yet.", applied: "Applied to Generate.", removed: "Favorite and local image removed.",
+    reset: "Restore defaults", back: "Back to Tools", drawPageTitle: "Artist-string Weight Draw", drawPageSubtitle: "Normalize input tags, retain all valid content, and independently reroll weights within the custom range.", drawTitle: "Draw settings", drawHint: "Every valid tag is retained and independently draws a final weight between the selected minimum and maximum; legacy weights do not narrow the range.", drawInput: "Complete tag string", drawInputHint: "Example: xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "Paste an artist string first.", drawNone: "No valid tags were detected. Check the input and separators.", weightMin: "Minimum weight", weightMax: "Maximum weight", candidateCount: "Candidate sets", basePrompt: "Fixed content prompt", currentParams: "Uses current Generate settings", currentParamsHint: "{model} · {width}×{height} · {steps} steps; non-V5 models switch to V5 Full.", seedMode: "Comparison seed", fixedSeed: "Fixed for batch", randomSeed: "Random per image", seed: "Seed", randomizeSeed: "Random seed", draw: "Reroll weights", generate: "Generate batch", stop: "Stop", needDraw: "Draw candidates first.", needPrompt: "Enter a fixed content prompt.", generating: "Generating {done}/{total}", complete: "Generation complete. Images saved in V5 random under the output folder.", allTags: "{count} valid tags detected ({artists} artist, {quality} quality, {other} other); every set retains all of them.", results: "Candidates", outputHint: "Images are saved under V5 random in the output folder. Rerolling preserves previous images.", pending: "Pending", generatingOne: "Generating", done: "Done", failed: "Failed", apply: "Apply to Generate", retry: "Retry", preview: "Double-click to preview", noResults: "Paste an artist string, then draw weight candidates.", applied: "Applied to Generate.",
   },
   "ja-JP": {
-    reset: "初期値に戻す", back: "ツールへ戻る", drawPageTitle: "画家列ウェイト抽選", drawPageSubtitle: "入力 Tag を正規化し、有効な内容をすべて保持して、指定範囲内でウェイトを個別に再抽選します。", drawTitle: "抽選設定", drawHint: "すべての有効 Tag を保持し、最小／最大の範囲全体から個別に最終ウェイトを抽選します。旧ウェイトは抽選範囲を制限しません。", drawInput: "完全な Tag 列", drawInputHint: "例：xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "画家列を貼り付けてください。", drawNone: "有効な Tag を認識できませんでした。入力と区切りを確認してください。", weightMin: "最小", weightMax: "最大", candidateCount: "候補セット数", basePrompt: "固定内容", currentParams: "生成画面の現在設定を使用", currentParamsHint: "{model} · {width}×{height} · {steps} steps", seedMode: "比較 Seed", fixedSeed: "全候補固定", randomSeed: "画像ごとランダム", seed: "Seed", randomizeSeed: "Seed を抽選", draw: "ウェイト再抽選", generate: "一括生成", stop: "停止", needDraw: "先に候補を抽選してください。", needPrompt: "固定内容を入力してください。", generating: "生成中 {done}/{total}", complete: "生成完了。画像を出力先の V5 random フォルダーに保存しました。", allTags: "{count} 個の有効 Tag（画家 {artists}、品質 {quality}、その他 {other}）を各組に保持します。", results: "候補", favorites: "お気に入り", sharedFavorites: "画像は出力先の V5 random に保存されます。再抽選しても以前の画像は残ります。お気に入りは独立して保存されます。", pending: "待機", generatingOne: "生成中", done: "完了", failed: "失敗", favorite: "保存", saved: "保存済み", saving: "保存中", remove: "削除", apply: "生成へ適用", retry: "再試行", preview: "ダブルクリックで拡大", noResults: "画家列を入力してウェイト候補を抽選できます。", noFavorites: "お気に入りはありません。", applied: "生成へ適用しました。", removed: "お気に入りと画像を削除しました。",
+    reset: "初期値に戻す", back: "ツールへ戻る", drawPageTitle: "画家列ウェイト抽選", drawPageSubtitle: "入力 Tag を正規化し、有効な内容をすべて保持して、指定範囲内でウェイトを個別に再抽選します。", drawTitle: "抽選設定", drawHint: "すべての有効 Tag を保持し、最小／最大の範囲全体から個別に最終ウェイトを抽選します。旧ウェイトは抽選範囲を制限しません。", drawInput: "完全な Tag 列", drawInputHint: "例：xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "画家列を貼り付けてください。", drawNone: "有効な Tag を認識できませんでした。入力と区切りを確認してください。", weightMin: "最小", weightMax: "最大", candidateCount: "候補セット数", basePrompt: "固定内容", currentParams: "生成画面の現在設定を使用", currentParamsHint: "{model} · {width}×{height} · {steps} steps", seedMode: "比較 Seed", fixedSeed: "全候補固定", randomSeed: "画像ごとランダム", seed: "Seed", randomizeSeed: "Seed を抽選", draw: "ウェイト再抽選", generate: "一括生成", stop: "停止", needDraw: "先に候補を抽選してください。", needPrompt: "固定内容を入力してください。", generating: "生成中 {done}/{total}", complete: "生成完了。画像を出力先の V5 random フォルダーに保存しました。", allTags: "{count} 個の有効 Tag（画家 {artists}、品質 {quality}、その他 {other}）を各組に保持します。", results: "候補", outputHint: "画像は出力先の V5 random に保存されます。再抽選しても以前の画像は残ります。", pending: "待機", generatingOne: "生成中", done: "完了", failed: "失敗", apply: "生成へ適用", retry: "再試行", preview: "ダブルクリックで拡大", noResults: "画家列を入力してウェイト候補を抽選できます。", applied: "生成へ適用しました。",
   },
   "ko-KR": {
-    reset: "기본값 복원", back: "도구로 돌아가기", drawPageTitle: "작가 문자열 가중치 뽑기", drawPageSubtitle: "입력 Tag를 정규화하고 유효한 내용을 모두 유지하며 지정 범위 안에서 가중치를 개별적으로 다시 뽑습니다.", drawTitle: "추첨 설정", drawHint: "모든 유효 Tag를 유지하고 최저/최고 범위 전체에서 각각 최종 가중치를 추첨합니다. 기존 가중치는 최종 추첨 범위를 제한하지 않습니다.", drawInput: "전체 Tag 문자열", drawInputHint: "예: xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "작가 문자열을 붙여넣으세요.", drawNone: "유효한 Tag를 찾지 못했습니다. 입력과 구분자를 확인하세요.", weightMin: "최저", weightMax: "최고", candidateCount: "후보 세트 수", basePrompt: "고정 내용 프롬프트", currentParams: "생성 화면 현재 설정 사용", currentParamsHint: "{model} · {width}×{height} · {steps} steps", seedMode: "비교 Seed", fixedSeed: "전체 고정", randomSeed: "이미지별 무작위", seed: "Seed", randomizeSeed: "Seed 무작위", draw: "가중치 다시 뽑기", generate: "일괄 생성", stop: "중지", needDraw: "먼저 후보를 뽑으세요.", needPrompt: "고정 내용을 입력하세요.", generating: "생성 중 {done}/{total}", complete: "생성 완료. 출력 폴더의 V5 random 폴더에 이미지가 저장되었습니다.", allTags: "유효 Tag {count}개(작가 {artists}, 품질 {quality}, 기타 {other})를 모든 세트에 유지합니다.", results: "후보", favorites: "즐겨찾기", sharedFavorites: "이미지는 출력 폴더의 V5 random에 저장됩니다. 다시 뽑아도 이전 이미지는 유지되며 즐겨찾기는 별도로 저장됩니다.", pending: "대기", generatingOne: "생성 중", done: "완료", failed: "실패", favorite: "저장", saved: "저장됨", saving: "저장 중", remove: "삭제", apply: "생성에 적용", retry: "재시도", preview: "더블 클릭하여 확대", noResults: "작가 문자열을 입력한 뒤 후보를 뽑을 수 있습니다.", noFavorites: "즐겨찾기가 없습니다.", applied: "생성에 적용했습니다.", removed: "즐겨찾기와 이미지를 삭제했습니다.",
+    reset: "기본값 복원", back: "도구로 돌아가기", drawPageTitle: "작가 문자열 가중치 뽑기", drawPageSubtitle: "입력 Tag를 정규화하고 유효한 내용을 모두 유지하며 지정 범위 안에서 가중치를 개별적으로 다시 뽑습니다.", drawTitle: "추첨 설정", drawHint: "모든 유효 Tag를 유지하고 최저/최고 범위 전체에서 각각 최종 가중치를 추첨합니다. 기존 가중치는 최종 추첨 범위를 제한하지 않습니다.", drawInput: "전체 Tag 문자열", drawInputHint: "예: xiaoluo_xl, 1.2::artist:pottsness ::", drawEmpty: "작가 문자열을 붙여넣으세요.", drawNone: "유효한 Tag를 찾지 못했습니다. 입력과 구분자를 확인하세요.", weightMin: "최저", weightMax: "최고", candidateCount: "후보 세트 수", basePrompt: "고정 내용 프롬프트", currentParams: "생성 화면 현재 설정 사용", currentParamsHint: "{model} · {width}×{height} · {steps} steps", seedMode: "비교 Seed", fixedSeed: "전체 고정", randomSeed: "이미지별 무작위", seed: "Seed", randomizeSeed: "Seed 무작위", draw: "가중치 다시 뽑기", generate: "일괄 생성", stop: "중지", needDraw: "먼저 후보를 뽑으세요.", needPrompt: "고정 내용을 입력하세요.", generating: "생성 중 {done}/{total}", complete: "생성 완료. 출력 폴더의 V5 random 폴더에 이미지가 저장되었습니다.", allTags: "유효 Tag {count}개(작가 {artists}, 품질 {quality}, 기타 {other})를 모든 세트에 유지합니다.", results: "후보", outputHint: "이미지는 출력 폴더의 V5 random에 저장됩니다. 다시 뽑아도 이전 이미지는 유지됩니다.", pending: "대기", generatingOne: "생성 중", done: "완료", failed: "실패", apply: "생성에 적용", retry: "재시도", preview: "더블 클릭하여 확대", noResults: "작가 문자열을 입력한 뒤 후보를 뽑을 수 있습니다.", applied: "생성에 적용했습니다.",
   },
 } satisfies Record<AppLanguage, Record<string, string>>;
 
@@ -348,14 +341,20 @@ function normalizeDrawGenerationParams(
   };
 }
 
+type ArtistDrawCandidate = GeneratedArtistRecipe & {
+  sequence: number;
+  status: "pending" | "generating" | "done" | "failed";
+  image?: HistoryItem;
+  error?: string;
+  generationModel?: string;
+  generationSeed?: number;
+};
+
 export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void }) {
   const language = useAppStore((state) => state.settings?.language ?? "zh-CN");
   const params = useAppStore((state) => state.params);
   const applyParams = useAppStore((state) => state.applyParams);
   const refreshAccount = useAppStore((state) => state.refreshAccount);
-  const refreshHistory = useAppStore((state) => state.refreshHistory);
-  const deleteHistory = useAppStore((state) => state.deleteHistory);
-  const favoriteCollection: ArtistFavoriteCollection = "artist-string-draw";
   const text = TEXT[language];
   const styleReferenceText = STYLE_REFERENCE_TEXT[language];
   const drawLibraryText = DRAW_LIBRARY_TEXT[language];
@@ -391,17 +390,13 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
   );
   const [seedMode, setSeedMode] = useState<"fixed" | "random">("fixed");
   const [seed, setSeed] = useState(params.seed > 0 ? params.seed : 246813579);
-  const [results, setResults] = useState<SharedArtistFavorite[]>([]);
-  const [favorites, setFavorites] = useState(() =>
-    loadArtistFavorites(favoriteCollection),
-  );
-  const [showFavorites, setShowFavorites] = useState(false);
+  const [results, setResults] = useState<ArtistDrawCandidate[]>([]);
   const [running, setRunning] = useState(false);
   const cancelRef = useRef(false);
   const [message, setMessage] = useState("");
   const [copiedAction, setCopiedAction] = useState("");
   const copiedTimerRef = useRef<number | null>(null);
-  const [previewCandidate, setPreviewCandidate] = useState<SharedArtistFavorite | null>(null);
+  const [previewCandidate, setPreviewCandidate] = useState<ArtistDrawCandidate | null>(null);
   const drawSource = useMemo(
     () => [drawInput.trim(), ...drawStyleTags].filter(Boolean).join(", "),
     [drawInput, drawStyleTags],
@@ -566,18 +561,6 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [previewCandidate]);
 
-  useEffect(() => {
-    const syncFavorites = (event: Event) => {
-      const collection = (event as CustomEvent<{ collection?: string }>).detail?.collection;
-      if (collection === favoriteCollection) {
-        setFavorites(loadArtistFavorites(favoriteCollection));
-      }
-    };
-    setFavorites(loadArtistFavorites(favoriteCollection));
-    window.addEventListener(ARTIST_FAVORITES_CHANGED_EVENT, syncFavorites);
-    return () => window.removeEventListener(ARTIST_FAVORITES_CHANGED_EVENT, syncFavorites);
-  }, [favoriteCollection]);
-
   useEffect(() => () => {
     if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
   }, []);
@@ -604,18 +587,15 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
     clearCandidateResults();
     const batch = Date.now().toString(36);
     const fixed = Math.max(1, Math.min(2_147_483_647, Math.floor(seed || freshSeed())));
-    const pending: SharedArtistFavorite[] = recipes.map((recipe, index) => ({
+    const pending: ArtistDrawCandidate[] = recipes.map((recipe, index) => ({
       ...recipe,
       id: `${batch}-${recipe.id}`,
-      pairId: `${batch}-${recipe.id}`,
-      variant: "plain",
       sequence: index + 1,
       status: "pending",
       generationModel: generationParams.model,
       generationSeed: seedMode === "fixed" ? fixed : freshSeed(),
     }));
     setResults(pending);
-    setShowFavorites(false);
     return pending;
   };
 
@@ -655,7 +635,7 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
     }
   };
 
-  const generateOne = async (candidate: SharedArtistFavorite) => {
+  const generateOne = async (candidate: ArtistDrawCandidate) => {
     const request: GenerateParams = {
       ...generationParams, positivePrompt: basePrompt.trim(), stylePrompt: candidate.prompt,
       seedMode: "fixed", seed: candidate.generationSeed ?? seed,
@@ -685,7 +665,7 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
     if (!cancelRef.current) setMessage(text.complete);
   };
 
-  const retry = async (candidate: SharedArtistFavorite) => {
+  const retry = async (candidate: ArtistDrawCandidate) => {
     if (running) return;
     setRunning(true);
     await generateOne(candidate);
@@ -693,33 +673,7 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
     await refreshAccount().catch(() => undefined);
   };
 
-  const saveFavorite = async (candidate: SharedArtistFavorite) => {
-    if (!candidate.image || candidate.liked || candidate.saving) return;
-    setResults((current) => current.map((item) => item.id === candidate.id ? { ...item, saving: true } : item));
-    try {
-      const image = await window.naiDesktop.artistLabPromoteFavorite(candidate.image);
-      const saved: SharedArtistFavorite = { ...candidate, image, liked: true, saving: false, status: "done" };
-      addArtistFavorite(favoriteCollection, saved);
-      setFavorites(loadArtistFavorites(favoriteCollection));
-      setResults((current) => current.map((item) => item.id === candidate.id ? saved : item));
-      await refreshHistory();
-    } catch (error: any) {
-      setResults((current) => current.map((item) => item.id === candidate.id ? { ...item, saving: false } : item));
-      setMessage(error?.message ?? String(error));
-    }
-  };
-
-  const removeFavorite = async (candidate: SharedArtistFavorite) => {
-    if (!candidate.image) return;
-    const deleted = await deleteHistory(candidate.image.id);
-    if (!deleted) return;
-    removeArtistFavorite(favoriteCollection, candidate.id);
-    setFavorites(loadArtistFavorites(favoriteCollection));
-    setResults((current) => current.filter((item) => item.id !== candidate.id));
-    setMessage(text.removed);
-  };
-
-  const applyCandidate = (candidate: SharedArtistFavorite) => {
+  const applyCandidate = (candidate: ArtistDrawCandidate) => {
     applyParams({
       ...generationParams,
       model: (candidate.generationModel || generationParams.model) as GenerateParams["model"],
@@ -750,7 +704,7 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
   };
 
   const modelLabel = (model: string) => NAI_MODELS.find((item) => item.value === model)?.label ?? model;
-  const candidateDimensions = (candidate: SharedArtistFavorite) => ({
+  const candidateDimensions = (candidate: ArtistDrawCandidate) => ({
     width: candidate.image?.width || generationParams.width,
     height: candidate.image?.height || generationParams.height,
   });
@@ -764,14 +718,14 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
       setCopiedAction((current) => current === key ? "" : current);
     }, 1800);
   };
-  const renderCandidate = (candidate: SharedArtistFavorite, favorite = false) => {
+  const renderCandidate = (candidate: ArtistDrawCandidate) => {
     const dimensions = candidateDimensions(candidate);
     const candidateModel = candidate.image?.model || candidate.generationModel || generationParams.model;
     const artistCopyKey = `${candidate.id}:artists`;
     const fullCopyKey = `${candidate.id}:full`;
     return (
     <article key={candidate.id} className={`artist-candidate v5-draw-card ${candidate.status}`}>
-      <header className="artist-candidate-header"><div><b>#{String(candidate.sequence).padStart(2, "0")}</b><small>{modelLabel(candidateModel)} · {dimensions.width}×{dimensions.height}</small></div><span>{favorite || candidate.liked ? text.saved : text[candidate.status === "generating" ? "generatingOne" : candidate.status]}</span></header>
+      <header className="artist-candidate-header"><div><b>#{String(candidate.sequence).padStart(2, "0")}</b><small>{modelLabel(candidateModel)} · {dimensions.width}×{dimensions.height}</small></div><span>{text[candidate.status === "generating" ? "generatingOne" : candidate.status]}</span></header>
       <div className="artist-candidate-media v5-draw-image" style={{ aspectRatio: `${dimensions.width} / ${dimensions.height}` }}>
         {candidate.image ? <><img src={candidate.image.fileUrl} alt={candidate.prompt} loading="lazy" decoding="async" title={text.preview} onDoubleClick={() => setPreviewCandidate(candidate)} /><button type="button" className="artist-candidate-preview-button" aria-label={text.preview} title={text.preview} onClick={() => setPreviewCandidate(candidate)}><Icon name="search" /></button></> : <div className="artist-candidate-placeholder"><Icon name={candidate.status === "generating" ? "loader" : "image"} /></div>}
       </div>
@@ -784,16 +738,14 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
       </div>
       <small className={`artist-error ${candidate.error ? "" : "empty"}`} title={candidate.error}>{candidate.error ?? "\u00a0"}</small>
       <footer className="artist-candidate-actions">
-        {favorite ? <Button variant="ghost" onClick={() => void removeFavorite(candidate)}><Icon name="trash" />{text.remove}</Button>
-          : candidate.status === "failed" ? <Button variant="ghost" disabled={running} onClick={() => void retry(candidate)}><Icon name="refresh" />{text.retry}</Button>
-            : <Button variant="ghost" disabled={candidate.status !== "done" || candidate.liked || candidate.saving} onClick={() => void saveFavorite(candidate)}><Icon name="star" />{candidate.saving ? text.saving : candidate.liked ? text.saved : text.favorite}</Button>}
+        {candidate.status === "failed" && <Button variant="ghost" disabled={running} onClick={() => void retry(candidate)}><Icon name="refresh" />{text.retry}</Button>}
         <Button variant="primary" disabled={candidate.status !== "done"} onClick={() => applyCandidate(candidate)}>{text.apply}</Button>
       </footer>
     </article>
     );
   };
 
-  const previewItems=(showFavorites?favorites:results).filter(item=>item.image);
+  const previewItems=results.filter(item=>item.image);
   const completed = results.filter((item) => item.status === "done" || item.status === "failed").length;
   return <>
     <main className="artist-lab artist-string-draw artist-string-tool">
@@ -920,11 +872,10 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
 
           <span className={message === text.drawNone ? "warning" : ""}>{running ? interpolate(text.generating, { done: completed, total: results.length }) : message}</span>
         </div>
-        <nav className="artist-result-tabs artist-string-result-tabs" aria-label={`${text.results} / ${text.favorites}`}><button type="button" className={!showFavorites ? "active" : ""} onClick={() => setShowFavorites(false)}><span>{text.results}</span><b>{results.length}</b></button><button type="button" className={showFavorites ? "active" : ""} onClick={() => { setFavorites(loadArtistFavorites(favoriteCollection)); setShowFavorites(true); }}><span>{text.favorites}</span><b>{favorites.length}</b></button></nav>
-        <small className="artist-result-library-note">{text.sharedFavorites}</small>
+        <div className="artist-result-count"><span>{text.results}</span><b>{results.length}</b></div>
+        <small className="artist-result-library-note">{text.outputHint}</small>
       </section>
-      {!showFavorites && (results.length > 0 ? <section className="artist-candidate-grid v5-draw-grid">{results.map((item) => renderCandidate(item))}</section> : <div className="artist-queue-empty v5-draw-empty">{text.noResults}</div>)}
-      {showFavorites && (favorites.length > 0 ? <section className="artist-candidate-grid v5-draw-grid">{favorites.map((item) => renderCandidate(item, true))}</section> : <div className="artist-queue-empty v5-draw-empty">{text.noFavorites}</div>)}
+      {results.length > 0 ? <section className="artist-candidate-grid v5-draw-grid">{results.map((item) => renderCandidate(item))}</section> : <div className="artist-queue-empty v5-draw-empty">{text.noResults}</div>}
     </main>
     {drawStylePreview && <AppPortal><aside
       className={`artist-style-reference-popover ${drawStylePreview.status}`}

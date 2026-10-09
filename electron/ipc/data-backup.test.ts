@@ -4,18 +4,23 @@ import path from "node:path";
 import JSZip from "jszip";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const env = vi.hoisted(() => ({ root: "" }));
+const env = vi.hoisted(() => ({ root: "", openDialog: vi.fn() }));
 vi.mock("electron", () => ({
   app: {
     isPackaged: false,
     getPath: (name: string) => name === "exe" ? path.join(env.root, "installed", "app.exe") : env.root,
     getVersion: () => "test",
   },
-  safeStorage: {}, dialog: {}, shell: {},
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (value: string) => Buffer.from(value),
+    decryptString: (value: Buffer) => value.toString(),
+  }, dialog: { showOpenDialog: env.openDialog }, shell: {},
 }));
 
 beforeEach(() => {
   vi.resetModules();
+  env.openDialog.mockReset();
   env.root = fs.mkdtempSync(path.join(os.tmpdir(), "nai-safety-backup-"));
 });
 afterEach(() => {
@@ -31,6 +36,96 @@ const legacySettings = {
   autoBackupEnabled: false, autoBackupIntervalHours: 28, autoBackupRetentionCount: 7,
   autoBackupIncludeImages: false, autoBackupAssetPolicyVersion: 1,
 };
+
+it("overwrites preset metadata, groups and previews while preserving unselected categories and a rescue archive", async () => {
+  const store = await import("./store");
+  const backup = await import("./data-backup");
+  const references = await import("./reference-presets");
+  const previews = await import("./style-preset-images");
+  const imageBytes = Buffer.from("incoming reference image");
+  await references.saveReferencePreset({ name: "Reference", group: "Incoming", kind: "vibe", base64: imageBytes.toString("base64"), strength: 0.4 }, env.root);
+  await references.createReferencePresetGroup("Empty incoming group", env.root);
+  const incomingPreview = path.join(env.root, "incoming.png");
+  fs.writeFileSync(incomingPreview, "incoming preview");
+  const positive = { id: "scene", name: "Scene", prompt: "incoming prompt", negativePrompt: "blur", stylePrompt: "", createdAt: new Date(0).toISOString(), previewImages: [{ id: "incoming", name: "Incoming", filePath: incomingPreview, fileUrl: "", createdAt: new Date(0).toISOString() }] };
+  store.setSetting("positivePromptPresets", [positive]);
+  store.setSetting("stylePromptPresetGroups", ["Default", "Incoming"]);
+  const incoming = await backup.exportDataBackup({ destination: "internal", categories: ["referencePresets", "promptPresets"] });
+  expect(incoming.ok, incoming.message).toBe(true);
+  // Same content with different metadata must not keep the old reference.
+  await references.resetReferencePresets(["Old group"], env.root);
+  await references.saveReferencePreset({ name: "Old reference", group: "Old group", kind: "precise", base64: imageBytes.toString("base64"), strength: 0.9 }, env.root);
+  // Use the actual storage namespace rather than relying on its prefix.
+  const { positivePromptPresetStorageId } = await import("../../src/features/presets/positive-prompt-presets");
+  const previewDirectory = previews.stylePromptPreviewDirectory(positivePromptPresetStorageId("scene"), env.root);
+  fs.mkdirSync(previewDirectory, { recursive: true });
+  for (let index = 0; index < 3; index++) fs.writeFileSync(path.join(previewDirectory, `old-${index}.png`), `old preview ${index}`);
+  store.setSetting("positivePromptPresets", [{ ...positive, prompt: "old prompt", previewImages: previews.reconcileStylePromptPreviewImages(positivePromptPresetStorageId("scene"), [], env.root) }]);
+  store.setSetting("stylePromptPresetGroups", ["Default", "Old group"]);
+  store.setSetting("fontFamily", "Keep font");
+  store.setSetting("tagServerUrl", "https://keep.example/tags");
+  const result = await backup.importDataBackup({ path: incoming.path!, categories: ["referencePresets", "promptPresets"], mode: "overwrite", confirmConfigurationOverwrite: false });
+  expect(result.ok, result.message).toBe(true);
+  expect(result.renamed).toBe(0);
+  expect(result.message).toContain("覆盖导入完成");
+  const library = await references.listReferencePresets(env.root);
+  expect(library.groups).toEqual(["Incoming", "Empty incoming group"]);
+  expect(library.presets).toHaveLength(1);
+  expect(library.presets[0]).toMatchObject({ name: "Reference", group: "Incoming", kind: "vibe", strength: 0.4 });
+  const settings = store.getSettings();
+  expect(settings.stylePromptPresetGroups).toEqual(["Default", "Incoming"]);
+  expect(settings.positivePromptPresets).toHaveLength(1);
+  expect(settings.positivePromptPresets[0]).toMatchObject({ id: "scene", name: "Scene", prompt: "incoming prompt" });
+  expect(settings.positivePromptPresets[0].previewImages).toHaveLength(1);
+  expect(fs.readFileSync(settings.positivePromptPresets[0].previewImages![0].filePath, "utf8")).toBe("incoming preview");
+  expect(fs.existsSync(path.join(previewDirectory, "old-0.png"))).toBe(false);
+  expect(settings).toMatchObject({ fontFamily: "Keep font", tagServerUrl: "https://keep.example/tags" });
+  const rescue = await JSZip.loadAsync(fs.readFileSync(result.rescueBackupPath!));
+  expect(JSON.parse(await rescue.file("data/prompt-presets.json")!.async("string")).positivePromptPresets[0].prompt).toBe("old prompt");
+  expect(JSON.parse(await rescue.file("data/reference-presets.json")!.async("string")).presets[0].name).toBe("Old reference");
+});
+
+it("uses empty selected categories from the backup to clear old presets and credentials", async () => {
+  const store = await import("./store");
+  const backup = await import("./data-backup");
+  const references = await import("./reference-presets");
+  store.setSetting("stylePromptPresets", []);
+  store.setSetting("stylePromptPresetGroups", ["Default"]);
+  const incoming = await backup.exportDataBackup({ destination: "internal", categories: ["referencePresets", "promptPresets", "apiCredentials", "workspaceData"] });
+  const next = store.readStore();
+  next.token = "current token";
+  next.account = { tierName: "Current", anlasBalance: 100 };
+  store.writeStore(next);
+  store.setSetting("positivePromptPresets", [{ id: "old", name: "Old", prompt: "old", createdAt: new Date(0).toISOString() }]);
+  await references.saveReferencePreset({ name: "Old", group: "Old", base64: Buffer.from("old image").toString("base64") }, env.root);
+  const result = await backup.importDataBackup({ path: incoming.path!, categories: ["referencePresets", "promptPresets", "apiCredentials", "workspaceData"], mode: "overwrite", confirmConfigurationOverwrite: true });
+  expect(result.ok, result.message).toBe(true);
+  expect(store.getSettings().positivePromptPresets).toEqual([]);
+  expect((await references.listReferencePresets(env.root))).toEqual({ groups: [], presets: [] });
+  expect(store.readStore().token).toBe("");
+  expect(store.readStore().account).toBeUndefined();
+  expect(result.workspaceData).toEqual({});
+});
+
+it("refuses missing categories and corrupt assets before removing old preset files", async () => {
+  const backup = await import("./data-backup");
+  const references = await import("./reference-presets");
+  await references.saveReferencePreset({ name: "Keep", base64: Buffer.from("keep image").toString("base64") }, env.root);
+  const incoming = await backup.exportDataBackup({ destination: "internal", categories: ["referencePresets"] });
+  const before = await references.listReferencePresets(env.root);
+  const missing = await backup.importDataBackup({ path: incoming.path!, categories: ["referencePresets", "promptPresets"], mode: "overwrite", confirmConfigurationOverwrite: false });
+  expect(missing.ok).toBe(false);
+  expect(await references.listReferencePresets(env.root)).toEqual(before);
+  const zip = await JSZip.loadAsync(fs.readFileSync(incoming.path!));
+  const payload = JSON.parse(await zip.file("data/reference-presets.json")!.async("string"));
+  zip.file(payload.presets[0].asset.asset, "corrupted");
+  const corruptPath = path.join(env.root, "corrupt.naisbackup");
+  fs.writeFileSync(corruptPath, await zip.generateAsync({ type: "nodebuffer" }));
+  const corrupt = await backup.importDataBackup({ path: corruptPath, categories: ["referencePresets"], mode: "overwrite", confirmConfigurationOverwrite: false });
+  expect(corrupt.ok).toBe(false);
+  expect(await references.listReferencePresets(env.root)).toEqual(before);
+  expect(fs.readFileSync(before.presets[0].filePath, "utf8")).toBe("keep image");
+});
 
 it("defaults legacy tag autocomplete on and round-trips independent service consumers in credential backups", async () => {
   const file = path.join(env.root, "novelai-image-desktop.json");
@@ -115,7 +210,7 @@ it("always commits a complete safety archive of current data before a partial im
   expect(manifest.categories.map((item: { category: string }) => item.category)).toEqual(backup.DATA_BACKUP_CATEGORIES);
   expect(JSON.parse(await rescue.file("data/configuration.json")!.async("string")).fontFamily).toBe("Current font");
   expect(JSON.parse(await rescue.file("data/api-credentials.json")!.async("string")).settings.tagServerUrl).toBe("https://current.example/tags");
-  expect(JSON.parse(await rescue.file("data/workspace.json")!.async("string"))).toEqual({ "langbai.current": "saved workspace" });
+  expect(JSON.parse(await rescue.file("data/workspace.json")!.async("string"))).toEqual({});
   const presets = JSON.parse(await rescue.file("data/prompt-presets.json")!.async("string"));
   const preview = presets.positivePromptPresets[0].previewImages[0].asset;
   expect(await rescue.file(preview.asset)!.async("nodebuffer")).toEqual(imageBytes);
@@ -139,6 +234,7 @@ it("stops import without changing current data when the mandatory safety backup 
   const before = fs.readFileSync(file);
   const imported = await backup.importDataBackup({
     path: incoming.path!, categories: ["configuration"], confirmConfigurationOverwrite: true,
+    mode: "overwrite",
   });
   expect(imported.ok).toBe(false);
   expect(imported.message).toContain("导入前安全备份失败，已停止导入");
@@ -178,5 +274,83 @@ it("rejects the removed automatic export destination without creating any archiv
   const backup = await import("./data-backup");
   const result = await backup.exportDataBackup({ categories: ["configuration"], destination: "automatic" as never });
   expect(result.ok).toBe(false);
+  expect(fs.existsSync(path.join(env.root, "backups"))).toBe(false);
+});
+
+const retiredWorkspace = {
+  "langbai.artist-lab.random.favorites.v1": '[{"id":"random-favorite"}]',
+  "langbai.artist-lab.v5-repair.favorites.v1": '[{"id":"repair-favorite"}]',
+  "langbai.artist-lab.artist-string-draw.favorites.v1": '[{"id":"draw-favorite"}]',
+  "langbai.artist-lab.random.v6": '{"favorites":[{"id":"embedded-favorite"}]}',
+  "langbai.artist-lab.random.v2": '{"results":[{"id":"old-favorite","liked":true}]}',
+};
+
+it("omits retired artist libraries, their images, and workspace mirrors from complete exports", async () => {
+  const imagePath = path.join(env.root, "favorite.png");
+  fs.writeFileSync(imagePath, "favorite image payload");
+  const library = JSON.stringify({
+    version: 1,
+    collections: { random: [{ id: "favorite", image: { filePath: imagePath } }], "v5-repair": [], "artist-string-draw": [] },
+  });
+  fs.writeFileSync(path.join(env.root, "artist-favorites.v1.json"), library);
+  fs.writeFileSync(path.join(env.root, "artist-favorites.v1.json.bak"), library);
+  const backup = await import("./data-backup");
+  const exported = await backup.exportDataBackup({
+    destination: "internal",
+    categories: [...backup.DATA_BACKUP_CATEGORIES, "artistLibrary"] as never,
+    workspaceData: { ...retiredWorkspace, "langbai.ws.left": "300", "langbai.novelai.tag-comic-project.v2": '{"schemaVersion":2,"id":"comic","title":"Comic","panels":[]}' },
+  });
+  expect(exported.ok, exported.message).toBe(true);
+  expect(backup.DATA_BACKUP_CATEGORIES).toHaveLength(5);
+  const zip = await JSZip.loadAsync(fs.readFileSync(exported.path!));
+  expect(zip.file("data/artist-library.json")).toBeNull();
+  expect(Object.keys(zip.files).filter((name) => name.startsWith("assets/"))).toEqual([]);
+  const workspace = JSON.parse(await zip.file("data/workspace.json")!.async("string"));
+  expect(Object.keys(workspace)).toEqual(["langbai.novelai.tag-comic-project.v2"]);
+  expect(JSON.parse(workspace["langbai.novelai.tag-comic-project.v2"])).toMatchObject({ id: "comic", title: "Comic", panels: [] });
+  const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"));
+  expect(manifest.categories.map((item: { category: string }) => item.category)).toEqual(backup.DATA_BACKUP_CATEGORIES);
+});
+
+it("ignores legacy artist categories and mirrors during inspection, import, and the pre-import safety backup", async () => {
+  const backup = await import("./data-backup");
+  const exported = await backup.exportDataBackup({ destination: "internal", categories: ["workspaceData"] });
+  expect(exported.ok, exported.message).toBe(true);
+  const zip = await JSZip.loadAsync(fs.readFileSync(exported.path!));
+  const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"));
+  manifest.categories.push({ category: "artistLibrary", items: 3, bytes: 0 });
+  zip.file("manifest.json", JSON.stringify(manifest));
+  // Removed payloads must not even be parsed or their assets restored.
+  zip.file("data/artist-library.json", "unreadable retired artist payload");
+  zip.file("data/workspace.json", JSON.stringify({ ...retiredWorkspace, "langbai.current": '[{"id":"incoming"}]' }));
+  zip.file(`assets/${"a".repeat(64)}.png`, "retired image");
+  const archivePath = path.join(env.root, "legacy-artists.naisbackup");
+  fs.writeFileSync(archivePath, await zip.generateAsync({ type: "nodebuffer" }));
+  env.openDialog.mockResolvedValue({ canceled: false, filePaths: [archivePath] });
+  const inspected = await backup.inspectDataBackup();
+  expect(inspected.ok, inspected.message).toBe(true);
+  expect(inspected.categories.map((item) => item.category)).toEqual(["workspaceData"]);
+  const imported = await backup.importDataBackup({
+    path: archivePath,
+    categories: ["workspaceData", "artistLibrary"] as never,
+    confirmConfigurationOverwrite: false,
+    currentWorkspaceData: { ...retiredWorkspace, "langbai.current": '[{"id":"current"}]' },
+  });
+  expect(imported.ok, imported.message).toBe(true);
+  expect(imported.workspaceData).toEqual({});
+  expect(fs.existsSync(path.join(env.root, "artist-favorites.v1.json"))).toBe(false);
+  expect(fs.existsSync(path.join(env.root, "artist-favorites.v1.json.bak"))).toBe(false);
+  const rescue = await JSZip.loadAsync(fs.readFileSync(imported.rescueBackupPath!));
+  expect(rescue.file("data/artist-library.json")).toBeNull();
+  expect(JSON.parse(await rescue.file("data/workspace.json")!.async("string"))).toEqual({});
+  expect(Object.keys(rescue.files).filter((name) => name.startsWith("assets/"))).toEqual([]);
+  expect(fs.readdirSync(env.root).some((name) => name.endsWith(".png"))).toBe(false);
+});
+
+it("rejects exports requesting only the retired artist category", async () => {
+  const backup = await import("./data-backup");
+  const exported = await backup.exportDataBackup({ destination: "internal", categories: ["artistLibrary"] as never });
+  expect(exported.ok).toBe(false);
+  expect(exported.path).toBeUndefined();
   expect(fs.existsSync(path.join(env.root, "backups"))).toBe(false);
 });

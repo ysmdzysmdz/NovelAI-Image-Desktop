@@ -1873,7 +1873,6 @@ async function saveBuffers(
   saveOptions?: {
     ignoreActiveGroup?: boolean;
     groupOverride?: { groupId: string; folderName: string };
-    temporary?: boolean;
     outputSubdirectory?: "V5 random";
   },
 ): Promise<HistoryItem[]> {
@@ -1882,13 +1881,9 @@ async function saveBuffers(
   const date = dateStamp(now);
   // An explicit groupOverride (batch redraw / comic / snapshotted ordinary
   // generation) wins; otherwise use the persisted generation destination.
-  const activeGroup = saveOptions?.temporary
-    ? undefined
-    : saveOptions?.groupOverride ??
-      (saveOptions?.ignoreActiveGroup ? undefined : resolveGenerationSaveGroup());
-  const dir = saveOptions?.temporary
-    ? artistLabTemporaryRoot()
-    : path.join(settings.outputDir, saveOptions?.outputSubdirectory ?? "");
+  const activeGroup = saveOptions?.groupOverride ??
+    (saveOptions?.ignoreActiveGroup ? undefined : resolveGenerationSaveGroup());
+  const dir = path.join(settings.outputDir, saveOptions?.outputSubdirectory ?? "");
   await fs.mkdir(dir, { recursive: true });
 
   const items: HistoryItem[] = [];
@@ -1926,7 +1921,7 @@ async function saveBuffers(
       groupId: activeGroup?.groupId,
     });
   }
-  if (!saveOptions?.temporary) addHistory(items);
+  addHistory(items);
   return items;
 }
 
@@ -2931,57 +2926,6 @@ export async function generateArtistStringDrawImage(
   return result;
 }
 
-function artistLabTemporaryRoot(): string {
-  return path.join(app.getPath("temp"), "novelai-image-desktop", "artist-lab-random");
-}
-
-export async function promoteArtistLabFavorite(rawItem: HistoryItem): Promise<HistoryItem> {
-  // V5 candidates are already permanent; favoriting must not move their files.
-  if (rawItem?.filePath && isInsideDir(rawItem.filePath, path.join(getSettings().outputDir, "V5 random"))) {
-    await fs.access(rawItem.filePath);
-    return rawItem;
-  }
-  if (!rawItem?.filePath || !isInsideDir(rawItem.filePath, artistLabTemporaryRoot())) {
-    throw new Error("无效的画风实验室临时图片。");
-  }
-  const source = path.resolve(rawItem.filePath);
-  await fs.access(source);
-  const settings = getSettings();
-  const group = ensureHistoryGroup("画风实验室-随机抽卡");
-  const dir = settings.outputDir;
-  await fs.mkdir(dir, { recursive: true });
-  const parsed = path.parse(source);
-  const destination = await uniqueFilePath(dir, parsed.name, parsed.ext.replace(/^\./, "") || "png");
-  try {
-    await fs.rename(source, destination);
-  } catch {
-    await fs.copyFile(source, destination);
-    await fs.unlink(source).catch(() => undefined);
-  }
-  const promoted: HistoryItem = {
-    ...rawItem,
-    filePath: destination,
-    fileUrl: toLocalMediaUrl(destination),
-    feature: "artist-lab",
-    groupId: group.id,
-  };
-  addHistory([promoted]);
-  return promoted;
-}
-
-export async function deleteArtistLabTemporary(filePath: unknown): Promise<{ ok: boolean }> {
-  if (typeof filePath !== "string" || !isInsideDir(filePath, artistLabTemporaryRoot())) {
-    return { ok: false };
-  }
-  await fs.unlink(filePath).catch(() => undefined);
-  return { ok: true };
-}
-
-export async function clearArtistLabTemporary(): Promise<{ ok: boolean }> {
-  await fs.rm(artistLabTemporaryRoot(), { recursive: true, force: true });
-  return { ok: true };
-}
-
 export async function exportTagComicSelectedZip(
   request: TagComicExportZipRequest,
 ): Promise<{ ok: boolean; message: string; path?: string }> {
@@ -3142,7 +3086,6 @@ export async function generateImage(
   saveOptions?: {
     ignoreActiveGroup?: boolean;
     groupOverride?: { groupId: string; folderName: string };
-    temporary?: boolean;
     outputSubdirectory?: "V5 random";
     onPreview?: GenerationPreviewCallback;
     /** The main generation queue refreshes once when the entire run settles. */
@@ -3211,7 +3154,7 @@ export async function generateImage(
         items: [],
       };
     const requestedGroup = resolveGenerationSaveGroup(extras?.historyGroupId);
-    const ordinarySaveOptions = saveOptions?.groupOverride || saveOptions?.temporary
+    const ordinarySaveOptions = saveOptions?.groupOverride
       ? saveOptions
       : {
           ...saveOptions,

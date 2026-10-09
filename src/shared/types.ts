@@ -720,15 +720,14 @@ export interface MetadataSnapshotResult {
 export type DataBackupCategory =
   | "configuration"
   | "apiCredentials"
-  | "artistLibrary"
   | "referencePresets"
   | "promptPresets"
   | "workspaceData";
 
 export interface DataBackupExportRequest {
   categories: DataBackupCategory[];
-  /** App-owned localStorage values. The main process cannot read Chromium's
-   * storage directly, so the renderer supplies this portable workspace layer. */
+  /** Comic project snapshot. The main process cannot read Chromium's storage
+   * directly, so the renderer supplies it for image packaging. */
   workspaceData?: Record<string, string>;
   destination?: "dialog" | "internal";
 }
@@ -752,9 +751,13 @@ export interface DataBackupInspectResult {
   requiresConfigurationConfirmation?: boolean;
 }
 
+export type DataBackupImportMode = "merge" | "overwrite";
+
 export interface DataBackupImportRequest {
   path: string;
   categories: DataBackupCategory[];
+  /** Defaults to merge for older callers. Overwrite replaces selected categories. */
+  mode?: DataBackupImportMode;
   /** Must be true whenever configuration or API credentials are selected.
    * The settings screen only sets it after the dedicated second confirmation. */
   confirmConfigurationOverwrite: boolean;
@@ -767,8 +770,8 @@ export interface DataBackupImportResult {
   imported: number;
   skipped: number;
   renamed: number;
-  /** Non-destructive renderer storage additions. Existing conflicting keys are
-   * intentionally returned but never silently overwritten by the main process. */
+  /** Restored comic snapshot with local image paths. The renderer replaces the
+   * current comic after the mandatory pre-import safety backup. */
   workspaceData?: Record<string, string>;
   rescueBackupPath?: string;
 }
@@ -1330,22 +1333,6 @@ export interface NaiDesktopApi {
     params: GenerateParams,
     extras: GenerateExtras,
   ) => Promise<GenerateResult>;
-  artistLabPromoteFavorite: (item: HistoryItem) => Promise<HistoryItem>;
-  artistLabListPromotedFavorites: () => Promise<HistoryItem[]>;
-  artistLabLoadFavoriteLibrary: () => Promise<{
-    version: 1;
-    updatedAt: string;
-    collections: Record<
-      "random" | "v5-repair" | "artist-string-draw",
-      unknown[]
-    >;
-  }>;
-  artistLabSaveFavoriteCollection: (
-    collection: "random" | "v5-repair" | "artist-string-draw",
-    favorites: unknown[],
-  ) => Promise<{ ok: boolean }>;
-  artistLabDeleteTemporary: (filePath: string) => Promise<{ ok: boolean }>;
-  artistLabClearTemporary: () => Promise<{ ok: boolean }>;
   generateI2I: (
     params: GenerateParams,
     i2i: I2IParams,
@@ -1411,6 +1398,7 @@ export interface NaiDesktopApi {
   tagComicGenerateCandidate: (
     request: TagComicGenerateRequest,
   ) => Promise<GenerateResult>;
+  tagComicResolveProjectMedia: (project: TagComicProject) => Promise<Record<string, string>>;
   tagComicImportReference: (
     request: TagComicReferenceImportRequest,
   ) => Promise<TagComicReferenceImportResult>;

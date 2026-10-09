@@ -1,6 +1,7 @@
 import {PreviewImageViewer} from '../../components/PreviewImageViewer';
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
+import { COMIC_PROJECT_BACKUP_FLUSH_EVENT, COMIC_PROJECT_RESTORED_EVENT } from "../../shared/backup-workspace";
 import { Button, CommittedNumberInput, NumberInput, Toggle, SelectMenuCompat } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { confirmAction } from "../../components/confirm";
@@ -803,8 +804,11 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
   const queueRef = useRef({ running: false, cancelled: false });
   const mountedRef = useRef(true);
   const projectRef = useRef(project);
+  const persistTimerRef = useRef<number | undefined>(undefined);
+  const restorationVersionRef = useRef(0);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (queueRef.current.running) {
@@ -815,15 +819,70 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      localStorage.setItem(TAG_COMIC_STORAGE_KEY, JSON.stringify(project));
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [project]);
+    const restoreVersion = restorationVersionRef.current;
+    void window.naiDesktop.tagComicResolveProjectMedia(projectRef.current).then((urls) => {
+      if (!mountedRef.current || restoreVersion !== restorationVersionRef.current) return;
+      setProject((current) => {
+        const next = {
+          ...current,
+          preciseReferences: current.preciseReferences.map((reference) => ({
+            ...reference, fileUrl: urls[reference.filePath] ?? reference.fileUrl,
+          })),
+          panels: current.panels.map((panel) => ({
+            ...panel,
+            candidates: panel.candidates.map((candidate) => ({
+              ...candidate, outputUrl: urls[candidate.outputPath] ?? candidate.outputUrl,
+            })),
+          })),
+        };
+        projectRef.current = next;
+        return next;
+      });
+    }).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     projectRef.current = project;
+    persistTimerRef.current = window.setTimeout(() => {
+      localStorage.setItem(TAG_COMIC_STORAGE_KEY, JSON.stringify(projectRef.current));
+    }, 400);
+    return () => window.clearTimeout(persistTimerRef.current);
   }, [project]);
+
+  useEffect(() => {
+    const flush = () => {
+      window.clearTimeout(persistTimerRef.current);
+      localStorage.setItem(TAG_COMIC_STORAGE_KEY, JSON.stringify(projectRef.current));
+    };
+    const restore = () => {
+      const value = localStorage.getItem(TAG_COMIC_STORAGE_KEY);
+      const next = value
+        ? normalizeTagComicProject(JSON.parse(value), useAppStore.getState().params, { trustOutputs: true })
+        : createTagComicProject(useAppStore.getState().params);
+      window.clearTimeout(persistTimerRef.current);
+      restorationVersionRef.current += 1;
+      if (queueRef.current.running) {
+        queueRef.current.cancelled = true;
+        void window.naiDesktop.cancel();
+      }
+      projectRef.current = next;
+      setProject(next);
+      setBulkText("");
+      setSizeText("");
+      setReferenceRanges({});
+      setActivePanelId("");
+      setStep("import");
+      setExpandedCandidates(new Set());
+      setPreview(null);
+    };
+    window.addEventListener(COMIC_PROJECT_BACKUP_FLUSH_EVENT, flush);
+    window.addEventListener(COMIC_PROJECT_RESTORED_EVENT, restore);
+    return () => {
+      window.removeEventListener(COMIC_PROJECT_BACKUP_FLUSH_EVENT, flush);
+      window.removeEventListener(COMIC_PROJECT_RESTORED_EVENT, restore);
+      flush();
+    };
+  }, []);
 
   const panels = useMemo(
     () => [...project.panels].sort((a, b) => a.index - b.index),
@@ -1429,6 +1488,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
     task: PreparedQueueTask,
     historyGroupId?: string,
   ): Promise<string | undefined> {
+    const restoreVersion = restorationVersionRef.current;
     const request = { ...task.request, historyGroupId };
     patchPanel(request.panelId, (current) => ({
       ...current,
@@ -1438,7 +1498,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
     const before = useAppStore.getState().account.anlasBalance;
     const result = await window.naiDesktop.tagComicGenerateCandidate(request);
     const item = result.items[0];
-    if (!mountedRef.current) return item?.groupId;
+    if (!mountedRef.current || restoreVersion !== restorationVersionRef.current) return item?.groupId;
     if (queueRef.current.cancelled && (!result.ok || !item)) {
       patchPanel(request.panelId, (current) => ({
         ...current,
@@ -1450,6 +1510,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
     const nextAccount = item
       ? await refreshAccount()
       : useAppStore.getState().account;
+    if (!mountedRef.current || restoreVersion !== restorationVersionRef.current) return item?.groupId;
     const after = nextAccount.anlasBalance;
     const spent =
       typeof before === "number" && typeof after === "number"

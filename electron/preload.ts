@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createImageSaveTracker, type ImageSaveNotice } from "../src/shared/images/image-save-feedback";
-import type { AnlasQuoteRequest, AppSettings, ArtistStyleCatalogResult, ArtistStyleCatalogScope, ArtistStylePreviewResult, ArtistStylePreviewPage, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, DataBackupImportResult, DataBackupInspectResult, DataBackupOperationResult, DataBackupStatus, GenerateExtras, GenerationPreviewEvent, TagSuggestion, GenerateParams, HistoryItem, I2IParams, NAIInpaintModel, SettingKey, UpscaleScale, UpdateProgressEvent, StylePromptPreviewImage, ReferencePresetExportRequest, ReferencePresetLibrary, ReferencePresetOperationResult, ReferencePresetSaveRequest, MetadataSnapshotPayload, ResourceDatabaseDownloadResult, ResourceDatabaseId, ResourceDatabaseOverview, ResourceDatabaseProgressEvent } from "../src/shared/types";
+import type { AnlasQuoteRequest, AppSettings, ArtistStyleCatalogResult, ArtistStyleCatalogScope, ArtistStylePreviewResult, ArtistStylePreviewPage, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, DataBackupImportResult, DataBackupInspectResult, DataBackupOperationResult, DataBackupStatus, GenerateExtras, GenerationPreviewEvent, TagSuggestion, GenerateParams, I2IParams, NAIInpaintModel, SettingKey, UpscaleScale, UpdateProgressEvent, StylePromptPreviewImage, ReferencePresetExportRequest, ReferencePresetLibrary, ReferencePresetOperationResult, ReferencePresetSaveRequest, MetadataSnapshotPayload, ResourceDatabaseDownloadResult, ResourceDatabaseId, ResourceDatabaseOverview, ResourceDatabaseProgressEvent } from "../src/shared/types";
 import type { AitagSearchRequest } from "../src/features/tags/aitag";
 import type { PromptCodexSnapshot } from "../src/features/prompt-codex/prompt-codex";
 const imageSaves = createImageSaveTracker();
@@ -120,17 +120,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     params: GenerateParams,
     extras: GenerateExtras,
   ) => ipcRenderer.invoke("nai:generateArtistStringDraw", params, extras),
-  artistLabPromoteFavorite: (item: HistoryItem) =>
-    ipcRenderer.invoke("artistLab:promoteFavorite", item),
-  artistLabListPromotedFavorites: () =>
-    ipcRenderer.invoke("artistLab:listPromotedFavorites"),
-  artistLabLoadFavoriteLibrary: () =>
-    ipcRenderer.invoke("artistLab:loadFavoriteLibrary"),
-  artistLabSaveFavoriteCollection: (collection: string, favorites: unknown[]) =>
-    ipcRenderer.invoke("artistLab:saveFavoriteCollection", collection, favorites),
-  artistLabDeleteTemporary: (filePath: string) =>
-    ipcRenderer.invoke("artistLab:deleteTemporary", filePath),
-  artistLabClearTemporary: () => ipcRenderer.invoke("artistLab:clearTemporary"),
   generateI2I: (
     params: GenerateParams,
     i2i: I2IParams,
@@ -156,6 +145,8 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   augmentImage: (tool: DirectorTool, options: AugmentOptions) =>
     ipcRenderer.invoke("nai:augment", tool, options),
   cancel: () => ipcRenderer.invoke("nai:cancel"),
+  tagComicResolveProjectMedia: (project: unknown) =>
+    ipcRenderer.invoke("tagComic:resolveProjectMedia", project),
   tagComicGenerateCandidate: (request: TagComicGenerateRequest) =>
     ipcRenderer.invoke("tagComic:generateCandidate", request),
   tagComicImportReference: (request: TagComicReferenceImportRequest) =>

@@ -108,7 +108,7 @@ describe("desktop UI consistency guards", () => {
     expect(source).toContain("{!modal && <div className=\"reference-preset-actions\"");
   });
 
-  it("shares preview, aspect-ratio, tabs, and action placement across artist draws", () => {
+  it("keeps preview, aspect-ratio, and action placement in artist draws", () => {
     const repairSource = fs.readFileSync(path.join(projectRoot, "src", "features/artists/ArtistStringWeightDraw.tsx"), "utf8");
     const styles = fs.readFileSync(path.join(projectRoot, "src", "styles/styles.css"), "utf8");
 
@@ -121,7 +121,6 @@ describe("desktop UI consistency guards", () => {
       expect(source).toContain('<AppPortal>');
     }
     expect(repairSource).toContain('onDoubleClick={() => setPreviewCandidate(candidate)}');
-    expect(repairSource).toContain('className="artist-result-tabs artist-string-result-tabs"');
     expect(repairSource).toContain('className="artist-candidate-grid v5-draw-grid"');
     expect(repairSource).toContain('className="artist-result-toolbar artist-string-result-toolbar"');
     expect(repairSource).toContain('className="artist-result-actions"');

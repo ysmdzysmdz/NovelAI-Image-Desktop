@@ -36,7 +36,6 @@ import { promptAutocompletePosition } from "../features/prompt-editor/prompt-aut
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "../features/inpaint/inpaint-brush";
 import { droppedImagePath, hasDraggedFiles } from "../shared/images/drag-drop";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
-import { hydrateArtistFavoriteLibrary } from "../features/artists/artist-favorite-library";
 import { BackupRestoreSettings } from "../features/settings/DataBackupSettings";
 import ResourceDatabaseSettings from "../features/settings/ResourceDatabaseSettings";
 import { groupPromptTagsByLine, splitPromptTags, parseWeightedTag, formatMultiplier, setTagWeightInPrompt } from "../features/prompt-editor/prompt-weight";
@@ -4535,10 +4534,6 @@ export default function App() {
       deferredWarmTimer = window.setTimeout(() => void warmDeferredScreens(), 600);
     }
     void load();
-    // Favorites are mirrored to a filesystem sidecar and random-gacha history.
-    // Merge every available source at boot before a profile rename can make a
-    // still-existing collection appear empty.
-    void hydrateArtistFavoriteLibrary();
     return () => {
       cancelled = true;
       if (deferredWarmTimer !== undefined) window.clearTimeout(deferredWarmTimer);

@@ -241,6 +241,12 @@ export async function listReferencePresets(
   }
 }
 
+/** Used only after the backup importer has committed a complete safety archive. */
+export async function resetReferencePresets(groups: string[], userDataRoot?: string) {
+  await fs.rm(rootDirectory(userDataRoot), { recursive: true, force: true });
+  await writeLibrary({ groups, presets: [] }, userDataRoot);
+}
+
 export async function saveReferencePreset(
   request: ReferencePresetSaveRequest,
   userDataRoot?: string,

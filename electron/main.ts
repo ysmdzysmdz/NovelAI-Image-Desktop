@@ -17,6 +17,7 @@ import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { openImage } from "./ipc/open-image";
+import { resolveComicProjectMedia } from "./ipc/comic-project-backup";
 import { registerPresetImagePreview } from "./ipc/preset-image-preview";
 import {
   LEGACY_USER_DATA_DIRS,
@@ -29,7 +30,7 @@ import {
   localMediaUrlToPath,
   registerLocalMediaScheme,
 } from "./ipc/local-media-protocol";
-import { augmentImg, cancelGeneration, clearWorkbenchImage, exportTagComicSelectedZip, generateTagComicCandidate, importTagComicReference, deleteTagComicReference, generateArtistStringDrawImage, promoteArtistLabFavorite, deleteArtistLabTemporary, clearArtistLabTemporary, generateI2I, generateImage, inpaintImage, loadImageFile, loadImageFromPath, quoteAnlasCost, refreshStoredAccount, searchTagServer, suggestTags, testTagServer, upscaleImg, verifyToken } from "./ipc/nai";
+import { augmentImg, cancelGeneration, clearWorkbenchImage, exportTagComicSelectedZip, generateTagComicCandidate, importTagComicReference, deleteTagComicReference, generateArtistStringDrawImage, generateI2I, generateImage, inpaintImage, loadImageFile, loadImageFromPath, quoteAnlasCost, refreshStoredAccount, searchTagServer, suggestTags, testTagServer, upscaleImg, verifyToken } from "./ipc/nai";
 
 registerLocalMediaScheme();
 import {
@@ -68,12 +69,6 @@ import { artistStylePreview, artistStylePreviewPage, loadPopularArtistRanking, l
 import { createArtistPoolSyncManager } from "./ipc/artist-pool-sync";
 import { createArtistCatalogService } from "./ipc/artist-catalog-service";
 import { createSelectedArtistPoolManager, createArtistPoolTotalService } from "./ipc/artist-pool-selected";
-import {
-  ARTIST_FAVORITE_COLLECTIONS,
-  loadArtistFavoriteLibrary,
-  saveArtistFavoriteCollection,
-  type ArtistFavoriteCollectionName,
-} from "./ipc/artist-favorites";
 import {
   loadPromptCodexCache,
   loadBundledPromptCodex,
@@ -666,36 +661,6 @@ function registerIpc() {
   ipcMain.handle("nai:generateArtistStringDraw", (_event, params, extras) =>
     generateArtistStringDrawImage(params, extras),
   );
-  ipcMain.handle("artistLab:promoteFavorite", (_event, item) =>
-    promoteArtistLabFavorite(item),
-  );
-  ipcMain.handle("artistLab:listPromotedFavorites", async () =>
-    (await listHistory()).filter((item) => (
-      item.feature === "artist-lab"
-      && typeof item.filePath === "string"
-      && path.basename(item.filePath).toLowerCase().startsWith("artist-lab-random")
-    )),
-  );
-  ipcMain.handle("artistLab:loadFavoriteLibrary", () =>
-    loadArtistFavoriteLibrary(app.getPath("userData")),
-  );
-  ipcMain.handle(
-    "artistLab:saveFavoriteCollection",
-    (_event, collection: unknown, favorites: unknown) => {
-      if (!ARTIST_FAVORITE_COLLECTIONS.some((value) => value === collection)) {
-        throw new TypeError("Unknown artist favorite collection.");
-      }
-      return saveArtistFavoriteCollection(
-        app.getPath("userData"),
-        collection as ArtistFavoriteCollectionName,
-        favorites,
-      ).then(() => ({ ok: true }));
-    },
-  );
-  ipcMain.handle("artistLab:deleteTemporary", (_event, filePath) =>
-    deleteArtistLabTemporary(filePath),
-  );
-  ipcMain.handle("artistLab:clearTemporary", () => clearArtistLabTemporary());
   ipcMain.handle("nai:generateI2I", (_event, params, i2i: I2IParams, extras) =>
     generateI2I(params, i2i, extras),
   );
@@ -737,6 +702,9 @@ function registerIpc() {
     loadMetadataSnapshotFile(app.getPath("userData")),
   );
   ipcMain.handle("nai:clearWorkbenchImage", () => clearWorkbenchImage());
+  ipcMain.handle("tagComic:resolveProjectMedia", (_event, project: unknown) =>
+    resolveComicProjectMedia(project, app.getPath("userData"), getSettings().outputDir),
+  );
   ipcMain.handle(
     "tagComic:generateCandidate",
     (_event, request: TagComicGenerateRequest) =>
