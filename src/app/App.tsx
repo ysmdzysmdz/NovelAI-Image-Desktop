@@ -3444,7 +3444,7 @@ function OutputImageStrip() {
           {generationPreview?.imageDataUrl
             ? <img src={generationPreview.imageDataUrl} alt={slotTitle} draggable={false} />
             : <div className="spinner" />}
-          <progress max={1} value={generationPreview?.progress} aria-label={slotTitle} />
+          {generationPreview && <progress max={1} value={generationPreview.progress} aria-label={slotTitle} />}
         </div>
         <span>{generationPreview && generationPhase === "streaming" ? `${Math.round(generationPreview.progress * 100)}%` : slotTitle}</span>
       </button>;
