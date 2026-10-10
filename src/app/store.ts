@@ -10,6 +10,7 @@ import { adaptiveNAIImageSize } from "../features/generation/nai-dimensions";
 import { normalizeInpaintBrushSize } from "../features/inpaint/inpaint-brush";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
 import type { ActiveTab } from "./navigation";
+import { emitGenerationQueueEvent } from "./generation-events";
 
 type PromptTab = "positive" | "negative";
 type BrushMode = "paint" | "erase";
@@ -367,6 +368,7 @@ interface AppState {
   isGenerating: boolean;
   isGenerateQueueRunning: boolean;
   activeGenerationRunId: string | null;
+  activeQueueJobId: string | null;
   generationPreview: GenerationPreviewEvent | null;
   /** One thumbnail slot per image; selection changes only on user input. */
   generationSlotId: string | null;
@@ -472,7 +474,7 @@ interface AppState {
   setToast: (message: string) => void;
   clearImageComparison: () => void;
   // Core actions
-  generate: () => Promise<void>;
+  generate: (queuedOnly?: boolean) => Promise<void>;
   enqueueGeneration: () => Promise<void>;
   removeQueueJob: (id: string) => void;
   clearQueue: () => void;
@@ -621,7 +623,7 @@ async function runAfterImageRefresh(
   }
 }
 
-function buildExtras(state: AppState): GenerateExtras {
+export function buildExtras(state: AppState): GenerateExtras {
   return {
     vibeImages: state.vibeImages.map(({ base64, infoExtracted, strength }) => ({
       base64,
@@ -988,6 +990,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   isGenerating: false,
   isGenerateQueueRunning: false,
   activeGenerationRunId: null,
+  activeQueueJobId: null,
   generationPreview: null,
   generationSlotId: null,
   selectedGenerationSlotId: null,
@@ -1851,6 +1854,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   removeQueueJob(id) {
+    if (get().generationQueue.some(job => job.id === id)) {
+      emitGenerationQueueEvent({ type: "cancelled", id, reason: "Removed from the desktop queue." });
+    }
     set((current) => {
       if (!current.generationQueue.some((job) => job.id === id)) return {};
       const generationQueue = current.generationQueue.filter((job) => job.id !== id);
@@ -1869,6 +1875,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   clearQueue() {
+    for (const job of get().generationQueue) {
+      emitGenerationQueueEvent({ type: "cancelled", id: job.id, reason: "Desktop queue cleared." });
+    }
     set((current) => {
       // Drop all manually-queued jobs, and signal the run loop to skip the rest
       // of the initial batch. Shrink total to "everything done + the running one"
@@ -1895,19 +1904,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((current) => ({ queueCollapsed: !current.queueCollapsed }));
   },
 
-  async generate() {
+  async generate(queuedOnly = false) {
     const state = get();
+    if (state.isGenerating || queuedOnly && state.generationQueue.length === 0) return;
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
-    if (!state.params.positivePrompt.trim()) {
+    const initialParams = { ...(queuedOnly ? state.generationQueue[0].params : state.params) };
+    if (!initialParams.positivePrompt.trim()) {
       set({ toast: storeText(state.settings, "toast.needPrompt"), statusText: storeText(state.settings, "status.missingPrompt") });
       return;
     }
-    const initialTotal = Math.max(1, state.batchCount);
+    const initialTotal = queuedOnly ? 0 : Math.max(1, state.batchCount);
     const initialBatchIntervalSeconds = initialTotal > 1
       ? normalizeBatchIntervalSeconds(state.batchIntervalSeconds)
       : 0;
-    const initialParams = { ...state.params };
-    const initialExtras = buildExtras(state);
+    const initialExtras = queuedOnly ? state.generationQueue[0].extras : buildExtras(state);
     const initialSeed = initialParams.seed;
     // Instant feedback: enter the generating state BEFORE the parallel balance
     // refresh and price quote. Without this the button looks frozen
@@ -1925,12 +1935,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeGenerationRunId: runId,
       ...newGenerationSlot(),
       generationPhase: "preparing",
+      activeQueueJobId: null,
+      clearQueueRequested: false,
+      queuePaused: false,
       statusText: storeText(state.settings, "status.preparing"),
     });
     let freshAccount: AccountSummary;
     let quote: AnlasQuoteResult | null;
     try {
-      const preparedQuote = await window.naiDesktop.quoteAnlas({
+      // MCP jobs already completed their preflight before joining this queue.
+      // Keep their immutable snapshots and start the same runner without an
+      // extra initial image or a second price request.
+      const preparedQuote: AnlasQuoteResult = queuedOnly ? {
+        ok: true,
+        amount: state.generationQueue.reduce((sum, job) => sum + job.quotedAnlas, 0),
+        account: state.account,
+        message: "Queued images have been quoted.",
+      } : await window.naiDesktop.quoteAnlas({
         feature: "generate",
         params: initialParams,
         extras: initialExtras,
@@ -1958,10 +1979,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (error) {
       if (get().activeGenerationRunId === runId) {
         const message = compactStoreError(state.settings, error);
+        for (const job of get().generationQueue) emitGenerationQueueEvent({ type: "cancelled", id: job.id, reason: message });
         set({
           isGenerating: false,
           isGenerateQueueRunning: false,
           activeGenerationRunId: null,
+          generationQueue: [],
           ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
           statusText: message,
           toast: message,
@@ -1987,12 +2010,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerateQueueRunning: true,
       activeGenerationRunId: runId,
       generationPreview: null,
-      queueAdding: false,
-      generationQueue: [],
-      clearQueueRequested: false,
+      // Jobs may have joined while the initial batch was being quoted.
+      generationQueue: get().generationQueue,
+      clearQueueRequested: get().clearQueueRequested,
       activeVibeKeys: extrasVibeKeys(initialParams.model, initialExtras),
-      queuePaused: false,
-      queueProgress: { done: 0, failed: 0, total: initialTotal },
+      queuePaused: get().queuePaused,
+      queueProgress: { done: 0, failed: 0, total: initialTotal + get().generationQueue.length },
       comparisonBeforeImage: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2050,6 +2073,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       let base: GenerateParams;
       let extras: GenerateExtras;
+      let queueJobId: string | null = null;
       if (!skipInitial && initialIndex < initialTotal) {
         base = initialParams;
         extras = initialExtras;
@@ -2073,7 +2097,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         }
         base = queued.params;
         extras = queued.extras;
-        set((current) => ({ generationQueue: current.generationQueue.slice(1) }));
+        queueJobId = queued.id;
+        set((current) => ({ generationQueue: current.generationQueue.slice(1), activeQueueJobId: queued.id }));
+        emitGenerationQueueEvent({ type: "started", id: queued.id });
       }
 
       const progressTotal = get().queueProgress?.total ?? initialTotal;
@@ -2115,6 +2141,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         };
       }
       if (get().activeGenerationRunId !== runId) return;
+      if (queueJobId) emitGenerationQueueEvent({ type: "result", id: queueJobId, result });
 
       if (result.ok && result.items.length > 0) {
         completed++;
@@ -2130,6 +2157,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           // The same credentials back every queued request; continuing would
           // only repeat a deterministic authentication failure.
           skipInitial = true;
+          for (const job of get().generationQueue) emitGenerationQueueEvent({ type: "cancelled", id: job.id, reason: "Generation stopped after an authentication error." });
           set({ generationQueue: [], queueAdding: false });
         } else if (result.statusCode === 400 || result.statusCode === 422) {
           // Initial batch items share one payload shape. Stop that identical
@@ -2140,6 +2168,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       if (get().activeGenerationRunId !== runId) return;
       set((current) => ({
+        activeQueueJobId: null,
         generationSlotId: null,
         selectedGenerationSlotId: null,
         generationPreview: null,
@@ -2168,6 +2197,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerating: false,
       isGenerateQueueRunning: false,
       activeGenerationRunId: null,
+      activeQueueJobId: null,
       ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
       queueAdding: false,
       generationQueue: [],
@@ -2656,10 +2686,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   async cancel() {
     generationSettlementRevision += 1;
     const wasGenerateQueue = get().isGenerateQueueRunning;
+    for (const job of get().generationQueue) emitGenerationQueueEvent({ type: "cancelled", id: job.id, reason: "Shared generation run cancelled." });
+    if (get().activeQueueJobId) emitGenerationQueueEvent({ type: "cancelled", id: get().activeQueueJobId!, reason: "Shared generation run cancelled; an in-flight request may already have been charged." });
     set((current) => ({
       isGenerating: false,
       isGenerateQueueRunning: false,
       activeGenerationRunId: null,
+      activeQueueJobId: null,
       ...EMPTY_GENERATION_SLOT, generationPhase: "idle",
       queueAdding: false,
       generationQueue: [],

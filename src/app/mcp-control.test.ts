@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMcpController } from "./mcp-control";
+import { useAppStore } from "./store";
+import { DEFAULT_PARAMS, type AppSettings, type GenerateParams } from "../shared/types";
+import type { McpJob } from "../shared/mcp";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+const account = { hasToken: true, anlasBalance: 100 };
+function result(params: GenerateParams, id: string = crypto.randomUUID()) {
+  return { ok: true, message: "ok", actualSeed: params.seed, items: [{ id, filePath: `${id}.png`, fileUrl: "", date: "2026-10-10", createdAt: "2026-10-10T00:00:00Z", params, actualSeed: params.seed, model: params.model, width: params.width, height: params.height }] };
+}
+let controller: ReturnType<typeof createMcpController>;
+let api: ReturnType<typeof mockApi>;
+function mockApi() {
+  return {
+    quoteAnlas: vi.fn().mockResolvedValue({ ok: true, amount: 2, source: "official-api", account }),
+    generate: vi.fn(async (params: GenerateParams) => result(params)),
+    hasToken: vi.fn().mockResolvedValue(account), cancel: vi.fn().mockResolvedValue(undefined),
+    getHistory: vi.fn().mockResolvedValue([]), getHistoryDates: vi.fn().mockResolvedValue([]), getHistoryGroups: vi.fn().mockResolvedValue([]),
+    setSetting: vi.fn().mockResolvedValue(undefined),
+  };
+}
+const submit = async (args: Record<string, unknown>) => (await controller.call("enqueue_generation", args)).structuredContent!.job as McpJob;
+const readJob = async (id: string) => (await controller.call("get_job", { jobId: id })).structuredContent!.job as McpJob;
+
+describe("desktop MCP generation control", () => {
+  beforeEach(() => {
+    useAppStore.setState(useAppStore.getInitialState(), true);
+    api = mockApi();
+    vi.stubGlobal("window", { naiDesktop: api });
+    useAppStore.setState({ bootDone: true, account, params: { ...DEFAULT_PARAMS, positivePrompt: "landscape", seedMode: "fixed", seed: 42 } });
+    controller = createMcpController();
+  });
+  afterEach(async () => {
+    await useAppStore.getState().cancel();
+    controller.dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("returns immediately, deduplicates reconnects, executes exactly the requested images and records their outputs", async () => {
+    const quote = deferred<any>();
+    api.quoteAnlas.mockReturnValue(quote.promise);
+    const job = await submit({ requestId: "phone-1", count: 2 });
+    expect(job.status).toBe("quoting");
+    expect(api.generate).not.toHaveBeenCalled();
+    useAppStore.setState(state => ({ params: { ...state.params, positivePrompt: "edited while pricing" } }));
+    const duplicate = await controller.call("enqueue_generation", { count: 2, requestId: "phone-1" });
+    expect(duplicate.structuredContent).toMatchObject({ reused: true, job: { id: job.id } });
+    expect(api.quoteAnlas).toHaveBeenCalledTimes(1);
+    quote.resolve({ ok: true, amount: 4, source: "official-api", account });
+    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("completed"));
+    expect(api.generate).toHaveBeenCalledTimes(2);
+    expect(api.generate.mock.calls.map(call => call[0].positivePrompt)).toEqual(["landscape", "landscape"]);
+    expect(api.generate.mock.calls.map(call => call[0].seed)).toEqual([42, 43]);
+    expect((await readJob(job.id)).outputIds).toHaveLength(2);
+    expect(useAppStore.getState().queueProgress).toMatchObject({ done: 2, total: 2 });
+    await expect(submit({ requestId: "phone-1", count: 3 })).rejects.toThrow("different arguments");
+  });
+
+  it("cancels during pricing without sending images, and preserves the cancelled idempotency record", async () => {
+    const quote = deferred<any>();
+    api.quoteAnlas.mockReturnValue(quote.promise);
+    const job = await submit({ requestId: "cancel-price" });
+    await controller.call("cancel_job", { jobId: job.id });
+    quote.resolve({ ok: true, amount: 2, account });
+    await Promise.resolve();
+    expect((await submit({ requestId: "cancel-price" })).status).toBe("cancelled");
+    expect(api.generate).not.toHaveBeenCalled();
+  });
+
+  it("honors desktop cancellation while a remote quote is still in flight", async () => {
+    const quote = deferred<any>();
+    api.quoteAnlas.mockReturnValue(quote.promise);
+    const job = await submit({ requestId: "desktop-stop-during-price" });
+    await useAppStore.getState().cancel();
+    quote.resolve({ ok: true, amount: 2, account });
+    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("cancelled"));
+    expect(api.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { quote: { ok: false, message: "price unavailable" }, maxAnlas: 10 },
+    { quote: { ok: true, amount: 5 }, maxAnlas: 4 },
+    { quote: { ok: true, amount: 2, insufficient: true }, maxAnlas: 10 },
+  ])("fails before sending images when the quote is unacceptable ($maxAnlas)", async ({ quote, maxAnlas }) => {
+    api.quoteAnlas.mockResolvedValue(quote);
+    const job = await submit({ requestId: "budget", count: 2, maxAnlas });
+    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("failed"));
+    expect(api.generate).not.toHaveBeenCalled();
+    expect(useAppStore.getState().generationQueue).toHaveLength(0);
+  });
+
+  it("keeps MCP jobs that join a desktop batch while its initial quote is pending", async () => {
+    const firstQuote = deferred<any>();
+    const firstImage = deferred<any>();
+    api.quoteAnlas.mockReturnValueOnce(firstQuote.promise);
+    api.generate.mockReturnValueOnce(firstImage.promise);
+    const running = useAppStore.getState().generate();
+    const job = await submit({ requestId: "during-desktop-preflight", parameters: { positivePrompt: "remote prompt" } });
+    await vi.waitFor(() => expect(useAppStore.getState().generationQueue).toHaveLength(1));
+    firstQuote.resolve({ ok: true, amount: 2, account });
+    await vi.waitFor(() => expect(api.generate).toHaveBeenCalledTimes(1));
+    firstImage.resolve(result(useAppStore.getState().params, "desktop-first"));
+    await running;
+    expect(api.generate.mock.calls.map(call => call[0].positivePrompt)).toEqual(["landscape", "remote prompt"]);
+    expect((await readJob(job.id)).status).toBe("completed");
+    expect(useAppStore.getState().queueProgress?.total).toBe(2);
+  });
+
+  it("removes only a waiting MCP job and lets the active desktop image finish", async () => {
+    const current = deferred<any>();
+    api.generate.mockReturnValueOnce(current.promise);
+    const running = useAppStore.getState().generate();
+    await vi.waitFor(() => expect(api.generate).toHaveBeenCalledTimes(1));
+    const job = await submit({ requestId: "waiting-cancel", count: 2 });
+    await vi.waitFor(() => expect(useAppStore.getState().generationQueue).toHaveLength(2));
+    const cancelled = await controller.call("cancel_job", { jobId: job.id });
+    expect(cancelled.structuredContent).toMatchObject({ cancelledSharedQueue: false, job: { status: "cancelled", cancelled: 2 } });
+    expect(api.cancel).not.toHaveBeenCalled();
+    current.resolve(result(useAppStore.getState().params));
+    await running;
+    expect(api.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("honors a desktop queue clear during the initial batch preflight", async () => {
+    const initialQuote = deferred<any>();
+    api.quoteAnlas.mockReturnValueOnce(initialQuote.promise);
+    const running = useAppStore.getState().generate();
+    const job = await submit({ requestId: "clear-before-initial-request" });
+    await vi.waitFor(() => expect(useAppStore.getState().generationQueue).toHaveLength(1));
+    useAppStore.getState().clearQueue();
+    initialQuote.resolve({ ok: true, amount: 2, account });
+    await running;
+    expect((await readJob(job.id)).status).toBe("cancelled");
+    expect(api.generate).not.toHaveBeenCalled();
+  });
+
+  it("pauses between images, resumes, and reports shared-run cancellation accurately", async () => {
+    const current = deferred<any>();
+    api.generate.mockReturnValueOnce(current.promise);
+    const first = await submit({ requestId: "pause", count: 2 });
+    await vi.waitFor(() => expect(api.generate).toHaveBeenCalledTimes(1));
+    await controller.call("set_queue_paused", { paused: true });
+    current.resolve(result(useAppStore.getState().params));
+    await vi.waitFor(async () => expect((await readJob(first.id)).completed).toBe(1));
+    expect(api.generate).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().queuePaused).toBe(true);
+    const second = deferred<any>();
+    api.generate.mockReturnValueOnce(second.promise);
+    await controller.call("set_queue_paused", { paused: false });
+    await vi.waitFor(() => expect(api.generate).toHaveBeenCalledTimes(2));
+    const waiting = await submit({ requestId: "behind-running" });
+    await vi.waitFor(() => expect(useAppStore.getState().generationQueue).toHaveLength(1));
+    const cancelled = await controller.call("cancel_job", { jobId: first.id });
+    expect(cancelled.structuredContent?.cancelledSharedQueue).toBe(true);
+    expect((await readJob(first.id)).status).toBe("partial");
+    expect((await readJob(waiting.id)).status).toBe("cancelled");
+    second.resolve(result(useAppStore.getState().params));
+  });
+
+  it("records a failed request once and does not resend paid images", async () => {
+    api.generate.mockRejectedValue(new Error("connection lost after send"));
+    const job = await submit({ requestId: "uncertain-failure" });
+    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("failed"));
+    await submit({ requestId: "uncertain-failure" });
+    expect(api.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("reflects UI parameters and presets while excluding credentials and reference bytes", async () => {
+    useAppStore.setState({
+      settings: { positivePromptPresets: [{ id: "positive", name: "Watercolor", prompt: "forest", negativePrompt: "blur", stylePrompt: "watercolor" }], stylePromptPresets: [{ id: "style", name: "Ink", prompt: "ink", group: "Default" }], proxyUrl: "sensitive-proxy", tagServerHeaders: "secret" } as unknown as AppSettings,
+      vibeImages: [{ base64: "private-image-bytes", infoExtracted: 1, strength: 1 } as any],
+    });
+    await controller.call("set_parameters", { parameters: { seed: 7, seedMode: "fixed" }, batchCount: 3 });
+    await controller.call("apply_preset", { id: "positive", kind: "positive", replaceStyle: true });
+    expect(useAppStore.getState().params).toMatchObject({ positivePrompt: "forest", negativePrompt: "blur", stylePrompt: "watercolor", seed: 7 });
+    await controller.call("apply_preset", { id: "style", kind: "style" });
+    expect(useAppStore.getState().params.stylePrompt).toBe("ink");
+    const state = JSON.stringify(await controller.call("get_state", {}));
+    expect(state).not.toContain("private-image-bytes");
+    expect(state).not.toContain("sensitive-proxy");
+    expect(state).not.toContain("secret");
+    await expect(controller.call("set_parameters", { parameters: { width: 833 } })).rejects.toThrow("multiples of 64");
+    await expect(controller.call("set_parameters", { parameters: { token: "hidden" } })).rejects.toThrow("Unknown argument");
+    await expect(submit({ requestId: "too-large", count: 21 })).rejects.toThrow("range");
+    await expect(submit({ requestId: "bad-type", count: "2" })).rejects.toThrow("integer");
+  });
+});

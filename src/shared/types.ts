@@ -1169,6 +1169,9 @@ export interface ImportedParams {
 }
 
 export interface NaiDesktopApi {
+  onMcpRequest: (callback: (request: import("./mcp").McpRequest) => void) => () => void;
+  replyMcpRequest: (response: import("./mcp").McpResponse) => void;
+  mcpReady: () => void;
   platform: NodeJS.Platform;
   getResourceDatabaseOverview: () => Promise<ResourceDatabaseOverview>;
   downloadResourceDatabase: (id: ResourceDatabaseId, confirmReplace?: boolean) => Promise<ResourceDatabaseDownloadResult>;

@@ -4,6 +4,10 @@ import { createRoot } from "react-dom/client";
 import App from "./app/App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles/styles.css";
+import { installMcpControl } from "./app/mcp-control";
+
+const disposeMcp = installMcpControl();
+if (import.meta.hot) import.meta.hot.dispose(disposeMcp);
 
 window.addEventListener("unhandledrejection", (event) => {
   console.error("[unhandledrejection]", event.reason);
