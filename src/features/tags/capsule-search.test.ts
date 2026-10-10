@@ -51,8 +51,8 @@ describe("inspiration capsule search", () => {
     remote.resolve([tag("white_hair"), tag("blue_eyes", "蓝眼")]);
     await vi.advanceTimersByTimeAsync(0);
     expect(f.updates.at(-1)).toMatchObject({ loading: false, items: [
-      { tag: "white_hair", count: 1200, description: "白发" },
-      { tag: "blue_eyes" }, { tag: "long_hair" },
+      { tag: "white_hair", count: 1200, description: "白发", source: "mcp" },
+      { tag: "blue_eyes", source: "mcp" }, { tag: "long_hair" },
     ] });
   });
 
@@ -111,7 +111,7 @@ describe("inspiration capsule search", () => {
     remote.resolve([tag("white_hair")]);
     await vi.advanceTimersByTimeAsync(0);
     expect(f.updates).toHaveLength(updateCount);
-    expect(f.updates.at(-1)?.items).toEqual([tag("blue_eyes")]);
+    expect(f.updates.at(-1)?.items).toEqual([{ ...tag("blue_eyes"), source: "mcp" }]);
   });
 
   it("does not request either source for a cleared search", async () => {

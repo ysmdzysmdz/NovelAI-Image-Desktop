@@ -37,6 +37,38 @@ const legacySettings = {
   autoBackupIncludeImages: false, autoBackupAssetPolicyVersion: 1,
 };
 
+it("round-trips configuration retention, protects its current value, and supports old archives", async () => {
+  const backup = await import("./data-backup");
+  const exported = await backup.exportDataBackup({
+    destination: "internal", categories: ["configuration"],
+    configurationPreferences: { aitagCacheRetentionDays: 0 },
+  });
+  expect(exported.ok, exported.message).toBe(true);
+  const zip = await JSZip.loadAsync(fs.readFileSync(exported.path!));
+  expect(JSON.parse(await zip.file("data/configuration-preferences.json")!.async("string")))
+    .toEqual({ aitagCacheRetentionDays: 0 });
+  const request = {
+    path: exported.path!, categories: ["configuration"] as const,
+    confirmConfigurationOverwrite: true,
+    currentConfigurationPreferences: { aitagCacheRetentionDays: 90 },
+  };
+  const imported = await backup.importDataBackup({ ...request, categories: [...request.categories] });
+  expect(imported.ok, imported.message).toBe(true);
+  expect(imported.configurationPreferences).toEqual({ aitagCacheRetentionDays: 0 });
+  const rescue = await JSZip.loadAsync(fs.readFileSync(imported.rescueBackupPath!));
+  expect(JSON.parse(await rescue.file("data/configuration-preferences.json")!.async("string")))
+    .toEqual({ aitagCacheRetentionDays: 90 });
+  const unselected = await backup.importDataBackup({ ...request, categories: ["workspaceData"] });
+  expect(unselected.ok, unselected.message).toBe(true);
+  expect(unselected.configurationPreferences).toBeUndefined();
+  zip.remove("data/configuration-preferences.json");
+  const legacyPath = path.join(env.root, "legacy-retention.naisbackup");
+  fs.writeFileSync(legacyPath, await zip.generateAsync({ type: "nodebuffer" }));
+  const legacy = await backup.importDataBackup({ ...request, path: legacyPath, categories: ["configuration"], mode: "overwrite" });
+  expect(legacy.ok, legacy.message).toBe(true);
+  expect(legacy.configurationPreferences).toEqual({});
+});
+
 it("overwrites preset metadata, groups and previews while preserving unselected categories and a rescue archive", async () => {
   const store = await import("./store");
   const backup = await import("./data-backup");

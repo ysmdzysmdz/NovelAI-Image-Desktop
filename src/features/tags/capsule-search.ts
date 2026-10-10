@@ -64,7 +64,10 @@ export function startCapsuleSearch(
     });
     if (useServer) {
       void api.searchTagServer(q, 150).then((items) => {
-        server = items;
+        server = items.map((item) => ({
+          ...item,
+          source: settings?.tagServerType === "rest" ? "tag-service" : "mcp",
+        }));
       }).catch(() => { /* Keep local results when the service is unavailable. */ }).finally(() => {
         serverPending = false;
         publish();

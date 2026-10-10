@@ -37,6 +37,7 @@ import {
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { positivePromptPresetStorageId } from "../../src/features/presets/positive-prompt-presets";
 import { filterPortableWorkspaceData } from "../../src/shared/backup-workspace";
+import { filterConfigurationPreferences, type BackupConfigurationPreferences } from "../../src/shared/backup-configuration";
 import { packComicWorkspace, restoreComicWorkspace } from "./comic-project-backup";
 const FORMAT = "langbai-novelai-studio-backup";
 const FORMAT_VERSION = 1;
@@ -211,6 +212,7 @@ function summary(category: DataBackupCategory, items = 0, bytes = 0): DataBackup
 async function buildArchive(
   requestedCategories: DataBackupCategory[],
   workspaceData?: Record<string, string>,
+  configurationPreferences?: BackupConfigurationPreferences,
 ): Promise<BuiltArchive> {
   const categories = sanitizeCategories(requestedCategories);
   const selected = new Set(categories);
@@ -224,10 +226,12 @@ async function buildArchive(
     const payload = portableConfiguration(data.settings);
     const generationParams = data.settings.lastGenerationState?.params ?? DEFAULT_PARAMS;
     zip.file("data/configuration.json", JSON.stringify(payload));
+    const preferences = filterConfigurationPreferences(configurationPreferences);
+    zip.file("data/configuration-preferences.json", JSON.stringify(preferences));
     zip.file("data/generation-params.json", JSON.stringify(generationParams));
     summaries.push(summary(
       "configuration",
-      Object.keys(payload).length + Object.keys(generationParams).length,
+      Object.keys(payload).length + Object.keys(generationParams).length + Object.keys(preferences).length,
     ));
   }
 
@@ -356,10 +360,11 @@ async function createInternalBackup(
   prefix: "before-import" | "manual",
   workspaceData?: Record<string, string>,
   categories = ALL_CATEGORIES,
+  configurationPreferences?: BackupConfigurationPreferences,
 ) {
   const directory = configuredBackupDirectory();
   await fs.mkdir(directory, { recursive: true });
-  const built = await buildArchive(categories, workspaceData);
+  const built = await buildArchive(categories, workspaceData, configurationPreferences);
   return saveBuiltArchive(
     path.join(directory, `${prefix}-${stampForFile()}.naisbackup`),
     built,
@@ -375,7 +380,7 @@ export async function exportDataBackup(
   const categories = sanitizeCategories(request.categories);
   if (!categories.length) return { ok: false, message: "请至少选择一类数据。" };
   if (request.destination === "internal") {
-    return createInternalBackup("manual", request.workspaceData, categories);
+    return createInternalBackup("manual", request.workspaceData, categories, request.configurationPreferences);
   }
   const result = await dialog.showSaveDialog({
     title: "导出 NovelAI Image Desktop 数据",
@@ -391,7 +396,7 @@ export async function exportDataBackup(
   try {
     return await saveBuiltArchive(
       result.filePath,
-      await buildArchive(categories, request.workspaceData),
+      await buildArchive(categories, request.workspaceData, request.configurationPreferences),
     );
   } catch (error: any) {
     return { ok: false, message: `导出失败：${error?.message ?? String(error)}` };
@@ -716,7 +721,7 @@ export async function importDataBackup(
   // is touched and the user keeps their current data exactly as-is.
   let rescue: DataBackupOperationResult;
   try {
-    rescue = await createInternalBackup("before-import", request.currentWorkspaceData);
+    rescue = await createInternalBackup("before-import", request.currentWorkspaceData, ALL_CATEGORIES, request.currentConfigurationPreferences);
   } catch (error: any) {
     return {
       ok: false,
@@ -729,6 +734,7 @@ export async function importDataBackup(
 
   const selected = new Set(categories);
   const counters = { count: 0, skipped: 0, renamed: 0 };
+  let configurationPreferences: BackupConfigurationPreferences | undefined;
   try {
     const current = readStore();
     const next = cloneJson(current);
@@ -859,6 +865,10 @@ export async function importDataBackup(
         counters.count += Object.keys(incomingParams).length;
       }
       counters.count += Object.keys(incoming).length;
+      configurationPreferences = filterConfigurationPreferences(await readJsonEntry(
+        archive.zip, "data/configuration-preferences.json", {},
+      ));
+      counters.count += Object.keys(configurationPreferences).length;
     }
 
     if (selected.has("apiCredentials")) {
@@ -906,6 +916,7 @@ export async function importDataBackup(
       skipped: counters.skipped,
       renamed: counters.renamed,
       workspaceData,
+      configurationPreferences,
       rescueBackupPath: rescue.path,
     };
   } catch (error: any) {

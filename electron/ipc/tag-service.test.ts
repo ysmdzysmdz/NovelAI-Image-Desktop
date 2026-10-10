@@ -41,7 +41,7 @@ describe("independent tag-service consumers", () => {
     await suggestTags("test-model", "白发");
     expect(mocks.mcpSearch).not.toHaveBeenCalled();
     expect(await searchTagServer("蓝眼 白发 少女", 150)).toEqual([
-      { tag: "white_hair", count: 0, category: 0, description: "白发,银发" },
+      { tag: "white_hair", count: 0, category: 0, description: "白发,银发", source: "mcp" },
     ]);
     expect(mocks.mcpSearch).toHaveBeenCalledWith(expect.anything(), "蓝眼 白发 少女", 150);
   });
@@ -50,7 +50,7 @@ describe("independent tag-service consumers", () => {
     mocks.getSettings.mockReturnValue(settings({ mcpForCapsule: false }));
     expect(await searchTagServer("白发")).toEqual([]);
     expect(mocks.mcpSearch).not.toHaveBeenCalled();
-    expect(await suggestTags("test-model", "白发")).toMatchObject([{ tag: "white_hair" }]);
+    expect(await suggestTags("test-model", "白发")).toMatchObject([{ tag: "white_hair", source: "mcp" }]);
     expect(mocks.mcpSearch).toHaveBeenCalledOnce();
   });
 

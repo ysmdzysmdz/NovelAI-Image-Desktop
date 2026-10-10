@@ -3,6 +3,7 @@ import { Button, IconText } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { normalizeAppLanguage } from "../../shared/i18n";
 import { useAppStore } from "../../app/store";
+import { collectConfigurationPreferences, restoreConfigurationPreferences } from "./data-backup-configuration";
 import type {
   AppLanguage,
   AppSettings,
@@ -51,7 +52,7 @@ const TEXT = {
     overwrite: "确认覆盖并导入",
     noCategory: "请至少选择一类数据。",
     backupTitle: "安全备份与恢复",
-    backupDesc: "导入前始终创建完整安全备份，也可随时手动备份当前数据。",
+    backupDesc: "导入前始终创建完整安全备份。",
     safetyTitle: "导入前安全备份",
     safetyDesc: "每次导入前保存当前配置、API 数据、预设、漫画项目及关联图片。备份失败时停止导入；需要恢复时手动导入备份文件。",
     safetyEnabled: "始终开启 · 不可关闭",
@@ -72,7 +73,7 @@ const TEXT = {
   },
   "zh-TW": {
     backupTitle: "安全備份與還原",
-    backupDesc: "匯入前一律建立完整安全備份，也可隨時手動備份目前資料。",
+    backupDesc: "匯入前一律建立完整安全備份。",
     safetyTitle: "匯入前安全備份",
     safetyDesc: "每次匯入前保存目前設定、API 資料、預設、漫畫專案及相關圖片。備份失敗時停止匯入；需要還原時手動匯入備份檔案。",
     safetyEnabled: "始終開啟 · 無法關閉",
@@ -85,7 +86,7 @@ const TEXT = {
   },
   "en-US": {
     backupTitle: "Safety backups and restore",
-    backupDesc: "Every import creates a full safety backup first. You can also back up current data manually.",
+    backupDesc: "Every import creates a full safety backup first.",
     safetyTitle: "Safety backup before import",
     safetyDesc: "Saves current settings, API data, presets, the comic project and related images before each import. If the backup fails, import stops. To restore data, import the backup file manually.",
     safetyEnabled: "Always on · Cannot be disabled",
@@ -98,7 +99,7 @@ const TEXT = {
   },
   "ja-JP": {
     backupTitle: "安全バックアップと復元",
-    backupDesc: "読み込み前に必ず完全バックアップを作成します。手動バックアップも可能です。",
+    backupDesc: "読み込み前に必ず完全バックアップを作成します。",
     safetyTitle: "読み込み前の安全バックアップ",
     safetyDesc: "読み込み前に現在の設定、API データ、プリセット、漫画プロジェクトと関連画像を保存します。バックアップに失敗すると読み込みを中止します。復元するにはバックアップファイルを手動で読み込んでください。",
     safetyEnabled: "常に有効 · 無効化不可",
@@ -111,7 +112,7 @@ const TEXT = {
   },
   "ko-KR": {
     backupTitle: "안전 백업 및 복원",
-    backupDesc: "가져오기 전에 항상 전체 안전 백업을 만듭니다. 현재 데이터를 수동으로 백업할 수도 있습니다.",
+    backupDesc: "가져오기 전에 항상 전체 안전 백업을 만듭니다.",
     safetyTitle: "가져오기 전 안전 백업",
     safetyDesc: "가져오기 전에 현재 설정, API 데이터, 프리셋, 만화 프로젝트와 관련 이미지를 저장합니다. 백업에 실패하면 가져오기를 중단합니다. 복원하려면 백업 파일을 수동으로 가져오세요.",
     safetyEnabled: "항상 켜짐 · 끌 수 없음",
@@ -209,6 +210,7 @@ export function DataPortabilitySettings({
     try {
       const result = await window.naiDesktop.exportDataBackup({
         categories: [...exportSelection],
+        configurationPreferences: collectConfigurationPreferences(),
         workspaceData: collectPortableWorkspaceData(),
       });
       setMessage(result.message);
@@ -241,6 +243,7 @@ export function DataPortabilitySettings({
         mode: importMode,
         confirmConfigurationOverwrite,
         currentWorkspaceData: collectPortableWorkspaceData(),
+        currentConfigurationPreferences: collectConfigurationPreferences(),
       });
       if (result.rescueBackupPath) onSafetyBackupCreated?.();
       if (result.workspaceData) {
@@ -248,6 +251,7 @@ export function DataPortabilitySettings({
       }
       setMessage(result.message);
       if (result.ok) {
+        restoreConfigurationPreferences(result.configurationPreferences);
         // Rehydrate the live renderer instead of requiring a restart before
         // imported configuration and parameters appear.
         await useAppStore.getState().load();
@@ -324,40 +328,13 @@ export function DataPortabilitySettings({
 
 export function BackupRestoreSettings({
   settings,
-  update,
 }: {
   settings: AppSettings;
-  update: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => Promise<void>;
 }) {
   const text = useText(settings.language);
   const [status, setStatus] = useState<DataBackupStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
   const refresh = () => window.naiDesktop.getDataBackupStatus().then(setStatus).catch(() => undefined);
   useEffect(() => { void refresh(); }, [settings.backupDir]);
-
-  const chooseDirectory = async () => {
-    try {
-      const selected = await window.naiDesktop.selectBackupDirectory();
-      if (!selected) return;
-      await update("backupDir", selected); await refresh(); setMessage("");
-    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)); }
-  };
-
-  const backupNow = async () => {
-    setBusy(true);
-    try {
-      const result = await window.naiDesktop.exportDataBackup({
-        categories: CATEGORIES,
-        workspaceData: collectPortableWorkspaceData(),
-        destination: "internal",
-      });
-      setMessage(result.message);
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="settings-form backup-restore-settings">
@@ -373,9 +350,7 @@ export function BackupRestoreSettings({
         </div>
         <label className="field"><span>{text.directory}</span><input readOnly value={status?.directory ?? settings.backupDir ?? ""} /></label>
         <div className="row-actions">
-          <Button onClick={() => void chooseDirectory()}><IconText icon={<Icon name="folderOpen" />}>{text.chooseDirectory}</IconText></Button>
           <Button onClick={() => void window.naiDesktop.openBackupDirectory()}><IconText icon={<Icon name="externalLink" />}>{text.openDirectory}</IconText></Button>
-          <Button variant="primary" disabled={busy} onClick={() => void backupNow()}><IconText icon={busy ? <Icon name="loader" /> : <Icon name="archive" />}>{text.backupNow}</IconText></Button>
         </div>
       </div>
       <div className="backup-status-card">
@@ -383,7 +358,6 @@ export function BackupRestoreSettings({
         <div><strong>{text.latest}</strong><span>{status?.latestCreatedAt ? new Date(status.latestCreatedAt).toLocaleString() : text.none}</span><small>{text.count.replace("{count}", String(status?.backupCount ?? 0)).replace("{size}", formatBytes(status?.totalBytes ?? 0))}</small></div>
         <Button variant="ghost" onClick={() => void refresh()}><IconText icon={<Icon name="refresh" />}>{text.refresh}</IconText></Button>
       </div>
-      {message && <div className="status-box">{message}</div>}
     </div>
   );
 }

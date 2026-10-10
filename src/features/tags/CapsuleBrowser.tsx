@@ -3,6 +3,7 @@ import { startCapsuleSearch, type CapsuleSearchState } from "./capsule-search";
 import { localizedTagLabel } from "./prompt-data";
 import { useAppStore } from "../../app/store";
 import { fmtCount } from "../prompt-editor/text-utils";
+import { TagSourceBadge } from "../../components/TagSourceBadge";
 
 function capsuleBrowserText(language: unknown) {
   switch (language) {
@@ -52,11 +53,14 @@ export function CapsuleBrowser({ query, onPick, language, children }: {
             <button
               key={item.tag}
               type="button"
-              className="capsule-tax-chip"
+              className={`capsule-tax-chip${item.source ? " capsule-tax-chip-service" : ""}`}
               onClick={() => onPick(item.tag)}
               title={`${item.tag}｜${label}｜${fmtCount(item.count)}`}
             >
-              <span className="capsule-tax-zh">{label}</span>
+              <span className="capsule-tax-heading">
+                <span className="capsule-tax-zh">{label}</span>
+                <TagSourceBadge source={item.source} />
+              </span>
               <span className="capsule-tax-en">{item.tag}</span>
             </button>
           );

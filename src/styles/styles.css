@@ -14326,3 +14326,49 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-image-preview-close:hover { background: #363a43; }
 .preset-image-preview-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .weight-line-card { min-width: 0; padding: 12px; border-radius: var(--radius-card); }
+
+/* Configured Tag/MCP results share a source badge across both pickers. */
+.tag-source-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 2px 5px;
+  border: 1px solid #9ebccc;
+  border-radius: var(--radius-sm);
+  background: #e6f1f7;
+  color: #285b78;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .04em;
+  text-shadow: none;
+}
+.ac-item.ac-item-service {
+  background: #eef5f8;
+  box-shadow: inset 3px 0 #6b9cb7;
+}
+.ac-item.ac-item-service.ac-active {
+  background: #dcebf3;
+  box-shadow: inset 3px 0 #366e90;
+}
+.capsule-tax-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+}
+.capsule-tax-heading .capsule-tax-zh { min-width: 0; }
+.capsule-tax-chip.capsule-tax-chip-service {
+  border-color: #47758f;
+  background: linear-gradient(180deg, #5886a0 0%, #3d687f 100%);
+}
+.capsule-tax-chip.capsule-tax-chip-service:hover {
+  border-color: #b6d6e7;
+}
+.capsule-tax-chip-service:focus-visible {
+  outline: 2px solid #285b78;
+  outline-offset: 2px;
+}

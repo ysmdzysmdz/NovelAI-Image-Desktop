@@ -2625,7 +2625,7 @@ async function queryTagServer(
         query,
         limit,
       );
-      return parseTagServerPayload(text).slice(0, limit);
+      return parseTagServerPayload(text).slice(0, limit).map((item) => ({ ...item, source: "mcp" as const }));
     } catch {
       return [];
     }
@@ -2679,7 +2679,7 @@ async function queryTagServer(
     try {
       const response = await attempt();
       const tags = parseTagServerPayload(response.data).slice(0, limit);
-      if (tags.length > 0) return tags;
+      if (tags.length > 0) return tags.map((item) => ({ ...item, source: "tag-service" as const }));
     } catch {
       // Try the next common tag-server shape.
     }

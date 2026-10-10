@@ -726,6 +726,7 @@ export type DataBackupCategory =
 
 export interface DataBackupExportRequest {
   categories: DataBackupCategory[];
+  configurationPreferences?: import("./backup-configuration").BackupConfigurationPreferences;
   /** Comic project snapshot. The main process cannot read Chromium's storage
    * directly, so the renderer supplies it for image packaging. */
   workspaceData?: Record<string, string>;
@@ -762,10 +763,12 @@ export interface DataBackupImportRequest {
    * The settings screen only sets it after the dedicated second confirmation. */
   confirmConfigurationOverwrite: boolean;
   currentWorkspaceData?: Record<string, string>;
+  currentConfigurationPreferences?: import("./backup-configuration").BackupConfigurationPreferences;
 }
 
 export interface DataBackupImportResult {
   ok: boolean;
+  configurationPreferences?: import("./backup-configuration").BackupConfigurationPreferences;
   message: string;
   imported: number;
   skipped: number;
@@ -959,6 +962,8 @@ export interface StylePromptPreviewImage {
 /** A single tag suggestion from the NAI suggest-tags endpoint */
 export interface TagSuggestion {
   tag: string;
+  /** Set by the configured external service; local and NAI results omit it. */
+  source?: "mcp" | "tag-service";
   count: number;
   /** 0=general, 1=artist, 3=copyright, 4=character, 5=meta */
   category: number;

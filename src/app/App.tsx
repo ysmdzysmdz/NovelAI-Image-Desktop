@@ -11,6 +11,8 @@ import { adjacentPreviewImage, movePreviewImage } from "../shared/images/image-o
 import {zoomImageAt, type ImageView} from '../shared/images/image-zoom';
 import { credentialIssueMessage } from "../shared/credential-status";
 import { StorageDirectoryInput } from "../components/StorageDirectoryInput";
+import { SettingsTextInput, SettingsSecretInput } from "../features/settings/SettingsTextInput";
+import { useCommittedText } from "../components/useCommittedText";
 import { ImageSaveFeedback } from "../components/ImageSaveFeedback";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -37,6 +39,8 @@ import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "../features/
 import { droppedImagePath, hasDraggedFiles } from "../shared/images/drag-drop";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
 import { BackupRestoreSettings } from "../features/settings/DataBackupSettings";
+import { TagSourceBadge } from "../components/TagSourceBadge";
+import { CONFIGURATION_PREFERENCES_RESTORED_EVENT, AITAG_CACHE_RETENTION_STORAGE_KEY } from "../shared/backup-configuration";
 import ResourceDatabaseSettings from "../features/settings/ResourceDatabaseSettings";
 import { groupPromptTagsByLine, splitPromptTags, parseWeightedTag, formatMultiplier, setTagWeightInPrompt } from "../features/prompt-editor/prompt-weight";
 import {
@@ -460,7 +464,7 @@ function PromptTextarea({
           {suggestions.map((s, i) => (
             <button
               key={s.tag}
-              className={clsx("ac-item", i === activeIdx && "ac-active")}
+              className={clsx("ac-item", s.source && "ac-item-service", i === activeIdx && "ac-active")}
               onMouseDown={(e) => { e.preventDefault(); applyTag(s.tag); }}
               onMouseMove={() => setActiveIdx(i)}
             >
@@ -470,6 +474,7 @@ function PromptTextarea({
                 <span className="ac-desc">{tagDescription(s, language)}</span>
               </span>
               <span className="ac-meta">
+                <TagSourceBadge source={s.source} />
                 <span>{localizedCategoryLabel(s.category, language)}</span>
                 <span>{fmtCount(s.count)}</span>
               </span>
@@ -3156,31 +3161,41 @@ function proxyPresetFor(mode: AppSettings["proxyMode"], value: string): ProxyPre
 function ProxyPresetControl({ mode, value, onChange }: {
   mode: AppSettings["proxyMode"];
   value: string;
-  onChange: (mode: AppSettings["proxyMode"], value: string) => void;
+  onChange: (mode: AppSettings["proxyMode"], value: string) => void | Promise<void>;
 }) {
   const [preset, setPreset] = useState<ProxyPreset>(() => proxyPresetFor(mode, value));
-  const [customValue, setCustomValue] = useState(value);
+  const presetRequest = useRef(0);
+  const presetPending = useRef(false);
+  const custom = useCommittedText(value, next => onChange("custom", next), {
+    onError: message => useAppStore.getState().setToast(message),
+  });
+  const customValue = custom.draft;
   const language = useAppStore((state) => state.settings?.language);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
 
   useEffect(() => {
-    setCustomValue(value);
-    setPreset(proxyPresetFor(mode, value));
+    if (!presetPending.current) setPreset(proxyPresetFor(mode, value));
   }, [mode, value]);
 
-  function selectPreset(next: ProxyPreset) {
+  async function selectPreset(next: ProxyPreset) {
+    const request = ++presetRequest.current;
+    presetPending.current = true;
     setPreset(next);
-    if (next === "auto" || next === "direct") onChange(next, "");
-    if (next === "http") onChange(next, DEFAULT_HTTP_PROXY);
-    if (next === "socks") onChange(next, DEFAULT_SOCKS_PROXY);
-    if (next === "custom") onChange(next, customValue);
+    const nextValue = next === "http" ? DEFAULT_HTTP_PROXY : next === "socks" ? DEFAULT_SOCKS_PROXY : next === "custom" ? customValue : "";
+    try {
+      await onChange(next, nextValue);
+    } catch (reason) {
+      useAppStore.getState().setToast(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (request === presetRequest.current) presetPending.current = false;
+    }
   }
 
   return (
     <div className="proxy-preset-control">
       <label className="field">
         <span>{t("proxy.label")}</span>
-        <SelectMenuCompat value={preset} onChange={(event) => selectPreset(event.target.value as ProxyPreset)}>
+        <SelectMenuCompat value={preset} onChange={(event) => void selectPreset(event.target.value as ProxyPreset)}>
           <option value="auto">{t("proxy.auto")}</option>
           <option value="http">{t("proxy.http")}</option>
           <option value="direct">{t("proxy.direct")}</option>
@@ -3192,12 +3207,8 @@ function ProxyPresetControl({ mode, value, onChange }: {
         <label className="field">
           <span>{t("proxy.customLabel")}</span>
           <input
-            value={customValue}
+            {...custom.inputProps}
             placeholder={t("proxy.placeholder")}
-            onChange={(event) => {
-              setCustomValue(event.target.value);
-              onChange("custom", event.target.value);
-            }}
           />
         </label>
       )}
@@ -3514,10 +3525,16 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   const [tagTesting, setTagTesting] = useState(false);
   const [aitagCacheStats, setAitagCacheStats] = useState({ bytes: 0, files: 0 });
   const [aitagCacheBusy, setAitagCacheBusy] = useState(false);
+  const proxySaveQueue = useRef<Promise<void>>(Promise.resolve());
   const [aitagCacheRetentionDays, setAitagCacheRetentionDays] = useState(() => {
     const days = Number(localStorage.getItem("langbai.aitag.cache-retention-days.v1") ?? "30");
     return Number.isFinite(days) ? days : 30;
   });
+  useEffect(() => {
+    const refreshRetention = () => setAitagCacheRetentionDays(Number(localStorage.getItem(AITAG_CACHE_RETENTION_STORAGE_KEY) ?? "30"));
+    window.addEventListener(CONFIGURATION_PREFERENCES_RESTORED_EVENT, refreshRetention);
+    return () => window.removeEventListener(CONFIGURATION_PREFERENCES_RESTORED_EVENT, refreshRetention);
+  }, []);
   const language = settings?.language;
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
@@ -3537,10 +3554,14 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
     await window.naiDesktop.setSetting(key, value);
     await refreshSettings();
   };
-  const updateProxy = async (mode: AppSettings["proxyMode"], value: string) => {
-    await window.naiDesktop.setSetting("proxyMode", mode);
-    await window.naiDesktop.setSetting("proxyUrl", value);
-    await refreshSettings();
+  const updateProxy = (mode: AppSettings["proxyMode"], value: string) => {
+    const pending = proxySaveQueue.current.catch(() => undefined).then(async () => {
+      await window.naiDesktop.setSetting("proxyMode", mode);
+      await window.naiDesktop.setSetting("proxyUrl", value);
+      await refreshSettings();
+    });
+    proxySaveQueue.current = pending;
+    return pending;
   };
   const verify = async () => {
     setChecking(true);
@@ -3647,12 +3668,12 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                 {status && <div className={clsx("status-box", status.valid ? "ok" : "bad")}>{status.message}</div>}
                 <label className="field">
                   <span>{t("settings.accountEndpoint")}</span>
-                  <input value={settings.apiBaseUrl} placeholder="https://api.novelai.net" onChange={(e) => void update("apiBaseUrl", e.target.value)} />
+                  <SettingsTextInput settingKey="apiBaseUrl" value={settings.apiBaseUrl} placeholder="https://api.novelai.net" />
                   <small>https://api.novelai.net</small>
                 </label>
                 <label className="field">
                   <span>{t("settings.imageEndpoint")}</span>
-                  <input value={settings.imageBaseUrl} placeholder="https://image.novelai.net" onChange={(e) => void update("imageBaseUrl", e.target.value)} />
+                  <SettingsTextInput settingKey="imageBaseUrl" value={settings.imageBaseUrl} placeholder="https://image.novelai.net" />
                   <small>https://image.novelai.net</small>
                 </label>
                 <label className="field-inline">
@@ -3679,7 +3700,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                 )}
 
                 <div className="proxy-card">
-                  <ProxyPresetControl mode={settings.proxyMode} value={settings.proxyUrl} onChange={(mode, value) => void updateProxy(mode, value)} />
+                  <ProxyPresetControl mode={settings.proxyMode} value={settings.proxyUrl} onChange={updateProxy} />
                   <p className="settings-hint" style={{ margin: "2px 0 8px" }}>
                     {t("settings.proxyHint")}
                   </p>
@@ -3777,10 +3798,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                 </div>
                 <label className="field">
                   <span>{t("settings.imageNameTemplate")}</span>
-                  <input
+                  <SettingsTextInput
+                    settingKey="imageNameTemplate"
                     value={settings.imageNameTemplate}
                     placeholder="{date}_{seq}_{model}"
-                    onChange={(e) => void update("imageNameTemplate", e.target.value)}
                   />
                   <small className="settings-hint">
                     {f("settings.imageNameHint", { placeholders: "{date} {time} {seq} {seed} {model} {type} {ts}" })}
@@ -3904,7 +3925,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
               </div>
             )}
             {section === "backup" && (
-              <BackupRestoreSettings settings={settings} update={update} />
+              <BackupRestoreSettings settings={settings} />
             )}
             {section === "prompt" && (
               <div className="settings-form">
@@ -3926,18 +3947,18 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                     <>
                       <label className="field">
                         <span>{t("settings.command")}</span>
-                        <input
+                        <SettingsTextInput
+                          settingKey="tagServerCommand"
                           value={settings.tagServerCommand}
                           placeholder={t("settings.commandPlaceholder")}
-                          onChange={(e) => void update("tagServerCommand", e.target.value)}
                         />
                       </label>
                       <label className="field">
                         <span>{t("settings.args")}</span>
-                        <input
+                        <SettingsTextInput
+                          settingKey="tagServerArgs"
                           value={settings.tagServerArgs}
                           placeholder={t("settings.argsPlaceholder")}
-                          onChange={(e) => void update("tagServerArgs", e.target.value)}
                         />
                       </label>
                     </>
@@ -3945,17 +3966,17 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                     <>
                       <label className="field">
                         <span>{settings.tagServerType === "rest" ? t("settings.serviceUrl") : t("settings.mcpUrl")}</span>
-                        <input
+                        <SettingsTextInput
+                          settingKey="tagServerUrl"
                           value={settings.tagServerUrl}
                           placeholder={settings.tagServerType === "rest" ? t("settings.serviceUrlPlaceholder") : t("settings.mcpUrlPlaceholder")}
-                          onChange={(e) => void update("tagServerUrl", e.target.value)}
                         />
                       </label>
-                      <SecretInput
+                      <SettingsSecretInput
+                        settingKey="tagServerApiKey"
                         label={t("settings.serviceKey")}
                         value={settings.tagServerApiKey}
                         placeholder={t("settings.serviceKeyPlaceholder")}
-                        onChange={(e) => void update("tagServerApiKey", e.target.value)}
                         showLabel={t("settings.showKey")}
                         hideLabel={t("settings.hideKey")}
                       />
@@ -3964,10 +3985,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                   {settings.tagServerType !== "rest" && (
                     <label className="field">
                       <span>{t("settings.mcpTool")}</span>
-                      <input
+                      <SettingsTextInput
+                        settingKey="tagServerTool"
                         value={settings.tagServerTool}
                         placeholder="search_tags"
-                        onChange={(e) => void update("tagServerTool", e.target.value)}
                       />
                     </label>
                   )}
@@ -4009,6 +4030,7 @@ function OnboardingWizard() {
   const [showTokenGuide, setShowTokenGuide] = useState(false);
   const [onboardingProxyMode, setOnboardingProxyMode] = useState<AppSettings["proxyMode"]>("auto");
   const [onboardingProxyUrl, setOnboardingProxyUrl] = useState("");
+  const proxySaveQueue = useRef<Promise<void>>(Promise.resolve());
   const settings = useAppStore((state) => state.settings);
   const load = useAppStore((state) => state.load);
   const setShowOnboarding = useAppStore((state) => state.setShowOnboarding);
@@ -4108,10 +4130,12 @@ function OnboardingWizard() {
                   onChange={(mode, value) => {
                     setOnboardingProxyMode(mode);
                     setOnboardingProxyUrl(value);
-                    void (async () => {
+                    const pending = proxySaveQueue.current.catch(() => undefined).then(async () => {
                       await window.naiDesktop.setSetting("proxyMode", mode);
                       await window.naiDesktop.setSetting("proxyUrl", value);
-                    })();
+                    });
+                    proxySaveQueue.current = pending;
+                    return pending;
                   }}
                 />
               </div>
