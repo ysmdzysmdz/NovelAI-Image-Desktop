@@ -33,7 +33,7 @@ if (!process.versions.electron) {
               const button=(label)=>[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===label);
               await window.ready;
               await wait(()=>button('恢复默认'),'initial render');
-              const fields=[...document.querySelectorAll('.settings-form > label.field')];
+              const fields=[...document.querySelectorAll('.settings-directory-group > label.field')];
               check(fields.slice(0,3).map(el=>el.querySelector('span').textContent).join('|')==='输出目录|预设图片目录|在线画廊下载目录','Preset folder is in the wrong position');
               const input=fields[1].querySelector('input');
               const defaultPath=input.value;
@@ -87,7 +87,7 @@ if (!process.versions.electron) {
               check(fields[0].querySelector('input').value===outputPath,'Preset directory change modified output directory');
               return 'PASS: copy/no-copy choices for browse, manual input and reset; cancellation preserves the folder';
             };
-            window.showChoice = () => [...document.querySelectorAll('.settings-form > label.field')][1].nextElementSibling.querySelector('button').click();
+            window.showChoice = () => [...document.querySelectorAll('.settings-directory-group > label.field')][1].nextElementSibling.querySelector('button').click();
           `;
         },
       }, react()],
@@ -139,6 +139,7 @@ if (!process.versions.electron) {
     try {
       await win.loadFile(process.argv[2], { query: { uiSettingsSection: 'storage' } });
       await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
+      await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/features/settings/settings-layout.css'), 'utf8'));
       console.log(await win.webContents.executeJavaScript(`window.runTests(${JSON.stringify(target)})`));
       if (opened !== target) throw Error('Open-folder IPC did not use the selected folder');
       if (!fs.existsSync(images[0].filePath)) throw Error('Original preview was removed');

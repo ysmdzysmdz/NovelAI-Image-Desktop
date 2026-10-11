@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import App from "./app/App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles/styles.css";
+import "./features/settings/settings-layout.css";
 
 window.addEventListener("unhandledrejection", (event) => {
   console.error("[unhandledrejection]", event.reason);

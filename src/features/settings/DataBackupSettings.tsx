@@ -3,6 +3,7 @@ import { Button, IconText } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { normalizeAppLanguage } from "../../shared/i18n";
 import { useAppStore } from "../../app/store";
+import { SettingsSection } from "./SettingsLayout";
 import { collectConfigurationPreferences, restoreConfigurationPreferences } from "./data-backup-configuration";
 import type {
   AppLanguage,
@@ -269,11 +270,7 @@ export function DataPortabilitySettings({
   };
 
   return (
-    <div className="data-portability-panel settings-section-card">
-      <div className="settings-section-heading">
-        <span className="settings-section-icon"><Icon name="database" /></span>
-        <div><strong>{text.portabilityTitle}</strong><span>{text.portabilityDesc}</span></div>
-      </div>
+    <SettingsSection number={1} title={text.portabilityTitle} description={text.portabilityDesc} className="data-portability-panel">
       <div className="data-sensitive-note"><Icon name="warning" /><span>{text.sensitive}</span></div>
       <div className="data-selection-toolbar">
         <Button variant="ghost" onClick={() => setExportSelection(new Set(CATEGORIES))}>{text.selectAll}</Button>
@@ -322,7 +319,7 @@ export function DataPortabilitySettings({
         </div>
       )}
       {message && <div className="status-box">{message}</div>}
-    </div>
+    </SettingsSection>
   );
 }
 
@@ -339,25 +336,23 @@ export function BackupRestoreSettings({
   return (
     <div className="settings-form backup-restore-settings">
       <DataPortabilitySettings language={settings.language} onSafetyBackupCreated={refresh} />
-      <div className="settings-section-card">
-        <div className="settings-section-heading">
-          <span className="settings-section-icon"><Icon name="shield" /></span>
-          <div><strong>{text.backupTitle}</strong><span>{text.backupDesc}</span></div>
-        </div>
-        <div className="safety-backup-notice">
+      <SettingsSection number={2} title={text.backupTitle} description={text.backupDesc}>
+        <div className="safety-backup-notice settings-span-12">
           <div><strong>{text.safetyTitle}</strong><p>{text.safetyDesc}</p></div>
           <span className="safety-backup-badge"><Icon name="lock" />{text.safetyEnabled}</span>
         </div>
-        <label className="field"><span>{text.directory}</span><input readOnly value={status?.directory ?? settings.backupDir ?? ""} /></label>
-        <div className="row-actions">
+        <label className="field settings-span-12"><span>{text.directory}</span><input readOnly value={status?.directory ?? settings.backupDir ?? ""} /></label>
+        <div className="row-actions settings-span-12">
           <Button onClick={() => void window.naiDesktop.openBackupDirectory()}><IconText icon={<Icon name="externalLink" />}>{text.openDirectory}</IconText></Button>
         </div>
-      </div>
-      <div className="backup-status-card">
-        <Icon name="history" />
-        <div><strong>{text.latest}</strong><span>{status?.latestCreatedAt ? new Date(status.latestCreatedAt).toLocaleString() : text.none}</span><small>{text.count.replace("{count}", String(status?.backupCount ?? 0)).replace("{size}", formatBytes(status?.totalBytes ?? 0))}</small></div>
-        <Button variant="ghost" onClick={() => void refresh()}><IconText icon={<Icon name="refresh" />}>{text.refresh}</IconText></Button>
-      </div>
+      </SettingsSection>
+      <SettingsSection number={3} title={text.latest}>
+        <div className="backup-status-card settings-span-12">
+          <Icon name="history" />
+          <div><span>{status?.latestCreatedAt ? new Date(status.latestCreatedAt).toLocaleString() : text.none}</span><small>{text.count.replace("{count}", String(status?.backupCount ?? 0)).replace("{size}", formatBytes(status?.totalBytes ?? 0))}</small></div>
+          <Button variant="ghost" onClick={() => void refresh()}><IconText icon={<Icon name="refresh" />}>{text.refresh}</IconText></Button>
+        </div>
+      </SettingsSection>
     </div>
   );
 }

@@ -1,0 +1,185 @@
+// Run after npm run build: node scripts/test-settings-layout.cjs
+// Render the real SettingsModal with the production preload and in-memory IPC.
+// Browser windows remain hidden; no user settings or remote services are used.
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const output = path.join(root, '.tmp', 'settings-layout');
+
+if (!process.versions.electron) {
+  (async () => {
+    const { build } = await import('vite');
+    const react = (await import('@vitejs/plugin-react')).default;
+    const base = root.replaceAll('\\', '/');
+    const entry = base + '/settings-layout-test.tsx';
+    const bundle = await build({
+      configFile: false, logLevel: 'error', define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+      plugins: [{ name: 'settings-layout-fixture', enforce: 'pre',
+        resolveId(id) { if (id.endsWith('settings-layout-test.tsx')) return entry; },
+        load(id) {
+          if (id === base + '/src/app/App.tsx') return fs.readFileSync(id, 'utf8') + '\nexport { SettingsModal };';
+          if (id !== entry) return;
+          return `
+            import React from 'react';
+            import {createRoot} from 'react-dom/client';
+            import {SettingsModal} from '${base}/src/app/App.tsx';
+            import {useAppStore} from '${base}/src/app/store.ts';
+            window.settingsTest = {store:useAppStore,closed:false};
+            window.ready = (async () => {
+              const settings=await window.naiDesktop.getSettings();
+              const account=await window.naiDesktop.accountCached();
+              useAppStore.setState({settings,account});
+              const modalRoot=createRoot(document.getElementById('root'));
+              let revision=0;
+              window.settingsTest.remount=()=>modalRoot.render(<SettingsModal key={++revision} onClose={()=>{window.settingsTest.closed=true;}} />);
+              window.settingsTest.remount();
+            })();
+          `;
+        },
+      }, react()],
+      build: { write: false, lib: { entry, formats: ['iife'], name: 'SettingsLayoutTest' }, minify: false },
+    });
+    const chunk = (Array.isArray(bundle) ? bundle[0] : bundle).output.find(item => item.type === 'chunk');
+    fs.mkdirSync(output, { recursive: true });
+    const html = path.join(output, 'fixture.html');
+    fs.writeFileSync(html, '<!doctype html><html lang="zh-CN" class="theme-mist"><meta charset="utf-8"><div id="root"></div><script>' + chunk.code + '</script></html>');
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+    const run = require('node:child_process').spawnSync(require('electron'), [__filename, html], { stdio: 'inherit', env, windowsHide: true });
+    process.exitCode = run.status ?? 1;
+  })().catch(error => { console.error(error); process.exitCode = 1; });
+} else {
+  const { app, BrowserWindow, ipcMain } = require('electron');
+  app.setPath('userData', path.join(output, 'profile'));
+  app.whenReady().then(async () => {
+    const { defaultSettings } = require('../dist-electron/electron/ipc/store');
+    let settings = { ...defaultSettings(), tagServerEnabled: true, outputDir: 'D:\\NovelAI\\Output', presetImageDir: 'D:\\NovelAI\\Presets', onlineGalleryDownloadDir: 'D:\\NovelAI\\Gallery', logDir: 'D:\\NovelAI\\Logs', backupDir: 'D:\\NovelAI\\Backups' };
+    let account = { hasToken: true, tierName: 'Opus', anlasBalance: 10000 };
+    const changes = [];
+    let verified = 0, cleared = 0, chosen = 0;
+    ipcMain.handle('settings:getAll', () => ({ ...settings }));
+    ipcMain.handle('settings:set', (_event, key, value) => { changes.push(key); settings = { ...settings, [key]: value }; return value; });
+    ipcMain.handle('nai:storedToken', () => 'layout-test-token');
+    ipcMain.handle('nai:accountCached', () => account);
+    ipcMain.handle('nai:hasToken', () => account);
+    ipcMain.handle('nai:verify', () => { verified++; return { valid: true, message: 'Verified test account' }; });
+    ipcMain.handle('nai:clearToken', () => { cleared++; account = { hasToken: false }; });
+    ipcMain.handle('aitag:cache-stats', () => ({ files: 12, bytes: 512000 }));
+    ipcMain.handle('log:getInfo', () => ({ path: settings.logDir + '\\app.log', exists: true, sizeBytes: 512 }));
+    ipcMain.handle('resource-database:overview', () => ({ resources: [], dataDirectory: 'D:\\NovelAI\\Resources', cache: { memoryEntries: 5, memoryHitRate: .8 } }));
+    ipcMain.handle('nai:danbooruStatus', () => ({ bilingualDownloaded: true, bilingualCount: 500 }));
+    ipcMain.handle('dataBackup:status', () => ({ directory: settings.backupDir, backupCount: 0, totalBytes: 0 }));
+    ipcMain.handle('fonts:list', () => ['Microsoft YaHei UI', 'Segoe UI']);
+    ipcMain.handle('storage:selectDir', () => { chosen++; settings = { ...settings, outputDir: 'D:\\Chosen\\Output' }; return settings.outputDir; });
+    const win = new BrowserWindow({ show: false, width: 1200, height: 1000,
+      webPreferences: { preload: path.join(root, 'dist-electron/electron/preload.js'), sandbox: false, backgroundThrottling: false, offscreen: true } });
+    const timeout = setTimeout(() => { console.error('Settings layout test timed out'); app.exit(1); }, 90000);
+    const errors = [];
+    win.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
+    const run = code => win.webContents.executeJavaScript(code);
+    const waitFor = expression => run(`new Promise((resolve,reject)=>{let count=0;const timer=setInterval(()=>{if(${expression}){clearInterval(timer);resolve(true);}else if(count++>100){clearInterval(timer);reject(Error('Timed out: '+${JSON.stringify(expression)}));}},20);})`);
+    const selectTab = async key => {
+      await run(`document.getElementById('settings-tab-${key}').click()`);
+      await waitFor(`document.querySelector('#settings-tab-${key}[aria-selected="true"]') && document.querySelector('#settings-panel').getAttribute('aria-labelledby')==='settings-tab-${key}'`);
+    };
+    let code = 0;
+    try {
+      await win.loadFile(process.argv[2]);
+      await win.webContents.insertCSS(fs.readFileSync(path.join(root, 'src/styles/styles.css'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'src/features/settings/settings-layout.css'), 'utf8'));
+      await waitFor('document.querySelector(".settings-grid-modal")');
+      const languages = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR'];
+      const tabs = ['api', 'storage', 'backup', 'prompt', 'language', 'appearance', 'performance', 'about'];
+      let cases = 0;
+      for (const language of languages) {
+        await run(`window.naiDesktop.setSetting('language','${language}').then(()=>window.settingsTest.store.getState().refreshSettings())`);
+        for (const [width, height] of [[1440,1000],[1024,900],[800,800],[640,800],[390,844],[320,680],[640,420]]) {
+          win.setContentSize(width, height);
+          await run('new Promise(resolve=>setTimeout(resolve,30))');
+          for (const tab of tabs) {
+            await selectTab(tab);
+            await run(`(() => {
+              const fail=message=>{throw Error(JSON.stringify({language:'${language}',tab:'${tab}',width:innerWidth,height:innerHeight,message}));};
+              const modal=document.querySelector('.settings-grid-modal');
+              const content=document.querySelector('.settings-content');
+              const r=modal.getBoundingClientRect();
+              if(r.left<-.5||r.right>innerWidth+.5||r.top<-.5||r.bottom>innerHeight+.5)fail('Dialog outside viewport: '+JSON.stringify({left:r.left,right:r.right,top:r.top,bottom:r.bottom}));
+              if(content.clientHeight<80)fail('No usable content height');
+              if(content.scrollWidth>content.clientWidth+2)fail('Content overflows horizontally');
+              const nav=document.querySelector('.settings-nav');
+              if(nav.scrollWidth>nav.clientWidth+2)fail('Navigation overflows horizontally');
+              if(nav.querySelectorAll('[aria-selected="true"]').length!==1)fail('Tab selection not unique');
+              const bounds=content.getBoundingClientRect();
+              for(const el of content.querySelectorAll('input,button,.select-menu-trigger,textarea,.settings-grid-section,.toggle-card')){
+                const box=el.getBoundingClientRect();
+                if(!box.width||!box.height)continue;
+                if(box.left<bounds.left-2||box.right>bounds.right+2)fail('Control outside content: '+el.className);
+              }
+              content.scrollTop=content.scrollHeight;
+              const last=content.lastElementChild;
+              if(last.getBoundingClientRect().bottom>bounds.bottom+2)fail('Last content cannot be reached');
+              content.scrollTop=0;
+              if(document.querySelectorAll('.settings-grid-section').length<1)fail('Missing section content');
+            })()`);
+            cases++;
+          }
+        }
+      }
+      win.setContentSize(1200,1000);
+      await run(`window.naiDesktop.setSetting('language','zh-CN').then(()=>window.settingsTest.store.getState().refreshSettings())`);
+      await selectTab('api');
+      await run(`document.querySelector('#settings-tab-api').focus()`);
+      await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));`);
+      await waitFor('document.querySelector("#settings-tab-storage[aria-selected=true]")');
+      await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));`);
+      await waitFor('document.querySelector("#settings-tab-about[aria-selected=true]")');
+      await selectTab('api');
+      await run(`document.querySelector('.settings-endpoint-options input').click()`);
+      await waitFor('document.querySelectorAll(".settings-endpoint-options input").length===2');
+      await run(`document.querySelector('.settings-proxy-connection .select-menu-trigger').click()`);
+      await waitFor('document.querySelector(".select-menu-popover")');
+      await run(`[...document.querySelectorAll('.select-menu-option')].find(el=>el.textContent.includes('直连')).click()`);
+      await waitFor('document.querySelector(".proxy-scope").disabled');
+      await run(`[...document.querySelectorAll('.settings-credentials button')].find(el=>el.textContent.includes('验证并保存')).click()`);
+      await waitFor('document.querySelector(".settings-credentials .status-box.ok")');
+      await selectTab('performance');
+      await run('document.querySelector(".settings-toggle-grid input").click()');
+      await waitFor('window.settingsTest.store.getState().settings.persistGenerateParams===false');
+      await selectTab('storage');
+      await run('document.querySelector(".settings-directory-group .row-actions button").click()');
+      await waitFor('document.querySelector(".settings-directory-group input").value==="D:\\\\Chosen\\\\Output"');
+      await selectTab('prompt');
+      await run('document.querySelector(".tag-service-controls input").click()');
+      await waitFor('document.querySelector(".tag-service-usage").disabled');
+      await selectTab('backup');
+      await run(`[...document.querySelectorAll('.data-selection-toolbar button')].find(el=>el.textContent==='清空').click()`);
+      await waitFor('document.querySelectorAll(".data-category-checklist input:checked").length===0');
+      await run(`[...document.querySelectorAll('.data-selection-toolbar button')].find(el=>el.textContent==='全选').click()`);
+      await waitFor('document.querySelectorAll(".data-category-checklist input:checked").length===5');
+      settings = { ...settings, allowCustomEndpoint: false, proxyMode: 'auto', persistGenerateParams: true, tagServerEnabled: true };
+      await run('window.settingsTest.store.getState().refreshSettings().then(()=>window.settingsTest.remount())');
+      await waitFor('document.querySelector("#settings-tab-api[aria-selected=true]")');
+      for (const tab of ['api','storage','appearance','backup']) {
+        await selectTab(tab);
+        await run('new Promise(resolve=>setTimeout(resolve,300))');
+        fs.writeFileSync(path.join(output, tab + '-desktop.png'), (await win.webContents.capturePage()).toPNG());
+      }
+      win.setContentSize(390,844);
+      await selectTab('api');
+      await run('new Promise(resolve=>setTimeout(resolve,60))');
+      fs.writeFileSync(path.join(output,'api-mobile.png'), (await win.webContents.capturePage()).toPNG());
+      await run('document.querySelector(".settings-account-logout").click()');
+      await waitFor('window.settingsTest.store.getState().account.hasToken===false');
+      await run('document.querySelector(".settings-grid-modal > footer button").click()');
+      await waitFor('window.settingsTest.closed');
+      if (verified !== 1 || cleared !== 1 || chosen !== 1) throw Error('An account or directory handler did not run');
+      for (const key of ['allowCustomEndpoint','proxyMode','persistGenerateParams','tagServerEnabled']) if(!changes.includes(key))throw Error('Setting not persisted: '+key);
+      if (errors.length) throw Error('Renderer errors: ' + errors.join('\n'));
+      console.log(`PASS: ${cases} settings layout cases, keyboard navigation, persistence, token, proxy, directory and backup interactions`);
+      console.log('Screenshots: ' + output);
+    } catch (error) {
+      console.error(error);
+      console.error('Renderer errors:', errors);
+      fs.writeFileSync(path.join(output,'failure.png'), (await win.webContents.capturePage()).toPNG());
+      code = 1;
+    } finally { clearTimeout(timeout); win.destroy(); app.exit(code); }
+  });
+}

@@ -6,6 +6,8 @@ import { WorkspaceResizer } from "../components/WorkspaceResizer";
 import { TypographySettings } from "../features/settings/TypographySettings";
 import { PresetImageDirectorySettings } from "../features/settings/PresetImageDirectorySettings";
 import { TagServiceUsageSettings } from "../features/settings/TagServiceUsageSettings";
+import { SettingsNavigation, SettingsPageHeader, SettingsSection, settingsSectionFromQuery, type SettingsSectionId } from "../features/settings/SettingsLayout";
+import { settingsLayoutText } from "../features/settings/settings-layout-text";
 import { CapsuleBrowser } from "../features/tags/CapsuleBrowser";
 import { applyTypography } from "../features/settings/appearance";
 import { adjacentPreviewImage, movePreviewImage } from "../shared/images/image-order";
@@ -3507,10 +3509,12 @@ function OutputImageStrip() {
 
 // ── Settings modal ────────────────────────────────────────────────────────────
 function SettingsModal({ onClose }: { onClose: () => void }) {
-  const [section, setSection] = useState(() => {
+  const [section, setSection] = useState<SettingsSectionId>(() => {
     const requested = new URLSearchParams(window.location.search).get("uiSettingsSection");
-    return requested === "image-analysis" ? "prompt" : requested ?? "api";
+    return settingsSectionFromQuery(requested);
   });
+  const contentRef = useRef<HTMLElement>(null);
+  useEffect(() => { contentRef.current?.scrollTo({ top: 0 }); }, [section]);
   const settings = useAppStore((state) => state.settings);
   const account = useAppStore((state) => state.account);
   const refreshAccount = useAppStore((state) => state.refreshAccount);
@@ -3603,7 +3607,8 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
 
   const settingsShellText = getSettingsShellText(settings.language);
   const settingsSectionText = getSettingsSectionText(settings.language);
-  const nav: Array<[string, string, IconName]> = [
+  const layoutText = settingsLayoutText(settings.language);
+  const nav: Array<[SettingsSectionId, string, IconName]> = [
     ["api", settingsShellText.nav.api, "key"],
     ["storage", settingsShellText.nav.storage, "database"],
     ["backup", settingsShellText.nav.backup, "cloudSync"],
@@ -3615,408 +3620,449 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   ];
   return (
     <AppPortal>
-      <div className="modal-backdrop">
-      <div className="modal settings-modal">
-        <header>
-          <h2>{settingsShellText.title}</h2>
-          <button aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
-        </header>
-        <div className="settings-body">
-          <nav className="settings-nav">
-            {nav.map(([value, label, icon]) => (
-              <button className={clsx(section === value && "active")} key={value} onClick={() => setSection(value)}>
-                <Icon name={icon} /><span>{label}</span>
-              </button>
-            ))}
-          </nav>
-          <section className="settings-content">
-            {Boolean(settings?.credentialIssues?.length) && (
-              <p className="error-banner" role="alert">{credentialIssueMessage(settings?.language, settings?.credentialIssues ?? [])}</p>
-            )}
-            {section === "api" && (
-              <div className="settings-form">
-                <div className="account-card">
-                  <strong>{t("settings.accountTitle")}</strong>
-                  <span>{account.hasToken ? `${account.tierName ?? t("settings.verified")} · Anlas ${account.anlasBalance ?? t("title.unknown")}` : t("settings.noToken")}</span>
-                </div>
-                <SecretInput
-                  label={t("settings.apiTokenLabel")}
-                  value={token}
-                  placeholder={t("settings.apiTokenPlaceholder")}
-                  onChange={(e) => setToken(e.target.value)}
-                  showLabel={t("settings.showKey")}
-                  hideLabel={t("settings.hideKey")}
-                />
-                <div className="row-actions">
-                  <Button variant="primary" disabled={checking} onClick={verify}>
-                    {checking ? <IconText icon="…">{t("settings.verifying")}</IconText> : <IconText icon="✓">{t("settings.verifySave")}</IconText>}
-                  </Button>
-                  <Button onClick={() => setShowTokenGuide(true)}>
-                    <IconText icon="❔">{t("settings.tokenGuide")}</IconText>
-                  </Button>
-                  <Button
-                    variant="danger"
-                    onClick={async () => {
-                      await window.naiDesktop.clearToken();
-                      setToken("");
-                      setStatus(null);
-                      await refreshAccount();
-                    }}
-                  >
-                    <IconText icon="⇥">{t("settings.logout")}</IconText>
-                  </Button>
-                </div>
-                {status && <div className={clsx("status-box", status.valid ? "ok" : "bad")}>{status.message}</div>}
-                <label className="field">
-                  <span>{t("settings.accountEndpoint")}</span>
-                  <SettingsTextInput settingKey="apiBaseUrl" value={settings.apiBaseUrl} placeholder="https://api.novelai.net" />
-                  <small>https://api.novelai.net</small>
-                </label>
-                <label className="field">
-                  <span>{t("settings.imageEndpoint")}</span>
-                  <SettingsTextInput settingKey="imageBaseUrl" value={settings.imageBaseUrl} placeholder="https://image.novelai.net" />
-                  <small>https://image.novelai.net</small>
-                </label>
-                <label className="field-inline">
-                  <input
-                    type="checkbox"
-                    checked={settings.allowCustomEndpoint}
-                    onChange={(e) => void update("allowCustomEndpoint", e.target.checked)}
-                  />
-                  <span>
-                    {t("settings.allowCustomEndpoint")}
-                  </span>
-                </label>
-                {settings.allowCustomEndpoint && (
-                  <label className="field-inline">
-                    <input
-                      type="checkbox"
-                      checked={settings.allowCustomEndpointFallback}
-                      onChange={(e) => void update("allowCustomEndpointFallback", e.target.checked)}
-                    />
-                    <span>
-                      {t("settings.allowCustomEndpointFallback")}
-                    </span>
-                  </label>
-                )}
-
-                <div className="proxy-card">
-                  <ProxyPresetControl mode={settings.proxyMode} value={settings.proxyUrl} onChange={updateProxy} />
-                  <p className="settings-hint" style={{ margin: "2px 0 8px" }}>
-                    {t("settings.proxyHint")}
-                  </p>
-                  <div className="proxy-scope" style={{ opacity: settings.proxyMode !== "direct" ? 1 : 0.5 }}>
-                    <span className="proxy-scope-title">{t("settings.proxyScopeTitle")}</span>
-                    {([
-                      ["proxyForNai", t("settings.proxyForNai")],
-                      ["proxyForMcp", t("settings.proxyForMcp")],
-                      ["proxyForTranslate", t("settings.proxyForTranslate")],
-                      ["proxyForUpdate", t("settings.proxyForUpdate")],
-                    ] as [keyof AppSettings, string][]).map(([key, label]) => (
-                      <label className="checkbox-line" key={key}>
-                        <input
-                          type="checkbox"
-                          disabled={settings.proxyMode === "direct"}
-                          checked={settings[key] as boolean}
-                          onChange={(e) => void update(key, e.target.checked as never)}
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-            {section === "storage" && (
-              <div className="settings-form">
-                <label className="field">
-                  <span>{t("settings.outputDir")}</span>
-                  <StorageDirectoryInput settingKey="outputDir" value={settings.outputDir ?? ""} />
-                </label>
-                <div className="row-actions">
-                  <Button onClick={selectDir}>
-                    <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
-                  </Button>
-                  <Button onClick={() => window.naiDesktop.openInExplorer(settings.outputDir)}>
-                    <IconText icon="↗">{t("settings.openOutputDir")}</IconText>
-                  </Button>
-                </div>
-                <PresetImageDirectorySettings settings={settings} />
-                <label className="field">
-                  <span>{t("settings.galleryDownloadDir")}</span>
-                  <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />
-                </label>
-                <div className="row-actions">
-                  <Button onClick={selectGalleryDir}>
-                    <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
-                  </Button>
-                  <Button disabled={!settings.onlineGalleryDownloadDir?.trim()} onClick={() => window.naiDesktop.openInExplorer(settings.onlineGalleryDownloadDir)}>
-                    <IconText icon="↗">{t("settings.openGalleryDownloadDir")}</IconText>
-                  </Button>
-                </div>
-                <Toggle
-                  checked={settings.keepImageMetadata ?? true}
-                  onChange={(v) => void update("keepImageMetadata", v)}
-                  label={t("settings.keepMetadata")}
-                  description={t("settings.keepMetadataDesc")}
-                />
-                <div className="info-card">
-                  <strong>{t("settings.aitagCacheTitle")}</strong>
-                  <span>{t("settings.aitagCacheDesc")}</span>
-                  <span>{f("settings.aitagCacheSize", { files: aitagCacheStats.files, size: cacheSize })}</span>
-                  <label className="field">
-                    <span>{t("settings.aitagCacheRetention")}</span>
-                    <SelectMenuCompat value={aitagCacheRetentionDays} onChange={(event) => {
-                      const days = Number(event.target.value);
-                      setAitagCacheRetentionDays(days);
-                      localStorage.setItem("langbai.aitag.cache-retention-days.v1", String(days));
-                    }}>
-                      {[1, 7, 30, 90, 180].map((days) => <option key={days} value={days}>{f("settings.aitagCacheDays", { days })}</option>)}
-                      <option value={0}>{t("settings.aitagCacheNever")}</option>
-                    </SelectMenuCompat>
-                  </label>
-                  <div className="row-actions">
-                    <Button onClick={() => void clearAitagCache()} disabled={aitagCacheBusy}>
-                      {t("settings.clearAitagCache")}
-                    </Button>
-                  </div>
-                </div>
-                <LogSettingsSection
-                  logDir={settings.logDir ?? ""}
-                  loggingEnabled={settings.loggingEnabled ?? true}
-                  refreshSettings={refreshSettings}
-                />
-                <ResourceDatabaseSettings language={settings.language} />
-                <TagLibrarySettingsSection />
-                <div className="row-actions">
-                  <Button
-                    onClick={() => {
-                      onClose();
-                      setShowOnboarding(true);
-                    }}
-                  >
-                    <IconText icon="❔">{t("settings.onboarding")}</IconText>
-                  </Button>
-                </div>
-                <label className="field">
-                  <span>{t("settings.imageNameTemplate")}</span>
-                  <SettingsTextInput
-                    settingKey="imageNameTemplate"
-                    value={settings.imageNameTemplate}
-                    placeholder="{date}_{seq}_{model}"
-                  />
-                  <small className="settings-hint">
-                    {f("settings.imageNameHint", { placeholders: "{date} {time} {seq} {seed} {model} {type} {ts}" })}
-                  </small>
-                </label>
-              </div>
-            )}
-            {section === "performance" && (
-              <div className="settings-form">
-                <div className="info-card">
-                  <strong>{settingsSectionText.performance.strategyTitle}</strong>
-                  <span>{settingsSectionText.performance.strategyDesc}</span>
-                </div>
-                <div className="toggle-list">
-                  <Toggle
-                    checked={settings.superDrop}
-                    onChange={(v) => void update("superDrop", v)}
-                    label={settingsSectionText.performance.superDropLabel}
-                    description={settingsSectionText.performance.superDropDesc}
-                  />
-                  <Toggle
-                    checked={settings.streamPreviewEnabled ?? true}
-                    onChange={(v) => void update("streamPreviewEnabled", v)}
-                    label={settingsSectionText.performance.streamPreviewLabel}
-                    description={settingsSectionText.performance.streamPreviewDesc}
-                  />
-                </div>
-                <div className="info-card">
-                  <strong>{settingsSectionText.performance.persistSectionTitle}</strong>
-                  <span>{settingsSectionText.performance.persistSectionDesc}</span>
-                </div>
-                <div className="toggle-list">
-                  <Toggle
-                    checked={settings.persistGenerateParams ?? true}
-                    onChange={(v) => void update("persistGenerateParams", v)}
-                    label={settingsSectionText.performance.persistGenerateLabel}
-                    description={settingsSectionText.performance.persistGenerateDesc}
-                  />
-                  <Toggle
-                    checked={settings.persistI2IParams ?? true}
-                    onChange={(v) => void update("persistI2IParams", v)}
-                    label={settingsSectionText.performance.persistI2ILabel}
-                    description={settingsSectionText.performance.persistI2IDesc}
-                  />
-                  <Toggle
-                    checked={settings.persistInpaintParams ?? true}
-                    onChange={(v) => void update("persistInpaintParams", v)}
-                    label={settingsSectionText.performance.persistInpaintLabel}
-                    description={settingsSectionText.performance.persistInpaintDesc}
-                  />
-                  <Toggle
-                    checked={settings.persistUpscaleParams ?? true}
-                    onChange={(v) => void update("persistUpscaleParams", v)}
-                    label={settingsSectionText.performance.persistUpscaleLabel}
-                    description={settingsSectionText.performance.persistUpscaleDesc}
-                  />
-                  <Toggle
-                    checked={settings.persistDirectorParams ?? true}
-                    onChange={(v) => void update("persistDirectorParams", v)}
-                    label={settingsSectionText.performance.persistDirectorLabel}
-                    description={settingsSectionText.performance.persistDirectorDesc}
-                  />
-                </div>
-              </div>
-            )}
-            {section === "about" && (
-              <div className="settings-form about-settings">
-                <div className="about-hero-card">
-                  <img src={appIconUrl} alt="" />
-                  <div>
-                    <strong>{APP_NAME}</strong>
-                  </div>
-                </div>
-                <div className="about-block">
-                  <div>
-                    <strong>{t("settings.aboutProjectTitle")}</strong>
-                    <span>{t("settings.aboutProjectDesc")}</span>
-                  </div>
-                  <button type="button" className="about-link" onClick={() => window.naiDesktop.openExternal(forkGithubUrl)}>{forkGithubUrl}</button>
-                  <button
-                    type="button"
-                    className="about-link"
-                    onClick={() => window.naiDesktop.openExternal(projectGithubUrl)}
-                  >
-                    {projectGithubUrl}
-                  </button>
-                </div>
-              </div>
-            )}
-            {section === "appearance" && (
-              <div className="settings-form">
-                <label className="field">
-                  <span>{settingsSectionText.appearance.theme}</span>
-                  <SelectMenuCompat value={settings.theme} onChange={(e) => void update("theme", e.target.value as AppSettings["theme"])}>
-                    <option value="mist">{settingsSectionText.appearance.themeMist}</option>
-                  </SelectMenuCompat>
-                </label>
-                <Toggle
-                  checked={settings.reduceMotion}
-                  onChange={(value) => void update("reduceMotion", value)}
-                  label={settingsSectionText.appearance.reduceMotion}
-                  description={settingsSectionText.appearance.reduceMotionHint}
-                />
-                <TypographySettings settings={settings} update={update} />
-                <PromptColorSettings settings={settings} update={update} />
-              </div>
-            )}
-            {section === "language" && (
-              <div className="settings-form">
-                <label className="field">
-                  <span>{settingsSectionText.language.language}</span>
-                  <SelectMenuCompat value={settings.language} onChange={(e) => void update("language", e.target.value as AppSettings["language"])}>
-                    {SUPPORTED_APP_LANGUAGES.map((language) => (
-                      <option value={language.code} key={language.code}>
-                        {language.menuLabel}
-                      </option>
-                    ))}
-                  </SelectMenuCompat>
-                  <small className="settings-hint">{settingsSectionText.language.hint}</small>
-                </label>
-              </div>
-            )}
-            {section === "backup" && (
-              <BackupRestoreSettings settings={settings} />
-            )}
-            {section === "prompt" && (
-              <div className="settings-form">
-                <div className="toggle-list">
-                  <Toggle checked={settings.autoComplete} onChange={(v) => void update("autoComplete", v)} label={t("settings.autoComplete")} description={t("settings.autoCompleteDesc")} />
-                </div>
-                <TagServiceUsageSettings settings={settings} update={update} />
-                <div className="tag-server-card">
-                  <label className="field">
-                    <span>{t("settings.tagServerType")}</span>
-                    <SelectMenuCompat value={settings.tagServerType} onChange={(e) => void update("tagServerType", e.target.value as AppSettings["tagServerType"])}>
-                      <option value="rest">{t("settings.transportRest")}</option>
-                      <option value="http">{t("settings.transportHttp")}</option>
-                      <option value="sse">{t("settings.transportSse")}</option>
-                      <option value="stdio">{t("settings.transportStdio")}</option>
-                    </SelectMenuCompat>
-                  </label>
-                  {settings.tagServerType === "stdio" ? (
-                    <>
-                      <label className="field">
-                        <span>{t("settings.command")}</span>
-                        <SettingsTextInput
-                          settingKey="tagServerCommand"
-                          value={settings.tagServerCommand}
-                          placeholder={t("settings.commandPlaceholder")}
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{t("settings.args")}</span>
-                        <SettingsTextInput
-                          settingKey="tagServerArgs"
-                          value={settings.tagServerArgs}
-                          placeholder={t("settings.argsPlaceholder")}
-                        />
-                      </label>
-                    </>
-                  ) : (
-                    <>
-                      <label className="field">
-                        <span>{settings.tagServerType === "rest" ? t("settings.serviceUrl") : t("settings.mcpUrl")}</span>
-                        <SettingsTextInput
-                          settingKey="tagServerUrl"
-                          value={settings.tagServerUrl}
-                          placeholder={settings.tagServerType === "rest" ? t("settings.serviceUrlPlaceholder") : t("settings.mcpUrlPlaceholder")}
-                        />
-                      </label>
-                      <SettingsSecretInput
-                        settingKey="tagServerApiKey"
-                        label={t("settings.serviceKey")}
-                        value={settings.tagServerApiKey}
-                        placeholder={t("settings.serviceKeyPlaceholder")}
+      <div className="modal-backdrop settings-grid-backdrop">
+        <div className="modal settings-modal settings-grid-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <header>
+            <div className="settings-dialog-heading"><span>{layoutText.eyebrow}</span><h2 id="settings-title">{settingsShellText.title}</h2></div>
+            <p className="settings-dialog-tagline">{layoutText.tagline}</p>
+            <button type="button" aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
+          </header>
+          <div className="settings-body">
+            <SettingsNavigation items={nav} selected={section} onSelect={setSection} label={settingsShellText.title} />
+            <section className="settings-content" ref={contentRef} role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${section}`}>
+              <SettingsPageHeader title={settingsShellText.nav[section]} description={layoutText.descriptions[section]} index={nav.findIndex(([id]) => id === section)} />
+              {Boolean(settings?.credentialIssues?.length) && (
+                <p className="error-banner" role="alert">{credentialIssueMessage(settings?.language, settings?.credentialIssues ?? [])}</p>
+              )}
+              {section === "api" && (
+                <div className="settings-form">
+                  <SettingsSection number={1} title={layoutText.groups.credentials}>
+                    <div className="settings-span-8 settings-credentials">
+                      <SecretInput
+                        label={t("settings.apiTokenLabel")}
+                        value={token}
+                        placeholder={t("settings.apiTokenPlaceholder")}
+                        onChange={(e) => setToken(e.target.value)}
                         showLabel={t("settings.showKey")}
                         hideLabel={t("settings.hideKey")}
                       />
-                    </>
-                  )}
-                  {settings.tagServerType !== "rest" && (
-                    <label className="field">
-                      <span>{t("settings.mcpTool")}</span>
-                      <SettingsTextInput
-                        settingKey="tagServerTool"
-                        value={settings.tagServerTool}
-                        placeholder="search_tags"
-                      />
-                    </label>
-                  )}
-                  <div className="history-group-create">
-                    <input value={tagTestQuery} onChange={(e) => setTagTestQuery(e.target.value)} placeholder={t("settings.testSearchPlaceholder")} />
-                    <button type="button" onClick={() => void detectTagServer()} disabled={tagTesting}>
-                      {tagTesting ? t("settings.testing") : t("settings.test")}
-                    </button>
-                  </div>
-                  {tagTestMessage && (
-                    <div className={clsx("status-box", tagTestTags.length > 0 ? "ok" : "bad")}>
-                      <strong>{tagTestMessage}</strong>
-                      {tagTestTags.length > 0 && <small>{tagTestTags.map((tag) => tag.tag).join(", ")}</small>}
+                      <div className="row-actions">
+                        <Button variant="primary" disabled={checking} onClick={verify}>
+                          {checking ? <IconText icon="…">{t("settings.verifying")}</IconText> : <IconText icon="✓">{t("settings.verifySave")}</IconText>}
+                        </Button>
+                        <Button onClick={() => setShowTokenGuide(true)}>
+                          <IconText icon="❔">{t("settings.tokenGuide")}</IconText>
+                        </Button>
+                      </div>
+                      {status && <div role="status" className={clsx("status-box", status.valid ? "ok" : "bad")}>{status.message}</div>}
                     </div>
-                  )}
+                    <aside className="account-card settings-span-4">
+                      <span className="settings-account-label">{t("settings.accountTitle")}</span>
+                      <strong>{account.hasToken ? account.tierName ?? t("settings.verified") : t("settings.noToken")}</strong>
+                      {account.hasToken && <span>Anlas {account.anlasBalance ?? t("title.unknown")}</span>}
+                      <Button
+                        variant="ghost" className="settings-account-logout"
+                        onClick={async () => {
+                          await window.naiDesktop.clearToken();
+                          setToken("");
+                          setStatus(null);
+                          await refreshAccount();
+                        }}
+                      >
+                        <IconText icon="⇥">{t("settings.logout")}</IconText>
+                      </Button>
+                    </aside>
+                  </SettingsSection>
+                  <SettingsSection number={2} title={layoutText.groups.endpoints}>
+                    <label className="field">
+                      <span>{t("settings.accountEndpoint")}</span>
+                      <SettingsTextInput settingKey="apiBaseUrl" value={settings.apiBaseUrl} placeholder="https://api.novelai.net" />
+                      <small>https://api.novelai.net</small>
+                    </label>
+                    <label className="field">
+                      <span>{t("settings.imageEndpoint")}</span>
+                      <SettingsTextInput settingKey="imageBaseUrl" value={settings.imageBaseUrl} placeholder="https://image.novelai.net" />
+                      <small>https://image.novelai.net</small>
+                    </label>
+                    <div className="settings-span-12 settings-endpoint-options">
+                      <label className="field-inline">
+                        <input
+                          type="checkbox"
+                          checked={settings.allowCustomEndpoint}
+                          onChange={(e) => void update("allowCustomEndpoint", e.target.checked)}
+                        />
+                        <span>
+                          {t("settings.allowCustomEndpoint")}
+                        </span>
+                      </label>
+                      {settings.allowCustomEndpoint && (
+                        <label className="field-inline">
+                          <input
+                            type="checkbox"
+                            checked={settings.allowCustomEndpointFallback}
+                            onChange={(e) => void update("allowCustomEndpointFallback", e.target.checked)}
+                          />
+                          <span>
+                            {t("settings.allowCustomEndpointFallback")}
+                          </span>
+                        </label>
+                      )}
+                    </div>
+                  </SettingsSection>
+                  <SettingsSection number={3} title={layoutText.groups.proxy}>
+                    <div className="settings-span-6 settings-proxy-connection">
+                      <ProxyPresetControl mode={settings.proxyMode} value={settings.proxyUrl} onChange={updateProxy} />
+                      <p className="settings-hint">
+                        {t("settings.proxyHint")}
+                      </p>
+                    </div>
+                    <fieldset className="proxy-scope settings-span-6" disabled={settings.proxyMode === "direct"}>
+                      <legend className="proxy-scope-title">{t("settings.proxyScopeTitle")}</legend>
+                      {([
+                        ["proxyForNai", t("settings.proxyForNai")],
+                        ["proxyForMcp", t("settings.proxyForMcp")],
+                        ["proxyForTranslate", t("settings.proxyForTranslate")],
+                        ["proxyForUpdate", t("settings.proxyForUpdate")],
+                      ] as [keyof AppSettings, string][]).map(([key, label]) => (
+                        <label className="checkbox-line" key={key}>
+                          <input
+                            type="checkbox"
+                            disabled={settings.proxyMode === "direct"}
+                            checked={settings[key] as boolean}
+                            onChange={(e) => void update(key, e.target.checked as never)}
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  </SettingsSection>
                 </div>
-              </div>
-            )}
-          </section>
+              )}
+              {section === "storage" && (
+                <div className="settings-form">
+                  <SettingsSection number={1} title={layoutText.groups.images}>
+                    <div className="settings-span-12 settings-directory-group">
+                      <label className="field">
+                        <span>{t("settings.outputDir")}</span>
+                        <StorageDirectoryInput settingKey="outputDir" value={settings.outputDir ?? ""} />
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={selectDir}>
+                          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+                        </Button>
+                        <Button onClick={() => window.naiDesktop.openInExplorer(settings.outputDir)}>
+                          <IconText icon="↗">{t("settings.openOutputDir")}</IconText>
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="settings-span-12 settings-directory-group">
+                      <PresetImageDirectorySettings settings={settings} />
+                    </div>
+                    <div className="settings-span-12 settings-directory-group">
+                      <label className="field">
+                        <span>{t("settings.galleryDownloadDir")}</span>
+                        <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={selectGalleryDir}>
+                          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+                        </Button>
+                        <Button disabled={!settings.onlineGalleryDownloadDir?.trim()} onClick={() => window.naiDesktop.openInExplorer(settings.onlineGalleryDownloadDir)}>
+                          <IconText icon="↗">{t("settings.openGalleryDownloadDir")}</IconText>
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="settings-span-12">
+                      <Toggle
+                        checked={settings.keepImageMetadata ?? true}
+                        onChange={(v) => void update("keepImageMetadata", v)}
+                        label={t("settings.keepMetadata")}
+                        description={t("settings.keepMetadataDesc")}
+                      />
+                    </div>
+                    <label className="field settings-span-12">
+                      <span>{t("settings.imageNameTemplate")}</span>
+                      <SettingsTextInput
+                        settingKey="imageNameTemplate"
+                        value={settings.imageNameTemplate}
+                        placeholder="{date}_{seq}_{model}"
+                      />
+                      <small className="settings-hint">
+                        {f("settings.imageNameHint", { placeholders: "{date} {time} {seq} {seed} {model} {type} {ts}" })}
+                      </small>
+                    </label>
+                  </SettingsSection>
+                  <SettingsSection number={2} title={layoutText.groups.cache}>
+                    <div className="info-card settings-span-6 settings-cache-group">
+                      <strong>{t("settings.aitagCacheTitle")}</strong>
+                      <span>{t("settings.aitagCacheDesc")}</span>
+                      <span>{f("settings.aitagCacheSize", { files: aitagCacheStats.files, size: cacheSize })}</span>
+                      <label className="field">
+                        <span>{t("settings.aitagCacheRetention")}</span>
+                        <SelectMenuCompat value={aitagCacheRetentionDays} onChange={(event) => {
+                          const days = Number(event.target.value);
+                          setAitagCacheRetentionDays(days);
+                          localStorage.setItem("langbai.aitag.cache-retention-days.v1", String(days));
+                        }}>
+                          {[1, 7, 30, 90, 180].map((days) => <option key={days} value={days}>{f("settings.aitagCacheDays", { days })}</option>)}
+                          <option value={0}>{t("settings.aitagCacheNever")}</option>
+                        </SelectMenuCompat>
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={() => void clearAitagCache()} disabled={aitagCacheBusy}>
+                          {t("settings.clearAitagCache")}
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="settings-span-6 settings-log-group">
+                      <LogSettingsSection
+                        logDir={settings.logDir ?? ""}
+                        loggingEnabled={settings.loggingEnabled ?? true}
+                        refreshSettings={refreshSettings}
+                      />
+                    </div>
+                  </SettingsSection>
+                  <SettingsSection number={3} title={layoutText.groups.resources}>
+                    <div className="settings-span-12"><ResourceDatabaseSettings language={settings.language} /></div>
+                    <div className="settings-span-12 settings-tag-library"><TagLibrarySettingsSection /></div>
+                    <div className="row-actions settings-span-12">
+                      <Button
+                        onClick={() => {
+                          onClose();
+                          setShowOnboarding(true);
+                        }}
+                      >
+                        <IconText icon="❔">{t("settings.onboarding")}</IconText>
+                      </Button>
+                    </div>
+                  </SettingsSection>
+                </div>
+              )}
+              {section === "performance" && (
+                <div className="settings-form">
+                  <SettingsSection number={1} title={layoutText.groups.execution}>
+                    <div className="info-card settings-span-12">
+                      <strong>{settingsSectionText.performance.strategyTitle}</strong>
+                      <span>{settingsSectionText.performance.strategyDesc}</span>
+                    </div>
+                    <div className="toggle-list settings-span-12">
+                      <Toggle
+                        checked={settings.superDrop}
+                        onChange={(v) => void update("superDrop", v)}
+                        label={settingsSectionText.performance.superDropLabel}
+                        description={settingsSectionText.performance.superDropDesc}
+                      />
+                      <Toggle
+                        checked={settings.streamPreviewEnabled ?? true}
+                        onChange={(v) => void update("streamPreviewEnabled", v)}
+                        label={settingsSectionText.performance.streamPreviewLabel}
+                        description={settingsSectionText.performance.streamPreviewDesc}
+                      />
+                    </div>
+                  </SettingsSection>
+                  <SettingsSection number={2} title={settingsSectionText.performance.persistSectionTitle} description={settingsSectionText.performance.persistSectionDesc}>
+                    <div className="toggle-list settings-span-12 settings-toggle-grid">
+                      <Toggle
+                        checked={settings.persistGenerateParams ?? true}
+                        onChange={(v) => void update("persistGenerateParams", v)}
+                        label={settingsSectionText.performance.persistGenerateLabel}
+                        description={settingsSectionText.performance.persistGenerateDesc}
+                      />
+                      <Toggle
+                        checked={settings.persistI2IParams ?? true}
+                        onChange={(v) => void update("persistI2IParams", v)}
+                        label={settingsSectionText.performance.persistI2ILabel}
+                        description={settingsSectionText.performance.persistI2IDesc}
+                      />
+                      <Toggle
+                        checked={settings.persistInpaintParams ?? true}
+                        onChange={(v) => void update("persistInpaintParams", v)}
+                        label={settingsSectionText.performance.persistInpaintLabel}
+                        description={settingsSectionText.performance.persistInpaintDesc}
+                      />
+                      <Toggle
+                        checked={settings.persistUpscaleParams ?? true}
+                        onChange={(v) => void update("persistUpscaleParams", v)}
+                        label={settingsSectionText.performance.persistUpscaleLabel}
+                        description={settingsSectionText.performance.persistUpscaleDesc}
+                      />
+                      <Toggle
+                        checked={settings.persistDirectorParams ?? true}
+                        onChange={(v) => void update("persistDirectorParams", v)}
+                        label={settingsSectionText.performance.persistDirectorLabel}
+                        description={settingsSectionText.performance.persistDirectorDesc}
+                      />
+                    </div>
+                  </SettingsSection>
+                </div>
+              )}
+              {section === "about" && (
+                <div className="settings-form about-settings">
+                  <SettingsSection number={1} title={layoutText.groups.application}>
+                    <div className="about-hero-card settings-span-12">
+                      <img src={appIconUrl} alt="" />
+                      <div>
+                        <strong>{APP_NAME}</strong>
+                      </div>
+                    </div>
+                  </SettingsSection>
+                  <SettingsSection number={2} title={layoutText.groups.project}>
+                    <div className="about-block settings-span-12">
+                      <div>
+                        <strong>{t("settings.aboutProjectTitle")}</strong>
+                        <span>{t("settings.aboutProjectDesc")}</span>
+                      </div>
+                      <button type="button" className="about-link" onClick={() => window.naiDesktop.openExternal(forkGithubUrl)}>{forkGithubUrl}</button>
+                      <button
+                        type="button"
+                        className="about-link"
+                        onClick={() => window.naiDesktop.openExternal(projectGithubUrl)}
+                      >
+                        {projectGithubUrl}
+                      </button>
+                    </div>
+                  </SettingsSection>
+                </div>
+              )}
+              {section === "appearance" && (
+                <div className="settings-form">
+                  <SettingsSection number={1} title={layoutText.groups.theme}>
+                    <label className="field">
+                      <span>{settingsSectionText.appearance.theme}</span>
+                      <SelectMenuCompat value={settings.theme} onChange={(e) => void update("theme", e.target.value as AppSettings["theme"])}>
+                        <option value="mist">{settingsSectionText.appearance.themeMist}</option>
+                      </SelectMenuCompat>
+                    </label>
+                    <Toggle
+                      checked={settings.reduceMotion}
+                      onChange={(value) => void update("reduceMotion", value)}
+                      label={settingsSectionText.appearance.reduceMotion}
+                      description={settingsSectionText.appearance.reduceMotionHint}
+                    />
+                  </SettingsSection>
+                  <SettingsSection number={2} title={layoutText.groups.typography}>
+                      <div className="settings-span-12 settings-typography-grid"><TypographySettings settings={settings} update={update} /></div>
+                  </SettingsSection>
+                  <SettingsSection number={3} title={layoutText.groups.colors}>
+                      <div className="settings-span-12"><PromptColorSettings settings={settings} update={update} /></div>
+                  </SettingsSection>
+                </div>
+              )}
+              {section === "language" && (
+                <div className="settings-form">
+                  <SettingsSection number={1} title={layoutText.groups.interface}>
+                    <label className="field">
+                      <span>{settingsSectionText.language.language}</span>
+                      <SelectMenuCompat value={settings.language} onChange={(e) => void update("language", e.target.value as AppSettings["language"])}>
+                        {SUPPORTED_APP_LANGUAGES.map((language) => (
+                          <option value={language.code} key={language.code}>
+                            {language.menuLabel}
+                          </option>
+                        ))}
+                      </SelectMenuCompat>
+                      <small className="settings-hint">{settingsSectionText.language.hint}</small>
+                    </label>
+                  </SettingsSection>
+                </div>
+              )}
+              {section === "backup" && (
+                <BackupRestoreSettings settings={settings} />
+              )}
+              {section === "prompt" && (
+                <div className="settings-form">
+                  <SettingsSection number={1} title={layoutText.groups.behavior}>
+                    <div className="toggle-list settings-span-12">
+                      <Toggle checked={settings.autoComplete} onChange={(v) => void update("autoComplete", v)} label={t("settings.autoComplete")} description={t("settings.autoCompleteDesc")} />
+                    </div>
+                  </SettingsSection>
+                  <SettingsSection number={2} title={layoutText.groups.service}>
+                      <div className="settings-span-12"><TagServiceUsageSettings settings={settings} update={update} /></div>
+                  </SettingsSection>
+                  <SettingsSection number={3} title={layoutText.groups.connection}>
+                    <div className="tag-server-card settings-span-12">
+                      <label className="field">
+                        <span>{t("settings.tagServerType")}</span>
+                        <SelectMenuCompat value={settings.tagServerType} onChange={(e) => void update("tagServerType", e.target.value as AppSettings["tagServerType"])}>
+                          <option value="rest">{t("settings.transportRest")}</option>
+                          <option value="http">{t("settings.transportHttp")}</option>
+                          <option value="sse">{t("settings.transportSse")}</option>
+                          <option value="stdio">{t("settings.transportStdio")}</option>
+                        </SelectMenuCompat>
+                      </label>
+                      {settings.tagServerType === "stdio" ? (
+                        <>
+                          <label className="field">
+                            <span>{t("settings.command")}</span>
+                            <SettingsTextInput
+                              settingKey="tagServerCommand"
+                              value={settings.tagServerCommand}
+                              placeholder={t("settings.commandPlaceholder")}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>{t("settings.args")}</span>
+                            <SettingsTextInput
+                              settingKey="tagServerArgs"
+                              value={settings.tagServerArgs}
+                              placeholder={t("settings.argsPlaceholder")}
+                            />
+                          </label>
+                        </>
+                      ) : (
+                        <>
+                          <label className="field">
+                            <span>{settings.tagServerType === "rest" ? t("settings.serviceUrl") : t("settings.mcpUrl")}</span>
+                            <SettingsTextInput
+                              settingKey="tagServerUrl"
+                              value={settings.tagServerUrl}
+                              placeholder={settings.tagServerType === "rest" ? t("settings.serviceUrlPlaceholder") : t("settings.mcpUrlPlaceholder")}
+                            />
+                          </label>
+                          <SettingsSecretInput
+                            settingKey="tagServerApiKey"
+                            label={t("settings.serviceKey")}
+                            value={settings.tagServerApiKey}
+                            placeholder={t("settings.serviceKeyPlaceholder")}
+                            showLabel={t("settings.showKey")}
+                            hideLabel={t("settings.hideKey")}
+                          />
+                        </>
+                      )}
+                      {settings.tagServerType !== "rest" && (
+                        <label className="field">
+                          <span>{t("settings.mcpTool")}</span>
+                          <SettingsTextInput
+                            settingKey="tagServerTool"
+                            value={settings.tagServerTool}
+                            placeholder="search_tags"
+                          />
+                        </label>
+                      )}
+                      <div className="history-group-create">
+                        <input value={tagTestQuery} onChange={(e) => setTagTestQuery(e.target.value)} placeholder={t("settings.testSearchPlaceholder")} />
+                        <button type="button" onClick={() => void detectTagServer()} disabled={tagTesting}>
+                          {tagTesting ? t("settings.testing") : t("settings.test")}
+                        </button>
+                      </div>
+                      {tagTestMessage && (
+                        <div className={clsx("status-box", tagTestTags.length > 0 ? "ok" : "bad")}>
+                          <strong>{tagTestMessage}</strong>
+                          {tagTestTags.length > 0 && <small>{tagTestTags.map((tag) => tag.tag).join(", ")}</small>}
+                        </div>
+                      )}
+                    </div>
+                  </SettingsSection>
+                </div>
+              )}
+            </section>
+          </div>
+          <footer>
+            <p className="settings-save-hint">{layoutText.saveHint}</p>
+            <Button variant="primary" onClick={onClose}>
+              <IconText icon="✓">{t("settings.close")}</IconText>
+            </Button>
+          </footer>
         </div>
-        <footer>
-          <Button variant="primary" onClick={onClose}>
-            <IconText icon="✓">{t("settings.close")}</IconText>
-          </Button>
-        </footer>
-      </div>
       </div>
       {showTokenGuide && <TokenGuideModal onClose={() => setShowTokenGuide(false)} />}
     </AppPortal>
