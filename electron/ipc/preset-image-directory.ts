@@ -13,15 +13,11 @@ export function defaultPresetImageDirectory(userDataRoot = app.getPath("userData
 }
 
 /** Recognize app-owned subfolders without treating unrelated user folders as presets. */
-export function isPresetImageFolder(name: string, directory: string, settings: AppSettings) {
+export function isPresetImageFolder(name: string, settings: AppSettings) {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) return false;
   if (settings.stylePromptPresets.some(preset => presetImageStorageId(preset.id) === name)
     || settings.positivePromptPresets.some(preset => presetImageStorageId(`positive-prompt-${preset.id}`) === name)) return true;
-  if (/^(positive-prompt-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name)) return true;
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(directory, "manifest.json"), "utf8"));
-    return manifest.version === 1 && Array.isArray(manifest.images);
-  } catch { return false; }
+  return /^(positive-prompt-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name);
 }
 
 function contains(root: string, target: string) {
@@ -60,22 +56,14 @@ export function relocatePresetImageDirectory(
 
   const copies: Array<{ source: string; target: string }> = [];
   const previousCopies: Array<{ file: string; backup: string }> = [];
-  const manifests: Array<{ file: string; before?: Buffer; images: StylePromptPreviewImage[] }> = [];
   const remap = (image: StylePromptPreviewImage, directory: string) => {
     const filePath = path.join(directory, path.basename(image.filePath));
     return { ...image, filePath, fileUrl: toLocalMediaUrl(filePath) };
   };
-  const readImages = (file: string): StylePromptPreviewImage[] => {
-    try {
-      const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
-      return Array.isArray(manifest.images) ? manifest.images.filter((image: StylePromptPreviewImage) =>
-        image && typeof image.id === "string" && typeof image.filePath === "string") : [];
-    } catch { return []; }
-  };
 
   if (fs.existsSync(source)) {
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-      if (!isPresetImageFolder(entry.name, path.join(source, entry.name), settings)) continue;
+      if (!isPresetImageFolder(entry.name, settings)) continue;
       if (entry.isSymbolicLink()) throw new Error("预设图片目录中存在链接，请选择普通文件夹。");
       if (!entry.isDirectory()) continue;
       const from = path.join(source, entry.name);
@@ -106,17 +94,6 @@ export function relocatePresetImageDirectory(
           }
         } else copies.push({ source: sourceFile, target: targetFile });
       }
-      const manifestFile = path.join(to, "manifest.json");
-      if (fs.existsSync(manifestFile) && (!fs.lstatSync(manifestFile).isFile() || fs.lstatSync(manifestFile).isSymbolicLink())) {
-        throw new Error(`目标位置的 manifest.json 不是普通文件：${to}`);
-      }
-      const known = settings.positivePromptPresets.find(preset => presetImageStorageId(`positive-prompt-${preset.id}`) === entry.name)?.previewImages
-        ?? settings.stylePromptPresets.find(preset => presetImageStorageId(preset.id) === entry.name)?.previewImages;
-      const images = new Map<string, StylePromptPreviewImage>();
-      for (const image of [...(known ?? []), ...readImages(path.join(from, "manifest.json")), ...readImages(manifestFile)]) {
-        if (!images.has(image.id)) images.set(image.id, remap(image, to));
-      }
-      manifests.push({ file: manifestFile, before: fs.existsSync(manifestFile) ? fs.readFileSync(manifestFile) : undefined, images: [...images.values()] });
     }
   }
 
@@ -130,7 +107,6 @@ export function relocatePresetImageDirectory(
     })),
   };
   const created: string[] = [];
-  const written: typeof manifests = [];
   const displaced: typeof previousCopies = [];
   fs.mkdirSync(target, { recursive: true });
   const probe = path.join(target, `.write-test-${randomUUID()}`);
@@ -146,20 +122,9 @@ export function relocatePresetImageDirectory(
       fs.copyFileSync(copy.source, copy.target, fs.constants.COPYFILE_EXCL);
       created.push(copy.target);
     }
-    for (const manifest of manifests) {
-      fs.mkdirSync(path.dirname(manifest.file), { recursive: true });
-      written.push(manifest);
-      fs.writeFileSync(manifest.file, JSON.stringify({ version: 1, images: manifest.images }, null, 2));
-    }
     commit(next);
     return next;
   } catch (error) {
-    for (const manifest of written.reverse()) {
-      try {
-        if (manifest.before) fs.writeFileSync(manifest.file, manifest.before);
-        else fs.unlinkSync(manifest.file);
-      } catch { /* Keep originals even when rollback cannot write to the target. */ }
-    }
     for (const file of created.reverse()) {
       try { fs.unlinkSync(file); } catch { /* Original remains at source. */ }
     }

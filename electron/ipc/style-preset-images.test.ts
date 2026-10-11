@@ -75,33 +75,36 @@ describe("style prompt preview images", () => {
 
     expect(restored).toHaveLength(1);
     expect(restored[0].id).toBe(imageId);
-    expect(fs.existsSync(path.join(directory, "manifest.json"))).toBe(true);
+    expect(fs.existsSync(path.join(directory, "manifest.json"))).toBe(false);
   });
 
-  it("preserves original names in the independent manifest", () => {
+  it("preserves original names from presets.json without a manifest", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "style-preview-"));
     temporary.push(root);
     const source = path.join(root, "my-style-reference.png");
     fs.writeFileSync(source, "png");
     const copied = copyStylePromptPreviewImages([source], "style", 3, root);
+    fs.writeFileSync(path.join(root, "style-prompt-previews", "presets.json"), JSON.stringify({
+      version: 1, stylePromptPresetGroups: ["Default"], positivePromptPresets: [],
+      stylePromptPresets: [{ id: "style", previewImages: copied.map(({ filePath, fileUrl, ...image }) => ({
+        ...image, fileName: path.basename(filePath),
+      })) }],
+    }));
 
     const restored = reconcileStylePromptPreviewImages("style", [], root);
 
     expect(restored[0].id).toBe(copied[0].id);
     expect(restored[0].name).toBe("my-style-reference.png");
+    expect(restored[0].createdAt).toBe(copied[0].createdAt);
+    expect(fs.existsSync(path.join(stylePromptPreviewDirectory("style", root), "manifest.json"))).toBe(false);
   });
 
-  it("recycles only the selected copy, then removes its manifest entry", async () => {
+  it("recycles only the selected copy without creating a manifest", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "style-preview-trash-"));
     temporary.push(root);
     const source = path.join(root, "source.png");
     fs.writeFileSync(source, "recoverable image bytes");
     const [image, other] = copyStylePromptPreviewImages([source, source], "style", 3, root);
-    const manifest = path.join(stylePromptPreviewDirectory("style", root), "manifest.json");
-    mocks.trash.mockImplementationOnce(async (filePath: string) => {
-      expect(JSON.parse(fs.readFileSync(manifest, "utf8")).images).toHaveLength(2);
-      fs.renameSync(filePath, `${filePath}.recycled`);
-    });
 
     expect(await deleteStylePromptPresetImage("style", image.id, root)).toEqual({ ok: true });
     expect(mocks.trash).toHaveBeenCalledExactlyOnceWith(image.filePath);
@@ -109,20 +112,19 @@ describe("style prompt preview images", () => {
     expect(fs.existsSync(source)).toBe(true);
     expect(fs.existsSync(other.filePath)).toBe(true);
     expect(reconcileStylePromptPreviewImages("style", [image, other], root).map(item => item.id)).toEqual([other.id]);
+    expect(fs.existsSync(path.join(stylePromptPreviewDirectory("style", root), "manifest.json"))).toBe(false);
   });
 
-  it("keeps the image and manifest when recycling fails", async () => {
+  it("keeps the image when recycling fails", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "style-preview-trash-"));
     temporary.push(root);
     const source = path.join(root, "source.png");
     fs.writeFileSync(source, "png");
     const [image] = copyStylePromptPreviewImages([source], "style", 3, root);
-    const manifest = path.join(stylePromptPreviewDirectory("style", root), "manifest.json");
-    const before = fs.readFileSync(manifest, "utf8");
     mocks.trash.mockRejectedValueOnce(new Error("Recycle failed"));
     await expect(deleteStylePromptPresetImage("style", image.id, root)).rejects.toThrow("Recycle failed");
     expect(fs.existsSync(image.filePath)).toBe(true);
-    expect(fs.readFileSync(manifest, "utf8")).toBe(before);
+    expect(reconcileStylePromptPreviewImages("style", [image], root)).toEqual([image]);
   });
 
   it("recycles the whole preset directory when deleting a preset", async () => {
@@ -135,7 +137,7 @@ describe("style prompt preview images", () => {
     expect(await deleteStylePromptPresetImages("style", root)).toEqual({ ok: true });
     expect(mocks.trash).toHaveBeenCalledExactlyOnceWith(directory);
     expect(fs.existsSync(path.join(`${directory}.recycled`, path.basename(image.filePath)))).toBe(true);
-    expect(fs.existsSync(path.join(`${directory}.recycled`, "manifest.json"))).toBe(true);
+    expect(fs.existsSync(path.join(`${directory}.recycled`, "manifest.json"))).toBe(false);
     expect(fs.existsSync(source)).toBe(true);
     expect(await deleteStylePromptPresetImages("style", root)).toEqual({ ok: true });
     expect(mocks.trash).toHaveBeenCalledTimes(1);
@@ -147,10 +149,12 @@ describe("style prompt preview images", () => {
     const source = path.join(root, "outside.png");
     fs.writeFileSync(source, "png");
     copyStylePromptPreviewImages([source], "style", 3, root);
+    const manifest = path.join(stylePromptPreviewDirectory("style", root), "manifest.json");
+    fs.writeFileSync(manifest, "{invalid legacy manifest");
     await deleteStylePromptPresetImage("style", "manifest", root);
     await deleteStylePromptPresetImage("style", "../../outside", root);
     expect(mocks.trash).not.toHaveBeenCalled();
     expect(fs.existsSync(source)).toBe(true);
-    expect(fs.existsSync(path.join(stylePromptPreviewDirectory("style", root), "manifest.json"))).toBe(true);
+    expect(fs.readFileSync(manifest, "utf8")).toBe("{invalid legacy manifest");
   });
 });

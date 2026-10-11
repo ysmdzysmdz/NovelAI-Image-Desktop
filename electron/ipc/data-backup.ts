@@ -805,7 +805,7 @@ export async function importDataBackup(
         next.settings.stylePromptPresets = [];
         next.settings.stylePromptPresetGroups = [];
         next.settings.positivePromptPresets = [];
-        // Reconciliation scans disk, so old manifests and orphan images must
+        // Reconciliation scans disk, so orphan images must
         // be cleared too, including directories with the same incoming IDs.
         // A custom root can contain unrelated files. Clear only app-owned
         // preview files, never the root or unrelated user subdirectories.
@@ -813,9 +813,9 @@ export async function importDataBackup(
         if (await fs.stat(root).then(stat => stat.isDirectory()).catch(() => false)) {
           for (const entry of await fs.readdir(root, { withFileTypes: true })) {
             const directory = path.join(root, entry.name);
-            if (!entry.isDirectory() || entry.isSymbolicLink() || !isPresetImageFolder(entry.name, directory, current.settings)) continue;
+            if (!entry.isDirectory() || entry.isSymbolicLink() || !isPresetImageFolder(entry.name, current.settings)) continue;
             for (const file of await fs.readdir(directory, { withFileTypes: true })) {
-              if (file.isFile() && (file.name === "manifest.json" || /\.(png|jpe?g|webp)$/i.test(file.name))) {
+              if (file.isFile() && /\.(png|jpe?g|webp)$/i.test(file.name)) {
                 await fs.unlink(path.join(directory, file.name));
               }
             }

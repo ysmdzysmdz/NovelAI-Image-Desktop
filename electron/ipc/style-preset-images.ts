@@ -6,15 +6,10 @@ import { toLocalMediaUrl } from "./local-media-protocol";
 import type { StylePromptPreviewImage } from "../../src/shared/types";
 import { getSetting, setSetting } from "./store";
 import { defaultPresetImageDirectory, presetImageStorageId } from "./preset-image-directory";
+import { readPresetLibrary } from "./preset-library";
 
 const MAX_PREVIEW_IMAGES = 3;
 const SUPPORTED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
-const MANIFEST_NAME = "manifest.json";
-
-type StylePromptPreviewManifest = {
-  version: 1;
-  images: StylePromptPreviewImage[];
-};
 
 export function stylePromptPreviewDirectory(
   presetId: string,
@@ -26,8 +21,31 @@ export function stylePromptPreviewDirectory(
   return path.join(root, safeId);
 }
 
-function manifestPath(presetId: string, userDataRoot?: string) {
-  return path.join(stylePromptPreviewDirectory(presetId, userDataRoot), MANIFEST_NAME);
+function storedPreviewImages(presetId: string, userDataRoot?: string) {
+  const library = userDataRoot === undefined
+    ? { stylePromptPresets: getSetting("stylePromptPresets"), positivePromptPresets: getSetting("positivePromptPresets") }
+    : readPresetLibrary(defaultPresetImageDirectory(userDataRoot));
+  const storageId = presetImageStorageId(presetId);
+  return library?.stylePromptPresets.find(preset => presetImageStorageId(preset.id) === storageId)?.previewImages
+    ?? library?.positivePromptPresets.find(preset => presetImageStorageId(`positive-prompt-${preset.id}`) === storageId)?.previewImages
+    ?? [];
+}
+
+/** Save through the store so presets.json remains the only image metadata file. */
+function savePreviewImages(presetId: string, images: StylePromptPreviewImage[], userDataRoot?: string) {
+  if (userDataRoot !== undefined) return;
+  const storageId = presetImageStorageId(presetId);
+  const styles = getSetting("stylePromptPresets");
+  if (styles.some(preset => presetImageStorageId(preset.id) === storageId)) {
+    setSetting("stylePromptPresets", styles.map(preset => presetImageStorageId(preset.id) === storageId
+      ? { ...preset, previewImages: images } : preset));
+    return;
+  }
+  const prompts = getSetting("positivePromptPresets");
+  if (prompts.some(preset => presetImageStorageId(`positive-prompt-${preset.id}`) === storageId)) {
+    setSetting("positivePromptPresets", prompts.map(preset => presetImageStorageId(`positive-prompt-${preset.id}`) === storageId
+      ? { ...preset, previewImages: images } : preset));
+  }
 }
 
 function normalizeStoredImage(
@@ -40,7 +58,8 @@ function normalizeStoredImage(
   const matchingFile = fs.existsSync(directory)
     ? fs.readdirSync(directory).find((name) => {
         const parsed = path.parse(name);
-        return parsed.name === safeId && SUPPORTED_EXTENSIONS.has(parsed.ext.toLowerCase());
+        return parsed.name === safeId && SUPPORTED_EXTENSIONS.has(parsed.ext.toLowerCase())
+          && fs.lstatSync(path.join(directory, name)).isFile();
       })
     : undefined;
   if (!matchingFile) return null;
@@ -60,39 +79,9 @@ function normalizeStoredImage(
   };
 }
 
-function readManifest(presetId: string, userDataRoot?: string) {
-  try {
-    const file = manifestPath(presetId, userDataRoot);
-    if (!fs.existsSync(file)) return [];
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<StylePromptPreviewManifest>;
-    return Array.isArray(parsed.images) ? parsed.images : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeManifest(
-  presetId: string,
-  images: StylePromptPreviewImage[],
-  userDataRoot?: string,
-) {
-  const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
-  fs.mkdirSync(directory, { recursive: true });
-  const file = manifestPath(presetId, userDataRoot);
-  const temporary = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(
-    temporary,
-    JSON.stringify({ version: 1, images: images.slice(0, MAX_PREVIEW_IMAGES) }, null, 2),
-    "utf8",
-  );
-  fs.renameSync(temporary, file);
-}
-
 /**
- * Reconnect preview files with their preset metadata.  Older builds could copy
- * files successfully and later overwrite `previewImages` in settings, leaving
- * perfectly valid images orphaned on disk.  The per-preset manifest preserves
- * display names going forward; the directory scan also restores legacy files.
+ * Reconnect preview files using presets.json and caller metadata. Directory
+ * scanning also restores orphaned files without creating per-preset manifests.
  */
 export function reconcileStylePromptPreviewImages(
   presetId: string,
@@ -102,7 +91,7 @@ export function reconcileStylePromptPreviewImages(
   const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
   if (!fs.existsSync(directory)) return [];
 
-  const candidates = [...knownImages, ...readManifest(presetId, userDataRoot)];
+  const candidates = [...knownImages, ...storedPreviewImages(presetId, userDataRoot)];
   const restored = new Map<string, StylePromptPreviewImage>();
   for (const candidate of candidates) {
     const normalized = normalizeStoredImage(candidate, directory);
@@ -112,7 +101,8 @@ export function reconcileStylePromptPreviewImages(
     const parsed = path.parse(name);
     if (!SUPPORTED_EXTENSIONS.has(parsed.ext.toLowerCase()) || restored.has(parsed.name)) continue;
     const filePath = path.join(directory, name);
-    const stats = fs.statSync(filePath);
+    const stats = fs.lstatSync(filePath);
+    if (!stats.isFile()) continue;
     restored.set(parsed.name, {
       id: parsed.name,
       name,
@@ -124,7 +114,6 @@ export function reconcileStylePromptPreviewImages(
   const images = [...restored.values()]
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .slice(0, MAX_PREVIEW_IMAGES);
-  writeManifest(presetId, images, userDataRoot);
   return images;
 }
 
@@ -143,21 +132,28 @@ export function copyStylePromptPreviewImages(
   );
   if (count === 0) return [];
   const copied: StylePromptPreviewImage[] = [];
-  for (const sourcePath of sourcePaths.slice(0, count)) {
-    const extension = path.extname(sourcePath).toLowerCase();
-    if (!SUPPORTED_EXTENSIONS.has(extension) || !fs.existsSync(sourcePath)) continue;
-    const id = randomUUID();
-    const filePath = path.join(directory, `${id}${extension}`);
-    fs.copyFileSync(sourcePath, filePath, fs.constants.COPYFILE_EXCL);
-    copied.push({
-      id,
-      name: path.basename(sourcePath),
-      filePath,
-      fileUrl: toLocalMediaUrl(filePath),
-      createdAt: new Date().toISOString(),
-    });
+  try {
+    for (const sourcePath of sourcePaths.slice(0, count)) {
+      const extension = path.extname(sourcePath).toLowerCase();
+      if (!SUPPORTED_EXTENSIONS.has(extension) || !fs.existsSync(sourcePath)) continue;
+      const id = randomUUID();
+      const filePath = path.join(directory, `${id}${extension}`);
+      fs.copyFileSync(sourcePath, filePath, fs.constants.COPYFILE_EXCL);
+      copied.push({
+        id,
+        name: path.basename(sourcePath),
+        filePath,
+        fileUrl: toLocalMediaUrl(filePath),
+        createdAt: new Date().toISOString(),
+      });
+    }
+    if (copied.length) savePreviewImages(presetId, [...existing, ...copied], userDataRoot);
+  } catch (error) {
+    for (const image of copied) {
+      try { fs.unlinkSync(image.filePath); } catch { /* The original source remains intact. */ }
+    }
+    throw error;
   }
-  writeManifest(presetId, [...existing, ...copied], userDataRoot);
   return copied;
 }
 
@@ -195,7 +191,7 @@ export async function deleteStylePromptPresetImage(
     if (!fs.lstatSync(filePath).isFile()) continue;
     await shell.trashItem(filePath);
   }
-  reconcileStylePromptPreviewImages(presetId, [], userDataRoot);
+  savePreviewImages(presetId, reconcileStylePromptPreviewImages(presetId, [], userDataRoot), userDataRoot);
   return { ok: true };
 }
 

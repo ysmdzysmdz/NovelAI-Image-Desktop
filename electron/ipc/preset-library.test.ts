@@ -100,6 +100,63 @@ it("copies legacy external image references into the preset directory", async ()
   expect(fs.readFileSync(external, "utf8")).toBe("legacy bytes");
 });
 
+it("persists imports and deletions in presets.json for both preset types without manifests", async () => {
+  const store = await import("./store");
+  const previews = await import("./style-preset-images");
+  store.setSetting("stylePromptPresets", [style]);
+  store.setSetting("positivePromptPresets", [prompt]);
+  const source = path.join(env.root, "original-reference.png");
+  fs.writeFileSync(source, "preview bytes");
+  const [styleImage] = previews.copyStylePromptPreviewImages([source], "style", 3);
+  const [promptImage] = previews.copyStylePromptPreviewImages([source], "positive-prompt-scene", 3);
+  // Backend imports must survive even if the renderer never saves its response.
+  vi.resetModules();
+  const restarted = await import("./store");
+  const restoredPreviews = await import("./style-preset-images");
+  expect(restarted.getSettings().stylePromptPresets[0].previewImages).toEqual([styleImage]);
+  expect(restarted.getSettings().positivePromptPresets[0].previewImages).toEqual([promptImage]);
+  for (const [storageId, image] of [["style", styleImage], ["positive-prompt-scene", promptImage]] as const) {
+    const directory = path.dirname(image.filePath);
+    expect(fs.readdirSync(directory)).toEqual([path.basename(image.filePath)]);
+    // Old files, including malformed manifests, cannot affect metadata or slots.
+    const legacy = path.join(directory, "manifest.json");
+    fs.writeFileSync(legacy, "{broken legacy manifest");
+    expect(restoredPreviews.reconcileStylePromptPreviewImages(storageId)).toEqual([image]);
+    expect(fs.readFileSync(legacy, "utf8")).toBe("{broken legacy manifest");
+    fs.unlinkSync(legacy);
+  }
+  const { shell } = await import("electron");
+  shell.trashItem = vi.fn(async file => fs.renameSync(file, `${file}.recycled`));
+  await restoredPreviews.deleteStylePromptPresetImage("style", styleImage.id);
+  await restoredPreviews.deleteStylePromptPresetImage("positive-prompt-scene", promptImage.id);
+  vi.resetModules();
+  const deleted = await import("./store");
+  expect(deleted.getSettings().stylePromptPresets[0].previewImages).toEqual([]);
+  expect(deleted.getSettings().positivePromptPresets[0].previewImages).toEqual([]);
+  expect(fs.readFileSync(source, "utf8")).toBe("preview bytes");
+  expect(fs.existsSync(path.join(path.dirname(styleImage.filePath), "manifest.json"))).toBe(false);
+  expect(fs.existsSync(path.join(path.dirname(promptImage.filePath), "manifest.json"))).toBe(false);
+});
+
+it("rolls back imported copies when saving the preset library fails", async () => {
+  const store = await import("./store");
+  const previews = await import("./style-preset-images");
+  store.setSetting("stylePromptPresets", [style]);
+  const before = fs.readFileSync(libraryFile());
+  const source = path.join(env.root, "reference.png");
+  fs.writeFileSync(source, "original bytes");
+  const rename = fs.renameSync.bind(fs);
+  vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+    if (String(to) === libraryFile()) throw new Error("Library write failed");
+    return rename(from, to);
+  });
+  expect(() => previews.copyStylePromptPreviewImages([source], "style", 3)).toThrow("Library write failed");
+  expect(fs.readdirSync(path.join(libraryRoot(), "style"))).toEqual([]);
+  expect(store.getSettings().stylePromptPresets[0].previewImages).toEqual([]);
+  expect(fs.readFileSync(libraryFile())).toEqual(before);
+  expect(fs.readFileSync(source, "utf8")).toBe("original bytes");
+});
+
 it("uses the existing library instead of reviving stale presets from a configuration backup", async () => {
   legacyFile();
   const store = await import("./store");

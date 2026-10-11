@@ -48,7 +48,7 @@ it("defaults old stores to the existing folder and loads legacy images", async (
   expect(reconcileStylePromptPreviewImages("style")[0].id).toBe("legacy");
 });
 
-it("copies both namespaces, repairs paths and manifests, and persists after restart", async () => {
+it("copies both namespaces, repairs library paths without manifests, and persists after restart", async () => {
   const f = await fixture();
   fs.writeFileSync(path.join(path.dirname(f.styleImages[0].filePath), "orphan.jpg"), "orphan bytes");
   fs.mkdirSync(path.join(f.store.getSettings().presetImageDir, "personal"));
@@ -63,8 +63,9 @@ it("copies both namespaces, repairs paths and manifests, and persists after rest
   expect(fs.readFileSync(f.styleImages[0].filePath, "utf8")).toBe("preview bytes");
   expect(fs.existsSync(path.join(f.target, "style", "orphan.jpg"))).toBe(true);
   expect(fs.existsSync(path.join(f.target, "personal"))).toBe(false);
-  expect(JSON.parse(fs.readFileSync(path.join(f.target, "style", "manifest.json"), "utf8")).images[0])
-    .toMatchObject({ name: "original.png", filePath: style.filePath });
+  expect(fs.existsSync(path.join(f.target, "style", "manifest.json"))).toBe(false);
+  expect(JSON.parse(fs.readFileSync(path.join(f.target, "presets.json"), "utf8")).stylePromptPresets[0].previewImages[0])
+    .toMatchObject({ name: "original.png", fileName: path.basename(style.filePath) });
   vi.resetModules();
   const restarted = await import("./store");
   const previews = await import("./style-preset-images");
@@ -137,8 +138,6 @@ it("does not overwrite different images with the same name", async () => {
 
 it("switches to an empty library without copying, and keeps original presets and images", async () => {
   const f = await fixture();
-  const originalManifest = path.join(path.dirname(f.styleImages[0].filePath), "manifest.json");
-  const before = fs.readFileSync(originalManifest);
   const originalLibrary = fs.readFileSync(path.join(f.store.getSettings().presetImageDir, "presets.json"));
   f.previews.setPresetImageDir(f.target, false);
   const settings = f.store.getSettings();
@@ -147,7 +146,7 @@ it("switches to an empty library without copying, and keeps original presets and
   expect(settings.positivePromptPresets).toEqual([]);
   expect(fs.readdirSync(f.target)).toEqual(["presets.json"]);
   expect(fs.readFileSync(path.join(path.dirname(path.dirname(f.styleImages[0].filePath)), "presets.json"))).toEqual(originalLibrary);
-  expect(fs.readFileSync(originalManifest)).toEqual(before);
+  expect(fs.existsSync(path.join(path.dirname(f.styleImages[0].filePath), "manifest.json"))).toBe(false);
   expect(fs.readFileSync(f.styleImages[0].filePath, "utf8")).toBe("preview bytes");
   expect(fs.readFileSync(f.promptImages[0].filePath, "utf8")).toBe("preview bytes");
   vi.resetModules();
@@ -189,7 +188,7 @@ it("requires an explicit boolean for the directory-change API", async () => {
   expect(f.store.getSettings().presetImageDir).toBe(path.join(env.root, "style-prompt-previews"));
 });
 
-it("rolls back target files and manifests when committing the settings fails", async () => {
+it("rolls back target files and ignores legacy manifests when committing the settings fails", async () => {
   const f = await fixture();
   const { relocatePresetImageDirectory } = await import("./preset-image-directory");
   const manifest = path.join(f.target, "style", "manifest.json");
