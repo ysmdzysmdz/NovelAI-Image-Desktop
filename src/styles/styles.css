@@ -13577,6 +13577,12 @@ html.motion-reduced .image-save-notice, html.motion-reduced .image-save-notice-i
 .storage-directory-input { flex: 1; min-width: 0; }
 .storage-directory-input > input { width: 100%; }
 .storage-directory-input > p { overflow-wrap: anywhere; }
+.storage-directory-description { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.preset-directory-choice-dialog { width: min(520px, calc(100vw - 32px)); }
+.preset-directory-copy-options { display: grid; gap: 10px; margin-top: 18px; }
+.preset-directory-copy-options label { display: flex; align-items: center; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); cursor: pointer; }
+.preset-directory-copy-options label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.preset-directory-copy-options input { flex: 0 0 auto; accent-color: var(--accent); }
 
 /* DISCLOSURE FEEDBACK — visible states without moving the clicked anchor. */
 details > summary {

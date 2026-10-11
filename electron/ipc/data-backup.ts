@@ -35,6 +35,7 @@ import {
   stylePromptPreviewDirectory,
 } from "./style-preset-images";
 import { toLocalMediaUrl } from "./local-media-protocol";
+import { isPresetImageFolder } from "./preset-image-directory";
 import { positivePromptPresetStorageId } from "../../src/features/presets/positive-prompt-presets";
 import { filterPortableWorkspaceData } from "../../src/shared/backup-workspace";
 import { filterConfigurationPreferences, type BackupConfigurationPreferences } from "../../src/shared/backup-configuration";
@@ -70,7 +71,7 @@ const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
   "stylePromptPresetGroups",
   "positivePromptPresets",
 ];
-const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
+const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "presetImageDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
 
 export type AssetReference = {
   asset: string;
@@ -557,13 +558,13 @@ async function restoreStylePreviews(
   incoming: PortableStylePreview[],
   counters: { count: number; skipped: number; renamed: number },
 ) {
-  const previews = reconcileStylePromptPreviewImages(presetId, existing, app.getPath("userData"));
+  const previews = reconcileStylePromptPreviewImages(presetId, existing);
   const hashes = new Set<string>();
   for (const preview of previews) {
     const digest = await sha256File(preview.filePath);
     if (digest) hashes.add(digest);
   }
-  const directory = stylePromptPreviewDirectory(presetId, app.getPath("userData"));
+  const directory = stylePromptPreviewDirectory(presetId);
   await fs.mkdir(directory, { recursive: true });
   for (const raw of incoming) {
     if (previews.length >= 3) break;
@@ -586,7 +587,7 @@ async function restoreStylePreviews(
     hashes.add(asset.reference.sha256);
     counters.count += 1;
   }
-  return reconcileStylePromptPreviewImages(presetId, previews, app.getPath("userData"));
+  return reconcileStylePromptPreviewImages(presetId, previews);
 }
 
 async function restorePromptPresets(
@@ -806,7 +807,20 @@ export async function importDataBackup(
         next.settings.positivePromptPresets = [];
         // Reconciliation scans disk, so old manifests and orphan images must
         // be cleared too, including directories with the same incoming IDs.
-        await fs.rm(path.join(app.getPath("userData"), "style-prompt-previews"), { recursive: true, force: true });
+        // A custom root can contain unrelated files. Clear only app-owned
+        // preview files, never the root or unrelated user subdirectories.
+        const root = current.settings.presetImageDir;
+        if (await fs.stat(root).then(stat => stat.isDirectory()).catch(() => false)) {
+          for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+            const directory = path.join(root, entry.name);
+            if (!entry.isDirectory() || entry.isSymbolicLink() || !isPresetImageFolder(entry.name, directory, current.settings)) continue;
+            for (const file of await fs.readdir(directory, { withFileTypes: true })) {
+              if (file.isFile() && (file.name === "manifest.json" || /\.(png|jpe?g|webp)$/i.test(file.name))) {
+                await fs.unlink(path.join(directory, file.name));
+              }
+            }
+          }
+        }
       }
       await restorePromptPresets(archive.zip, payload, next, counters);
     }

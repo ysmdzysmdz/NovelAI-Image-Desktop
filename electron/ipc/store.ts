@@ -1,3 +1,5 @@
+import { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } from "./atomic-json-file";
+export { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } from "./atomic-json-file";
 import { DEFAULT_PROMPT_SELECTION_COLOR, DEFAULT_PROMPT_COLORS, normalizePromptColors, normalizeRgb } from "../../src/features/prompt-editor/prompt-colors";
 import { CredentialVault, SENSITIVE_SETTING_KEYS } from "./credential-vault";
 import { assertSafeDataDirectory, PROTECTED_DIRECTORY_KEYS } from "./update-output-protection";
@@ -9,6 +11,8 @@ import path from "path";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey } from "../../src/shared/types";
 import { installedAppDir } from "./app-mode";
+import { defaultPresetImageDirectory, relocatePresetImageDirectory } from "./preset-image-directory";
+import { PRESET_LIBRARY_KEYS, preparePresetLibraryWrite, readPresetLibrary, emptyPresetLibrary } from "./preset-library";
 
 export interface PersistedData {
   token?: string;
@@ -37,13 +41,14 @@ function normalizeLanguage(value: unknown): AppSettings["language"] {
   return typeof value === "string" && SUPPORTED_LANGUAGES.has(value) ? (value as AppSettings["language"]) : "zh-CN";
 }
 
-function encryptForDisk(data: PersistedData): Omit<PersistedData, "history"> {
+function encryptForDisk(data: PersistedData, preserveLegacyPresets = false): Omit<PersistedData, "history"> {
   // Generation history is session-only; never serialize it, including recovery writes.
   const { history: _history, ...persistent } = data;
   const clone = { ...persistent, settings: { ...data.settings } };
   clone.token = credentialVault.encode("token", clone.token) as string;
   delete clone.settings.credentialIssues;
   const settings = clone.settings as unknown as Record<string, unknown>;
+  if (!preserveLegacyPresets) for (const key of PRESET_LIBRARY_KEYS) delete settings[key];
   for (const key of SENSITIVE_SETTING_KEYS) {
     settings[key] = credentialVault.encode(key, settings[key]);
   }
@@ -89,6 +94,7 @@ export function defaultSettings(): AppSettings {
     hasOnboarded: false,
     language: "zh-CN",
     outputDir: defaultOutputDir(),
+    presetImageDir: defaultPresetImageDirectory(),
     onlineGalleryDownloadDir: "",
     logDir: "",
     apiBaseUrl: "https://api.novelai.net",
@@ -148,6 +154,8 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  settings.presetImageDir = typeof settings.presetImageDir === "string" && settings.presetImageDir.trim()
+    ? settings.presetImageDir.trim() : defaults.presetImageDir;
   settings.theme = "mist";
   settings.promptSelectionColor = typeof settings.promptSelectionColor === "string" ? normalizeRgb(settings.promptSelectionColor) ?? DEFAULT_PROMPT_SELECTION_COLOR : DEFAULT_PROMPT_SELECTION_COLOR;
   settings.promptLineColors = normalizePromptColors(settings.promptLineColors);
@@ -313,95 +321,31 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   };
 }
 
-// Write to a temp file in the same directory, fsync it, then rename over the
-// target. Rename onto an existing path is atomic on both POSIX and Windows
-// (NTFS), so a crash/power-loss can never leave the live store half-written —
-// readers either see the old complete file or the new complete file.
-export function atomicWriteFileSync(file: string, data: string) {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.tmp-${process.pid}-${Date.now()}`);
-  fs.writeFileSync(tmp, data, "utf8");
-  const fd = fs.openSync(tmp, "r+");
-  try {
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, file);
-}
-
-// Keep the last two known-good snapshots BEFORE overwriting `file`, so even a
-// logically-bad write still has a recovery path beyond "reset to defaults."
-// Best-effort: backup rotation must never block an actual save.
-export function rotateBackupsSync(file: string) {
-  try {
-    const bak1 = `${file}.bak`;
-    const bak2 = `${file}.bak2`;
-    // Rotation used to copy the complete JSON store twice for every history
-    // mutation.  On a large library that blocked Electron's main thread long
-    // enough for a single delete to feel frozen.  Renaming the previous
-    // snapshot and hard-linking the current immutable file preserves the same
-    // two recovery generations while reducing the common path to metadata-only
-    // filesystem operations.  Filesystems without hard-link support retain the
-    // old copy fallback.
-    if (fs.existsSync(bak2)) fs.unlinkSync(bak2);
-    if (fs.existsSync(bak1)) fs.renameSync(bak1, bak2);
-    if (fs.existsSync(file)) {
-      try {
-        fs.linkSync(file, bak1);
-      } catch {
-        fs.copyFileSync(file, bak1);
-      }
-    }
-  } catch {
-    // best-effort
-  }
-}
-
-// Reads `file`, parsing with `parse`. If that fails (missing, corrupt, torn
-// write), tries `${file}.bak` then `${file}.bak2` in turn before giving up.
-// A successful backup recovery is written back to `file` (atomically) so
-// future reads/writes build on it instead of leaving it stranded as a backup.
-export function readWithBackupRecoverySync<T>(
-  file: string,
-  parse: (raw: string) => T,
-  serialize: (value: T) => string,
-): { value: T; recoveredFrom: string | null } | null {
-  for (const candidate of [file, `${file}.bak`, `${file}.bak2`]) {
-    try {
-      if (!fs.existsSync(candidate)) continue;
-      const value = parse(fs.readFileSync(candidate, "utf8"));
-      if (candidate !== file) {
-        try {
-          atomicWriteFileSync(file, serialize(value));
-        } catch {
-          // recovered in memory even if writing the repair back out fails
-        }
-      }
-      return { value, recoveredFrom: candidate === file ? null : candidate };
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
-
 export function readStore(): PersistedData {
   if (cache) return cache;
 
   const file = storePath();
+  let hasLegacyPresets = false;
   const recovered = readWithBackupRecoverySync<PersistedData>(
     file,
-    (raw) => normalize(decryptFromDisk(JSON.parse(raw) as Partial<PersistedData>)),
-    (value) => JSON.stringify(encryptForDisk(value), null, 2),
+    (raw) => {
+      const parsed = JSON.parse(raw) as Partial<PersistedData>;
+      hasLegacyPresets = PRESET_LIBRARY_KEYS.some(key => Object.hasOwn(parsed.settings ?? {}, key));
+      return normalize(decryptFromDisk(parsed));
+    },
+    // Recovery must retain legacy presets until the separate library is saved.
+    (value) => JSON.stringify(encryptForDisk(value, true), null, 2),
   );
   if (recovered) {
     if (recovered.recoveredFrom) {
       console.warn(`[store] primary store was unreadable; recovered from ${path.basename(recovered.recoveredFrom)}.`);
     }
     const migration = migrateLegacyInstalledOutputForCurrentApp(recovered.value);
-    cache = migration.data;
-    if (migration.changed) writeStore(cache);
-    return cache;
+    const library = readPresetLibrary(migration.data.settings.presetImageDir);
+    const next = library ? normalize({ ...migration.data, settings: { ...migration.data.settings, ...library } }) : migration.data;
+    if (migration.changed || hasLegacyPresets || !library) writeStore(next);
+    else cache = next;
+    return cache!;
   }
 
   // Neither the primary file nor either backup was readable. If the primary
@@ -412,9 +356,12 @@ export function readStore(): PersistedData {
   } catch {
     // ignore backup failure
   }
-  cache = normalize(null);
-  writeStore(cache);
-  return cache;
+  const defaults = normalize(null);
+  // Rebuilding application settings must not overwrite an existing preset library.
+  const library = readPresetLibrary(defaults.settings.presetImageDir) ?? emptyPresetLibrary();
+  const next = normalize({ ...defaults, settings: { ...defaults.settings, ...library } });
+  writeStore(next);
+  return cache!;
 }
 
 // Compatibility cleanup for old stores and backup archives. Keep this list
@@ -450,9 +397,13 @@ export function writeStore(next: PersistedData) {
   delete (next as PersistedData & Record<string, unknown>).convertHistory;
   const file = storePath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  rotateBackupsSync(file);
-  atomicWriteFileSync(file, JSON.stringify(encryptForDisk(next), null, 2));
-  cache = next; // commit cache only after persistence succeeds
+  const library = preparePresetLibraryWrite(next.settings);
+  const prepared = { ...next, settings: library.settings };
+  try {
+    rotateBackupsSync(file);
+    atomicWriteFileSync(file, JSON.stringify(encryptForDisk(prepared), null, 2));
+    cache = prepared; // commit cache only after both files are persisted
+  } catch (error) { library.rollback(); throw error; }
 }
 
 export function getSettings(): AppSettings {
@@ -463,24 +414,29 @@ export function getSetting<K extends SettingKey>(key: K): AppSettings[K] {
   return getSettings()[key];
 }
 
-export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K]): AppSettings[K] {
+export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], directoryOptions?: { copyExisting: boolean }): AppSettings[K] {
   if (RETIRED_SETTING_KEYS.has(key)) throw new Error("Unknown setting.");
   if (key === "promptSelectionColor" && (typeof value !== "string" || !normalizeRgb(value))) throw new Error("Invalid prompt selection color.");
   if (key === "promptLineColors" && (!Array.isArray(value) || value.length !== 4 || !value.every(color => typeof color === "string" && normalizeRgb(color)))) throw new Error("Invalid prompt line colors.");
   if (key === "fontFamily" && (typeof value !== "string" || value.length > 256)) throw new Error("Invalid font family.");
   if (key === "textareaFontSize" && (typeof value !== "number" || !Number.isInteger(value) || (value !== 0 && (value < 10 || value > 32)))) throw new Error("Invalid textarea font size.");
   if (key === "outputDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择图片保存目录，保存位置不可留空。");
+  if (key === "presetImageDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择预设图片目录，保存位置不可留空。");
   if ((PROTECTED_DIRECTORY_KEYS as readonly string[]).includes(key) && typeof value === "string") {
-    assertSafeDataDirectory(value, installedAppDir());
+    assertSafeDataDirectory(value.trim(), installedAppDir());
   }
   const data = readStore();
+  if (key === "presetImageDir") {
+    const next = relocatePresetImageDirectory(data.settings, (value as string).trim(), settings => writeStore({ ...data, settings }), directoryOptions?.copyExisting ?? true);
+    return next[key];
+  }
   if ((SENSITIVE_SETTING_KEYS as readonly string[]).includes(key)) credentialVault.forget(key);
-  data.settings = {
+  const settings = {
     ...data.settings,
     [key]: key === "theme" ? "mist" : key === "language" ? normalizeLanguage(value) : value,
   };
-  writeStore(data);
-  return data.settings[key];
+  writeStore({ ...data, settings });
+  return cache!.settings[key];
 }
 
 export function completeSetup() {

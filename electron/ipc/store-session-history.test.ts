@@ -106,7 +106,8 @@ it("removes retired templates and translation settings from stores and old backu
   store.writeStore(data);
   const disk = JSON.parse(fs.readFileSync(file, "utf8"));
   for (const key of Object.keys(retiredSettings)) expect(disk.settings).not.toHaveProperty(key);
-  expect(disk.settings.positivePromptPresets).toEqual([generationPreset]);
+  expect(disk.settings).not.toHaveProperty("positivePromptPresets");
+  expect(JSON.parse(fs.readFileSync(path.join(store.getSettings().presetImageDir, "presets.json"), "utf8")).positivePromptPresets).toEqual([generationPreset]);
   assertActiveSettings();
 
   const { exportDataBackup, importDataBackup } = await import("./data-backup");

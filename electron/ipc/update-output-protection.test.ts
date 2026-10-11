@@ -32,7 +32,7 @@ describe('update output data protection', () => {
     expect(() => assertSafeDataDirectory(path.join(outside, '..', path.basename(install), 'new'), install)).toThrow();
   });
   it('checks gallery downloads, logs and user backups too', () => {
-    for (const key of ['onlineGalleryDownloadDir', 'backupDir', 'logDir']) {
+    for (const key of ['presetImageDir', 'onlineGalleryDownloadDir', 'backupDir', 'logDir']) {
       expect(() => assertUpdateOutputProtection(install, {settings: {outputDir: outside, [key]: path.join(install, key)}})).toThrow();
     }
   });

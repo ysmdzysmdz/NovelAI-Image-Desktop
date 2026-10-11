@@ -97,6 +97,10 @@ import {
   copyStylePromptPreviewImages,
   importStylePromptPresetImages,
   reconcileStylePromptPreviewImages,
+  selectPresetImageDir,
+  setPresetImageDir,
+  resetPresetImageDir,
+  openPresetImageDir,
 } from "./ipc/style-preset-images";
 import {
   exportDataBackup,
@@ -808,6 +812,10 @@ function registerIpc() {
   );
 
   ipcMain.handle("storage:selectDir", () => selectOutputDir());
+  ipcMain.handle("stylePreset:selectDir", (_event, copyExisting?: boolean) => selectPresetImageDir(copyExisting));
+  ipcMain.handle("stylePreset:resetDir", (_event, copyExisting?: boolean) => resetPresetImageDir(copyExisting));
+  ipcMain.handle("stylePreset:setDir", (_event, directory: string, copyExisting: boolean) => setPresetImageDir(directory, copyExisting));
+  ipcMain.handle("stylePreset:openDir", () => openPresetImageDir());
 
   // Native drag-out: drag a generated/history image straight to the desktop,
   // Explorer, Photoshop, a chat window, etc. as a real PNG file. Uses the saved

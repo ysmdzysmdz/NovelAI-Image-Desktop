@@ -4,6 +4,7 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ trash: vi.fn() }));
 vi.mock("electron", () => ({ app: {}, dialog: {}, shell: { trashItem: mocks.trash } }));
+vi.mock("./store", () => ({ getSetting: vi.fn(), setSetting: vi.fn() }));
 import {
   copyStylePromptPreviewImages,
   deleteStylePromptPresetImage,

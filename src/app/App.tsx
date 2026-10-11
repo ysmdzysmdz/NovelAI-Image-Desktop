@@ -4,6 +4,7 @@ import { applyPromptColors } from "../features/prompt-editor/prompt-colors";
 import { PreviewSidebar } from "../components/PreviewSidebar";
 import { WorkspaceResizer } from "../components/WorkspaceResizer";
 import { TypographySettings } from "../features/settings/TypographySettings";
+import { PresetImageDirectorySettings } from "../features/settings/PresetImageDirectorySettings";
 import { TagServiceUsageSettings } from "../features/settings/TagServiceUsageSettings";
 import { CapsuleBrowser } from "../features/tags/CapsuleBrowser";
 import { applyTypography } from "../features/settings/appearance";
@@ -3740,6 +3741,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                     <IconText icon="↗">{t("settings.openOutputDir")}</IconText>
                   </Button>
                 </div>
+                <PresetImageDirectorySettings settings={settings} />
                 <label className="field">
                   <span>{t("settings.galleryDownloadDir")}</span>
                   <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />

@@ -56,7 +56,7 @@ describe.skipIf(process.platform !== 'win32')('actual NSIS PowerShell data guard
       expect(fs.readFileSync(path.join(f.install, folder, 'sentinel'), 'utf8')).toBe('keep');
     });
   }
-  for (const field of ['outputDir', 'onlineGalleryDownloadDir', 'backupDir', 'logDir']) {
+  for (const field of ['outputDir', 'presetImageDir', 'onlineGalleryDownloadDir', 'backupDir', 'logDir']) {
     it(`protects a custom nested ${field}`, () => {
       const f = fixture();
       f.write({ settings: { outputDir: f.external, [field]: path.join(f.install, 'custom', 'nested') }, history: [] });

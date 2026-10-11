@@ -101,7 +101,7 @@ try {
   foreach ($store in $stores) {
     $data = Get-Content -LiteralPath $store -Raw -Encoding UTF8 | ConvertFrom-Json
     if (-not $data.settings) { throw "Settings could not be verified: $store" }
-    foreach ($key in @('outputDir','onlineGalleryDownloadDir','backupDir','logDir')) {
+    foreach ($key in @('outputDir','presetImageDir','onlineGalleryDownloadDir','backupDir','logDir')) {
       $value = $data.settings.$key
       if ($null -ne $value -and $value -isnot [string]) { throw "A saved directory setting is invalid: $key" }
       if ($value -is [string] -and $value.Trim() -and (Test-InstallData $value)) { [void]$risks.Add($value) }

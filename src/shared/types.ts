@@ -1026,6 +1026,8 @@ export interface AppSettings {
   hasOnboarded: boolean;
   language: AppLanguage;
   outputDir: string;
+  /** Prompt/style preset data and previews. Defaults to <userData>/style-prompt-previews. */
+  presetImageDir: string;
   /** Online-gallery download root. Empty means the first download asks once. */
   onlineGalleryDownloadDir: string;
   /** Folder for the app.log error log. Empty = default <userData>/logs. */
@@ -1391,6 +1393,10 @@ export interface NaiDesktopApi {
   openImage: (filePathOrUrl: string) => Promise<{ ok: boolean; message?: string }>;
   startImageDrag: (filePath: string) => void;
   selectOutputDir: () => Promise<string | null>;
+  selectPresetImageDir: (copyExisting?: boolean) => Promise<string | null>;
+  resetPresetImageDir: (copyExisting?: boolean) => Promise<string>;
+  setPresetImageDir: (directory: string, copyExisting: boolean) => Promise<string>;
+  openPresetImageDir: () => Promise<void>;
   getSetting: <K extends SettingKey>(key: K) => Promise<AppSettings[K]>;
   setSetting: <K extends SettingKey>(
     key: K,

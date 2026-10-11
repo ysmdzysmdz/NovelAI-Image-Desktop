@@ -238,6 +238,10 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   openInExplorer: (targetPath: string) =>
     ipcRenderer.invoke("storage:open", targetPath),
   selectOutputDir: () => ipcRenderer.invoke("storage:selectDir"),
+  selectPresetImageDir: (copyExisting?: boolean) => ipcRenderer.invoke("stylePreset:selectDir", copyExisting),
+  resetPresetImageDir: (copyExisting?: boolean) => ipcRenderer.invoke("stylePreset:resetDir", copyExisting),
+  setPresetImageDir: (directory: string, copyExisting: boolean) => ipcRenderer.invoke("stylePreset:setDir", directory, copyExisting),
+  openPresetImageDir: () => ipcRenderer.invoke("stylePreset:openDir"),
   openImage: (filePathOrUrl: string) => ipcRenderer.invoke("image:open", filePathOrUrl),
   startImageDrag: (filePath: string) =>
     ipcRenderer.send("image:startDrag", filePath),

@@ -1,9 +1,11 @@
-import { app, dialog, shell } from "electron";
+import { dialog, shell } from "electron";
 import fs from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import type { StylePromptPreviewImage } from "../../src/shared/types";
+import { getSetting, setSetting } from "./store";
+import { defaultPresetImageDirectory, presetImageStorageId } from "./preset-image-directory";
 
 const MAX_PREVIEW_IMAGES = 3;
 const SUPPORTED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
@@ -14,20 +16,17 @@ type StylePromptPreviewManifest = {
   images: StylePromptPreviewImage[];
 };
 
-function safePresetId(value: string) {
-  return value.trim().replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 96);
-}
-
 export function stylePromptPreviewDirectory(
   presetId: string,
-  userDataRoot = app.getPath("userData"),
+  userDataRoot?: string,
 ) {
-  const safeId = safePresetId(presetId);
+  const safeId = presetImageStorageId(presetId);
   if (!safeId) throw new Error("Invalid style preset id.");
-  return path.join(userDataRoot, "style-prompt-previews", safeId);
+  const root = userDataRoot === undefined ? getSetting("presetImageDir") : defaultPresetImageDirectory(userDataRoot);
+  return path.join(root, safeId);
 }
 
-function manifestPath(presetId: string, userDataRoot: string) {
+function manifestPath(presetId: string, userDataRoot?: string) {
   return path.join(stylePromptPreviewDirectory(presetId, userDataRoot), MANIFEST_NAME);
 }
 
@@ -61,7 +60,7 @@ function normalizeStoredImage(
   };
 }
 
-function readManifest(presetId: string, userDataRoot: string) {
+function readManifest(presetId: string, userDataRoot?: string) {
   try {
     const file = manifestPath(presetId, userDataRoot);
     if (!fs.existsSync(file)) return [];
@@ -75,7 +74,7 @@ function readManifest(presetId: string, userDataRoot: string) {
 function writeManifest(
   presetId: string,
   images: StylePromptPreviewImage[],
-  userDataRoot: string,
+  userDataRoot?: string,
 ) {
   const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
   fs.mkdirSync(directory, { recursive: true });
@@ -98,7 +97,7 @@ function writeManifest(
 export function reconcileStylePromptPreviewImages(
   presetId: string,
   knownImages: StylePromptPreviewImage[] = [],
-  userDataRoot = app.getPath("userData"),
+  userDataRoot?: string,
 ): StylePromptPreviewImage[] {
   const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
   if (!fs.existsSync(directory)) return [];
@@ -133,7 +132,7 @@ export function copyStylePromptPreviewImages(
   sourcePaths: string[],
   presetId: string,
   availableSlots: number,
-  userDataRoot = app.getPath("userData"),
+  userDataRoot?: string,
 ): StylePromptPreviewImage[] {
   const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
   fs.mkdirSync(directory, { recursive: true });
@@ -183,7 +182,7 @@ export async function importStylePromptPresetImages(
 export async function deleteStylePromptPresetImage(
   presetId: string,
   imageId: string,
-  userDataRoot = app.getPath("userData"),
+  userDataRoot?: string,
 ) {
   const safeImageId = imageId.trim().replace(/[^a-zA-Z0-9_-]/g, "");
   if (!safeImageId) return { ok: false };
@@ -200,8 +199,34 @@ export async function deleteStylePromptPresetImage(
   return { ok: true };
 }
 
-export async function deleteStylePromptPresetImages(presetId: string, userDataRoot = app.getPath("userData")) {
+export async function deleteStylePromptPresetImages(presetId: string, userDataRoot?: string) {
   const directory = stylePromptPreviewDirectory(presetId, userDataRoot);
   if (fs.existsSync(directory)) await shell.trashItem(directory);
   return { ok: true };
+}
+
+export function setPresetImageDir(directory: string, copyExisting: boolean) {
+  if (typeof copyExisting !== "boolean") throw new Error("请选择是否复制原目录文件。");
+  return setSetting("presetImageDir", directory, { copyExisting });
+}
+
+export async function selectPresetImageDir(copyExisting = true) {
+  const result = await dialog.showOpenDialog({
+    title: "选择预设图片目录",
+    defaultPath: getSetting("presetImageDir"),
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  return setPresetImageDir(result.filePaths[0], copyExisting);
+}
+
+export function resetPresetImageDir(copyExisting = true) {
+  return setPresetImageDir(defaultPresetImageDirectory(), copyExisting);
+}
+
+export async function openPresetImageDir() {
+  const directory = getSetting("presetImageDir");
+  fs.mkdirSync(directory, { recursive: true });
+  const error = await shell.openPath(directory);
+  if (error) throw new Error(error);
 }

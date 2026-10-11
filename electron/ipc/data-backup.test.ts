@@ -37,6 +37,38 @@ const legacySettings = {
   autoBackupIncludeImages: false, autoBackupAssetPolicyVersion: 1,
 };
 
+it("restores previews into the selected folder, preserves its setting and unrelated files", async () => {
+  const store = await import("./store");
+  const previews = await import("./style-preset-images");
+  const backup = await import("./data-backup");
+  const source = path.join(env.root, "incoming.png");
+  fs.writeFileSync(source, "incoming preview bytes");
+  const images = previews.copyStylePromptPreviewImages([source], "style", 3);
+  store.setSetting("stylePromptPresets", [{ id: "style", name: "Style", group: "Default", prompt: "artist", createdAt: new Date(0).toISOString(), previewImages: images }]);
+  const exported = await backup.exportDataBackup({ destination: "internal", categories: ["configuration", "promptPresets"] });
+  expect(exported.ok, exported.message).toBe(true);
+  const target = path.join(env.root, "custom-previews");
+  store.setSetting("presetImageDir", target);
+  fs.mkdirSync(path.join(target, "personal"));
+  const personal = path.join(target, "personal", "photo.png");
+  fs.writeFileSync(personal, "personal image");
+  const sentinel = path.join(target, "style", "notes.txt");
+  fs.writeFileSync(sentinel, "personal notes");
+  fs.writeFileSync(path.join(target, "style", "old.png"), "old preview");
+  const imported = await backup.importDataBackup({ path: exported.path!, categories: ["configuration", "promptPresets"], mode: "overwrite", confirmConfigurationOverwrite: true });
+  expect(imported.ok, imported.message).toBe(true);
+  const settings = store.getSettings();
+  expect(settings.presetImageDir).toBe(target);
+  const restored = settings.stylePromptPresets[0].previewImages!;
+  expect(restored).toHaveLength(1);
+  expect(path.dirname(restored[0].filePath)).toBe(path.join(target, "style"));
+  expect(fs.readFileSync(restored[0].filePath, "utf8")).toBe("incoming preview bytes");
+  expect(fs.existsSync(path.join(target, "style", "old.png"))).toBe(false);
+  expect(fs.readFileSync(personal, "utf8")).toBe("personal image");
+  expect(fs.readFileSync(sentinel, "utf8")).toBe("personal notes");
+  expect(fs.existsSync(images[0].filePath)).toBe(true);
+});
+
 it("round-trips configuration retention, protects its current value, and supports old archives", async () => {
   const backup = await import("./data-backup");
   const exported = await backup.exportDataBackup({
