@@ -1581,10 +1581,10 @@ function PromptAndParams({
           <small className="dimension-input-hint">{t("size.commitHint")}</small>
           <div className="preset-row">
             {[
-              [1024, 1024], [1216, 832], [832, 1216],
+              [512, 768], [768, 512], [640, 640],
+              [832, 1216], [1216, 832], [1024, 1024],
               [1024, 1536], [1536, 1024], [1472, 1472],
               [1088, 1920], [1920, 1088],
-              [512, 768], [768, 512], [640, 640],
             ].map(([width, height]) => (
               <button
                 key={`${width}x${height}`}
