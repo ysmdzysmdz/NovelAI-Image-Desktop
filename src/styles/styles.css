@@ -13615,9 +13615,9 @@ details > summary:hover > svg { color: var(--accent); }
 .image-preview-controls-stacked > div { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .image-preview-controls-stacked > .image-preview-zoom { order: -1; }
 .image-preview-stage { height: min(70vh, 900px); min-height: 160px; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
-.image-preview-stage > img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; flex: none; object-fit: contain; user-select: none; transform-origin: center; }
+.image-preview-stage > img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; flex: none; object-fit: contain; user-select: none; transform-origin: top left; }
 
-.image-preview-transform { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; }
+.image-preview-transform { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; transform-origin: top left; }
 .image-preview-transform img { max-width: 100%; max-height: 70vh; object-fit: contain; user-select: none; }
 
 .image-preview-viewer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

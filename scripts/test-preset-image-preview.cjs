@@ -55,8 +55,11 @@ app.whenReady().then(async () => {
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['nai-local://*/*'] }, (_details, callback) => {
       // Reproduce an uncached/slow reference image, rather than testing only a
       // tiny cached image that can load before the old premature ready signal.
+      // Switching images in an already visible viewer is allowed. Only track
+      // windows that were still preparing their first frame for this request.
+      const openingPreviews = BrowserWindow.getAllWindows().filter(win => win !== parent && !win.isVisible());
       setTimeout(() => {
-        if (BrowserWindow.getAllWindows().some(win => win !== parent && win.isVisible())) shownBeforeImageLoaded = true;
+        if (openingPreviews.some(win => !win.isDestroyed() && win.isVisible())) shownBeforeImageLoaded = true;
         delayedImages++;
         callback({});
       }, 250);
@@ -122,16 +125,81 @@ app.whenReady().then(async () => {
       assert.deepEqual(state(), initial);
       assert.equal(await run('navigator.windowControlsOverlay.visible'), true, 'native Snap controls retained');
     }
+    async function verifyWheelZoom(child) {
+      let passiveWarnings = 0;
+      const onConsole = event => { if (event.message.includes('passive event listener')) passiveWarnings++; };
+      child.webContents.on('console-message', onConsole);
+      const result = await child.webContents.executeJavaScript(`(async()=>{
+        const stage=document.querySelector('.image-preview-stage'),image=stage.querySelector('img');
+        const wait=()=>new Promise(resolve=>setTimeout(resolve,20));
+        const read=()=>{
+          const r=image.getBoundingClientRect(),m=new DOMMatrix(getComputedStyle(image).transform);
+          return {left:r.left,top:r.top,zoom:m.a,panX:m.e,panY:m.f};
+        };
+        const wheel=(deltaY,x,y)=>{
+          const event=new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:x,clientY:y,deltaY});
+          stage.dispatchEvent(event);
+          if(!event.defaultPrevented)throw new Error('Wheel scrolling was not canceled');
+        };
+        let maxDrift=0;
+        for(const rapid of [false,true])for(const position of [{x:.22,y:.18},{x:.88,y:.92}]){
+          const initial=read(),rect=image.getBoundingClientRect();
+          const x=Math.round(rect.left+rect.width*position.x),y=Math.round(rect.top+rect.height*position.y);
+          const point={x:x-initial.left,y:y-initial.top};
+          for(let i=0;i<18;i++){
+            wheel(-120,x,y);
+            if(!rapid){
+              await wait();const r=read();
+              maxDrift=Math.max(maxDrift,Math.hypot(r.left+point.x*r.zoom-x,r.top+point.y*r.zoom-y));
+            }
+          }
+          await wait();const enlarged=read();
+          if(enlarged.zoom!==8)throw new Error('Zoom limit was not reached');
+          maxDrift=Math.max(maxDrift,Math.hypot(enlarged.left+point.x*enlarged.zoom-x,enlarged.top+point.y*enlarged.zoom-y));
+          const beforeZero=JSON.stringify(read());wheel(0,x,y);await wait();
+          if(JSON.stringify(read())!==beforeZero)throw new Error('Horizontal wheel changed the view');
+          for(let i=0;i<18;i++){
+            wheel(120,x+i*7,y-i*5);
+            if(!rapid){
+              await wait();const r=read(),remaining=(r.zoom-1)/(enlarged.zoom-1);
+              if(Math.hypot(r.panX-enlarged.panX*remaining,r.panY-enlarged.panY*remaining)>.1)throw new Error('Zoom-out did not return proportionally to fit');
+            }
+          }
+          await wait();const final=read();
+          if(final.zoom!==1||Math.hypot(final.left-initial.left,final.top-initial.top)>.1)throw new Error('Zoom-out did not restore fitted view');
+        }
+        return {maxDrift,aspect:image.naturalWidth/image.naturalHeight};
+      })()`);
+      assert.ok(result.maxDrift < .1, `cursor drift: ${result.maxDrift}px`);
+      child.webContents.debugger.attach('1.3');
+      try {
+        const point = await child.webContents.executeJavaScript(`(()=>{const r=document.querySelector('.image-preview-stage img').getBoundingClientRect();return {x:r.left+r.width*.25,y:r.top+r.height*.25};})()`);
+        for (const deltaY of [-120, 120]) {
+          await child.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY });
+          await delay(100);
+          const zoom = await child.webContents.executeJavaScript(`new DOMMatrix(getComputedStyle(document.querySelector('.image-preview-stage img')).transform).a`);
+          assert.ok(deltaY < 0 ? zoom > 1 : zoom === 1, 'native wheel changes zoom and returns to fit');
+        }
+      } finally {
+        child.webContents.debugger.detach();
+        child.webContents.removeListener('console-message', onConsole);
+      }
+      assert.equal(passiveWarnings, 0, 'wheel handler must be non-passive');
+      console.log(`PASS: cursor-anchored wheel zoom, rapid input, shifted cursor on zoom-out, native wheel; aspect=${result.aspect}, drift=${result.maxDrift}px`);
+    }
 
     let child = await open();
     let view = code => child.webContents.executeJavaScript(code);
     assert.equal(await view('document.querySelector(".image-preview-stage img").alt'), 'Reference 2');
     assert.equal(await view('document.querySelector(".image-preview-navigation").textContent.includes("上一页")'), true);
     assert.equal(await view('!!document.querySelector(".window-controls, .title-bar")'), false);
+    await verifyWheelZoom(child);
     await view('document.querySelector("[aria-label=放大]").click()');
     await until(() => view('document.querySelector(".image-preview-zoom span").textContent==="125%"'), 'zoom');
     await view('document.querySelector(".image-preview-viewer").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));');
     await until(() => view('document.querySelector(".image-preview-stage img").alt==="Reference 1" && document.querySelector(".image-preview-zoom span").textContent==="100%"'), 'navigation resets zoom');
+    await until(() => view('document.querySelector(".image-preview-stage img").naturalWidth===360'), 'portrait loaded');
+    await verifyWheelZoom(child);
     await view('document.querySelector("[aria-label=放大]").click()');
     await delay(50);
     child.webContents.debugger.attach('1.3');

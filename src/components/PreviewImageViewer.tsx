@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Button} from './ui';
 import {useAppStore} from '../app/store';
 import {desktopUiText} from '../shared/i18n';
+import {zoomImageAt,type ImageView} from '../shared/images/image-zoom';
 import type {AppLanguage} from '../shared/types';
 export type PreviewImage={src:string;alt:string};
 export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigation=true,onBackgroundClick,fitToWindow=false,language:previewLanguage}:{images:PreviewImage[];index:number;onIndex:(index:number)=>void;renderImage?:ReactNode;showNavigation?:boolean;onBackgroundClick?:()=>void;fitToWindow?:boolean;language?:AppLanguage}) {
@@ -10,16 +11,55 @@ export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigat
  const navigationText=navigationLabels[String(language)]??['Previous','Next'];
  const zoomLabels:Record<string,string[]>={'zh-CN':['缩小','放大'],'zh-TW':['縮小','放大'],'ja-JP':['縮小','拡大'],'ko-KR':['축소','확대']};
  const zoomText=zoomLabels[String(language)]??['Zoom out','Zoom in'];
- const [scale,setScale]=useState(1),[pan,setPan]=useState({x:0,y:0});
+ const [{zoom:scale,pan},setView]=useState<ImageView>({zoom:1,pan:{x:0,y:0}});
  const [aspectRatio,setAspectRatio]=useState(1);
- const root=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null),img=useRef<HTMLImageElement>(null),drag=useRef<{x:number;y:number;px:number;py:number}|null>(null);
+ const root=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null),img=useRef<HTMLImageElement>(null),transform=useRef<HTMLDivElement>(null),drag=useRef<{x:number;y:number;px:number;py:number}|null>(null);
  const moved=useRef(false);
  const image=images[index];
- const reset=()=>{setScale(1);setPan({x:0,y:0});};
+ const reset=()=>{setView({zoom:1,pan:{x:0,y:0}});};
  useEffect(()=>{reset();drag.current=null;},[image?.src]);
  useEffect(()=>{root.current?.focus({preventScroll:true});},[]);
+ useEffect(()=>{
+  const viewport=stage.current;
+  if(!viewport)return;
+  const handleWheel=(event:WheelEvent)=>{
+   event.preventDefault();
+   if(event.deltaY===0)return;
+   const frame=transform.current??img.current;
+   if(!frame)return;
+   const rect=frame.getBoundingClientRect();
+   const matrix=new DOMMatrix(getComputedStyle(frame).transform);
+   // Recover the fitted top-left from the rendered translation. Both reads
+   // describe the same DOM frame, including fractional pixels at Windows DPI.
+   const anchor={
+    x:event.clientX-rect.left+matrix.e,
+    y:event.clientY-rect.top+matrix.f,
+   };
+   setView(view=>zoomImageAt(view,anchor,event.deltaY<0?1.16:1/1.16));
+  };
+  // Match the main viewer: a non-passive listener can cancel native scrolling.
+  viewport.addEventListener('wheel',handleWheel,{passive:false});
+  return ()=>viewport.removeEventListener('wheel',handleWheel);
+ },[]);
  function move(delta:number){const next=index+delta;if(next>=0&&next<images.length)onIndex(next);}
- function zoom(next:number){setScale(Math.min(8,Math.max(1,next)));setPan({x:0,y:0});}
+ function zoom(factor:number){
+  const frame=transform.current??img.current;
+  if(frame)setView(view=>zoomImageAt(view,{x:frame.offsetWidth/2,y:frame.offsetHeight/2},factor));
+ }
+ function clampPan(nextPan:{x:number;y:number},zoom:number){
+  const frame=transform.current??img.current,viewport=stage.current;
+  if(!frame||!viewport)return nextPan;
+  const baseLeft=(viewport.clientWidth-frame.offsetWidth)/2;
+  const baseTop=(viewport.clientHeight-frame.offsetHeight)/2;
+  const scaledWidth=frame.offsetWidth*zoom,scaledHeight=frame.offsetHeight*zoom;
+  const minX=Math.min(frame.offsetWidth-scaledWidth,viewport.clientWidth-baseLeft-scaledWidth);
+  const minY=Math.min(frame.offsetHeight-scaledHeight,viewport.clientHeight-baseTop-scaledHeight);
+  const maxX=Math.max(0,-baseLeft),maxY=Math.max(0,-baseTop);
+  return {
+   x:Math.max(minX,Math.min(maxX,nextPan.x)),
+   y:Math.max(minY,Math.min(maxY,nextPan.y)),
+  };
+ }
  return <div ref={root} className="image-preview-viewer" tabIndex={0} onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();if(moved.current){moved.current=false;return;}if(e.target===stage.current)onBackgroundClick?.();}} onKeyDown={e=>{
   if((e.target as HTMLElement).closest('input,textarea,[contenteditable="true"]'))return;
   const delta=e.key==='ArrowRight'||e.key==='ArrowDown'?1:e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:0;
@@ -27,11 +67,11 @@ export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigat
  }}>
  <div className={`image-preview-controls${fitToWindow?' image-preview-controls-stacked':''}`}>
   {showNavigation&&<div className="image-preview-navigation"><Button disabled={index<=0} onClick={()=>move(-1)}>{navigationText[0]}</Button><span>{index+1} / {images.length}</span><Button disabled={index+1>=images.length} onClick={()=>move(1)}>{navigationText[1]}</Button></div>}
-  <div className="image-preview-zoom"><Button aria-label={zoomText[0]} disabled={scale<=1} onClick={()=>zoom(scale/1.25)}>−</Button><span>{Math.round(scale*100)}%</span><Button aria-label={zoomText[1]} disabled={scale>=8} onClick={()=>zoom(scale*1.25)}>+</Button>{!fitToWindow&&<Button onClick={reset}>{desktopUiText(language,'viewer.reset')}</Button>}</div>
+  <div className="image-preview-zoom"><Button aria-label={zoomText[0]} disabled={scale<=1} onClick={()=>zoom(1/1.25)}>−</Button><span>{Math.round(scale*100)}%</span><Button aria-label={zoomText[1]} disabled={scale>=8} onClick={()=>zoom(1.25)}>+</Button>{!fitToWindow&&<Button onClick={reset}>{desktopUiText(language,'viewer.reset')}</Button>}</div>
  </div>
- <div ref={stage} className="image-preview-stage" style={{cursor:scale>1?'grab':'default'}} onWheel={e=>{e.preventDefault();zoom(scale*(e.deltaY<0?1.16:1/1.16));}} onPointerDown={e=>{
+ <div ref={stage} className="image-preview-stage" style={{cursor:scale>1?'grab':'default'}} onPointerDown={e=>{
   moved.current=false;root.current?.focus({preventScroll:true});if(scale<=1||e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,px:pan.x,py:pan.y};
- }} onPointerMove={e=>{const element=img.current??stage.current?.querySelector("img");if(!drag.current||!element||!stage.current)return;const d=drag.current; if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)moved.current=true; const maxX=Math.max(0,(element.offsetWidth*scale-stage.current.clientWidth)/2),maxY=Math.max(0,(element.offsetHeight*scale-stage.current.clientHeight)/2);setPan({x:Math.max(-maxX,Math.min(maxX,d.px+e.clientX-d.x)),y:Math.max(-maxY,Math.min(maxY,d.py+e.clientY-d.y))});}} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
- {renderImage?<div className="image-preview-transform" style={{transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}} onDragStart={e=>e.preventDefault()}>{renderImage}</div>:image&&<img ref={img} src={image.src} alt={image.alt} draggable={false} onLoad={event=>{const image=event.currentTarget;if(image.naturalHeight)setAspectRatio(image.naturalWidth/image.naturalHeight);}} style={{width:fitToWindow?`min(100vw, ${100*aspectRatio}dvh)`:undefined,transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}}/>}
+ }} onPointerMove={e=>{if(!drag.current)return;const d=drag.current; if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)moved.current=true; const nextPan={x:d.px+e.clientX-d.x,y:d.py+e.clientY-d.y};setView(view=>({...view,pan:clampPan(nextPan,view.zoom)}));}} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
+ {renderImage?<div ref={transform} className="image-preview-transform" style={{transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}} onDragStart={e=>e.preventDefault()}>{renderImage}</div>:image&&<img ref={img} src={image.src} alt={image.alt} draggable={false} onLoad={event=>{const image=event.currentTarget;if(image.naturalHeight)setAspectRatio(image.naturalWidth/image.naturalHeight);}} style={{width:fitToWindow?`min(100vw, ${100*aspectRatio}dvh)`:undefined,transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}}/>}
  </div></div>;
 }
