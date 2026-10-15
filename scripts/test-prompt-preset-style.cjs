@@ -22,7 +22,7 @@ if (!process.versions.electron) {
           import { useAppStore } from '${root}/src/app/store.ts';
           import { DEFAULT_PARAMS } from '${root}/src/shared/types.ts';
           let settings = {language:'zh-CN',positivePromptPresets:[],stylePromptPresetGroups:['Default','画师风格','特殊词'],stylePromptPresets:[
-            {id:'style-1',name:'柔和插画',prompt:'soft lighting, pastel colors',group:'画师风格',createdAt:'2026-09-30T00:00:00Z',previewImages:[]},
+            {id:'style-1',name:'柔和插画',prompt:'// style note\\n// another note\\nsoft lighting, pastel colors',group:'画师风格',createdAt:'2026-09-30T00:00:00Z',previewImages:[]},
             {id:'style-2',name:'质量词',prompt:'highres, best quality',group:'特殊词',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}
           ]};
           let imageSerial=0;
@@ -107,21 +107,35 @@ if (!process.versions.electron) {
             click('风格预设');await wait();
             const stars=()=>[...document.querySelectorAll('.preset-manager-rating-star')];
             const checkRating=score=>{
-              check(stars().length===5,'Style rating must have five stars');
-              check(document.querySelector('.preset-manager-rating').getAttribute('aria-label')==='风格评分: '+score+'/5','Rating label is incorrect');
+              check(stars().length===3,'Style rating must have three stars');
+              check(document.querySelector('.preset-manager-rating').getAttribute('aria-label')==='画风拟合程度: '+score+'/3','Rating label is incorrect');
               check(stars().filter(star=>star.classList.contains('is-filled')).length===score,'Filled star count is incorrect');
               check(stars().filter(star=>star.getAttribute('aria-pressed')==='true').length===(score?1:0),'Selected score is inaccessible');
             };
             const rate=async score=>{flushSync(()=>stars()[score-1].click());await wait();};
+            const moons=()=>[...document.querySelectorAll('.preset-manager-rating-moon')];
+            const checkMoons=score=>{
+              check(moons().length===3,'Style rating must have three moons');
+              check(moons()[0].parentElement.getAttribute('aria-label')==='画风审美: '+score+'/3','Moon rating label is incorrect');
+              check(moons().filter(moon=>moon.classList.contains('is-filled')).length===score,'Filled moon count is incorrect');
+              check(moons().filter(moon=>moon.getAttribute('aria-pressed')==='true').length===(score?1:0),'Moon score is inaccessible');
+            };
+            const rateMoons=async score=>{flushSync(()=>moons()[score-1].click());await wait();};
             checkRating(0);
+            checkMoons(0);
             await new Promise(resolve=>setTimeout(resolve,300));
             const heading=document.querySelector('.preset-manager-detail-content > header h3').getBoundingClientRect();
             const rating=document.querySelector('.preset-manager-rating').getBoundingClientRect();
             check(Math.abs(rating.left-heading.left)<2&&rating.top>=heading.bottom&&rating.height<=22,'Compact rating must be below the style name');
             await rate(3);checkRating(3);
             check(settings.stylePromptPresets[0].rating===3,'Rating was not persisted');
-            failNextSetting=true;await rate(4);checkRating(3);
+            failNextSetting=true;await rate(2);checkRating(3);
             check(document.querySelector('[role="status"]').textContent.includes('Rating save failed'),'Failed rating save was not reported');
+            await rateMoons(2);checkMoons(2);checkRating(3);
+            check(settings.stylePromptPresets[0].aestheticRating===2,'Moon rating was not persisted');
+            failNextSetting=true;await rateMoons(3);checkMoons(2);checkRating(3);
+            await rateMoons(2);checkMoons(0);checkRating(3);
+            await rateMoons(2);checkMoons(2);
             await rate(3);checkRating(0);
             await rate(3);checkRating(3);
             const groupHeader=name=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent===name);
@@ -134,9 +148,19 @@ if (!process.versions.electron) {
             window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
             click('风格预设');await wait();
             checkRating(3);
+            checkMoons(2);
             check(['默认分组','画师风格','特殊词'].every(name=>!groupExpanded(name)),'Reopening changed collapsed groups');
             setInput(document.querySelector('.positive-preset-toolbar input'),'highres');await wait();
             check(groupExpanded('特殊词')&&!groupExpanded('默认分组')&&!groupExpanded('画师风格'),'Search expanded groups without matches');
+            flushSync(()=>groupHeader('特殊词').click());await wait();
+            check(!groupExpanded('特殊词')&&!document.querySelector('.preset-manager-list-item'),'Search results cannot be collapsed');
+            settings={...settings};await useAppStore.getState().refreshSettings();await wait();
+            check(!groupExpanded('特殊词'),'Settings refresh reopened collapsed search results');
+            flushSync(()=>groupHeader('特殊词').click());await wait();
+            check(groupExpanded('特殊词')&&document.querySelectorAll('.preset-manager-list-item').length===1,'Collapsed search results cannot be reopened');
+            flushSync(()=>groupHeader('特殊词').click());await wait();
+            setInput(document.querySelector('.positive-preset-toolbar input'),'best');await wait();
+            check(groupExpanded('特殊词'),'Changed search criteria must reveal matching groups');
             setInput(document.querySelector('.positive-preset-toolbar input'),'');await wait();
             check(['默认分组','画师风格','特殊词'].every(name=>!groupExpanded(name)),'Clearing search did not restore collapsed groups');
             flushSync(()=>groupHeader('特殊词').click());await wait();
@@ -146,12 +170,14 @@ if (!process.versions.electron) {
             flushSync(()=>groupHeader('画师风格').click());await wait();
             const selectStyle=async name=>{flushSync(()=>[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.querySelector('strong').textContent===name).click());await wait();};
             await selectStyle('质量词');checkRating(0);
-            await rate(5);checkRating(5);
-            await selectStyle('柔和插画');checkRating(3);
+            checkMoons(0);
+            await rate(3);checkRating(3);
+            await rateMoons(3);checkMoons(3);
+            await selectStyle('柔和插画');checkRating(3);checkMoons(2);
             await rate(1);checkRating(1);
             await rate(1);checkRating(0);
             await rate(3);checkRating(3);
-            check(settings.stylePromptPresets[1].rating===5,'Rating leaked between presets');
+            check(settings.stylePromptPresets[1].rating===3&&settings.stylePromptPresets[1].aestheticRating===3,'Rating leaked between presets');
             check([...document.querySelectorAll('[role="tab"]')].map(tab=>tab.textContent.trim()).join('|')==='风格预设|提示词预设','Tab order incorrect');
             check(document.querySelector('[role="tab"]').getAttribute('aria-selected')==='true','Style entry opened wrong tab');
             check(document.querySelector('.positive-preset-images').getBoundingClientRect().top < document.querySelector('.positive-preset-prompt-preview').getBoundingClientRect().top,'Reference images must precede style');
@@ -159,17 +185,20 @@ if (!process.versions.electron) {
             const before=useAppStore.getState().params;
             click('应用风格');await wait();
             check(useAppStore.getState().params.stylePrompt==='soft lighting, pastel colors','Style apply incorrect');
+            check(settings.stylePromptPresets.find(preset=>preset.id==='style-1').prompt==='// style note\\n// another note\\nsoft lighting, pastel colors','Applying a style removed comments from the saved preset');
             check(useAppStore.getState().params.positivePrompt===before.positivePrompt&&useAppStore.getState().params.negativePrompt===before.negativePrompt,'Style apply modified other prompts');
             click('风格预设');await wait();click('手动新建');await wait();check(read('风格提示词')==='','New style should be blank');
             write('风格提示词','manual standalone style');click('保存');await wait();
             check(settings.stylePromptPresets[0].prompt==='manual standalone style','Style creation not saved in style storage');
             checkRating(0);
+            checkMoons(0);
             check(settings.positivePromptPresets.length===2,'Style creation modified prompt presets');
             click('保存当前风格');await wait();check(read('风格提示词')==='soft lighting, pastel colors','Save current style did not capture main style');
             write('风格提示词','saved standalone style');click('保存');await wait();
-            await rate(4);checkRating(4);
+            await rate(2);checkRating(2);
+            await rateMoons(3);checkMoons(3);
             click('编辑');await wait();write('风格提示词','edited standalone style');click('保存');await wait();
-            checkRating(4);
+            checkRating(2);checkMoons(3);
             check(settings.stylePromptPresets[0].prompt==='edited standalone style','Style edit lost prompt');
             click('创建分组');await wait();
             const createButton=[...document.querySelectorAll('.preset-manager-group-actions button')].find(button=>button.textContent.trim()==='创建分组');
@@ -191,7 +220,7 @@ if (!process.versions.electron) {
             flushSync(()=>[...renamed.querySelectorAll('button')].find(button=>button.textContent.trim()==='删除').click());await wait();
             document.querySelector('[data-result="confirm"]').click();await wait();
             check(settings.stylePromptPresets[0].group==='Default'&&!settings.stylePromptPresetGroups.includes('改名分组'),'Delete group must preserve presets in Default');
-            checkRating(4);
+            checkRating(2);checkMoons(3);
             await new Promise(resolve=>setTimeout(resolve,150));
             click('添加图片');await wait();
             const styleId=settings.stylePromptPresets[0].id;
@@ -200,7 +229,7 @@ if (!process.versions.electron) {
             check(![...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='从历史记录选择'),'History picker button should be removed');
             click('添加图片');await wait();
             check(settings.stylePromptPresets[0].previewImages.length===2&&imageCalls.at(-1)[0]==='import'&&imageCalls.at(-1)[1]===styleId,'Adding multiple references failed');
-            checkRating(4);
+            checkRating(2);checkMoons(3);
             document.querySelector('.preset-manager-image-reveal').click();await wait();
             const referenceDirectory=settings.stylePromptPresets[0].previewImages[0].filePath.split('/').slice(0,-1).join('/');
             check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===referenceDirectory,'Explorer does not open the shared reference directory');
@@ -209,12 +238,12 @@ if (!process.versions.electron) {
             flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
             check(!document.querySelector('.preset-manager-rating')&&settings.positivePromptPresets.every(preset=>!('rating' in preset)),'Style rating leaked into prompt presets');
             click('风格预设');await wait();check(document.querySelector('.positive-preset-detail h3').textContent===settings.stylePromptPresets[0].name,'Tab switch lost selection');
-            checkRating(4);
+            checkRating(2);checkMoons(3);
             const apply=document.querySelector('.preset-manager-apply-bar').getBoundingClientRect(),modal=document.querySelector('.positive-preset-modal').getBoundingClientRect();
             check(apply.bottom<=modal.bottom,'Apply button is outside dialog viewport');
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
             click('管理分组');await wait();
-            return 'PASS: five-star ratings default to zero, persist, clear, isolate presets, survive edits/groups/images/reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
+            return 'PASS: three stars and three moons persist independently, clear, isolate presets, survive edits/groups/images/reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
           };
           window.runRatingFilterTests=async()=>{
             const choose=async(selector,value,expectedOptions)=>{
@@ -227,7 +256,9 @@ if (!process.versions.electron) {
               flushSync(()=>options.find(option=>option.textContent.trim()===value).click());await wait();
             };
             const compare=value=>choose('.preset-manager-rating-comparison',value,['=','≥','≤']);
-            const score=value=>choose('.preset-manager-rating-value',value,['all','5','4','3','2','1','0']);
+            const score=value=>choose('.preset-manager-rating-value',value,['3','2','1','0']);
+            const compareMoons=value=>choose('.preset-manager-aesthetic-comparison',value,['=','≥','≤']);
+            const moonScore=value=>choose('.preset-manager-aesthetic-value',value,['3','2','1','0']);
             const names=()=>[...document.querySelectorAll('.preset-manager-list-item .positive-preset-list-copy strong')].map(item=>item.textContent).sort();
             const expectedNames=presets=>presets.map(preset=>preset.name).sort();
             const expectResults=presets=>{
@@ -241,23 +272,50 @@ if (!process.versions.electron) {
             const zero=settings.stylePromptPresets.find(preset=>preset.rating===0);
             settings={...settings,stylePromptPresets:settings.stylePromptPresets.map(preset=>preset.id===zero.id?{...preset,rating:undefined}:preset)};
             await useAppStore.getState().refreshSettings();await wait();
-            check(document.querySelector('.preset-manager-rating-comparison .select-menu-value').textContent==='='&&document.querySelector('.preset-manager-rating-value .select-menu-value').textContent==='all','Rating filters have incorrect defaults');
+            check(document.querySelectorAll('.preset-manager-rating-filter > .select-menu-trigger').length===4,'Two dimensions require four dropdowns');
+            for(const dimension of ['rating','aesthetic']){
+              check(document.querySelector('.preset-manager-'+dimension+'-comparison .select-menu-value').textContent==='≥'&&document.querySelector('.preset-manager-'+dimension+'-value .select-menu-value').textContent==='0','Rating filters must default to ≥ 0');
+            }
+            const matches=(rating,operator,value)=>operator==='='?rating===Number(value):operator==='≥'?rating>=Number(value):rating<=Number(value);
             for(const operator of ['=','≥','≤']){
               await compare(operator);
-              for(const value of ['all','5','4','3','2','1','0']){
+              for(const value of ['3','2','1','0']){
                 await score(value);
-                expectResults(settings.stylePromptPresets.filter(preset=>value==='all'||(operator==='='?(preset.rating??0)===Number(value):operator==='≥'?(preset.rating??0)>=Number(value):(preset.rating??0)<=Number(value))));
+                for(const moonOperator of ['=','≥','≤']){
+                  await compareMoons(moonOperator);
+                  for(const moonValue of ['3','2','1','0']){
+                    await moonScore(moonValue);
+                    expectResults(settings.stylePromptPresets.filter(preset=>matches(preset.rating??0,operator,value)&&matches(preset.aestheticRating??0,moonOperator,moonValue)));
+                  }
+                }
               }
             }
-            await compare('≥');await score('5');
+            await compare('≥');await score('3');await compareMoons('≥');await moonScore('3');
+            const matchingGroup=()=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent==='特殊词');
+            flushSync(()=>matchingGroup().click());await wait();
+            check(matchingGroup().getAttribute('aria-expanded')==='false'&&names().length===0,'Rating-filtered group cannot be collapsed');
+            settings={...settings};await useAppStore.getState().refreshSettings();await wait();
+            check(matchingGroup().getAttribute('aria-expanded')==='false','Settings refresh reopened a collapsed rating-filtered group');
+            flushSync(()=>matchingGroup().click());await wait();
+            expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
+            flushSync(()=>matchingGroup().click());await wait();
+            await moonScore('2');
+            check(matchingGroup().getAttribute('aria-expanded')==='true','Changed moon criteria did not reveal matching groups');
+            flushSync(()=>matchingGroup().click());await wait();
+            await score('2');
+            check(matchingGroup().getAttribute('aria-expanded')==='true','Changed star criteria did not reveal matching groups');
+            await score('3');await moonScore('3');
             const search=document.querySelector('.positive-preset-toolbar input');
             setInput(search,'highres');await wait();
             expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
             setInput(search,'soft');await wait();expectResults([]);
             setInput(search,'');await wait();
             flushSync(()=>document.querySelector('.preset-manager-list-item').click());await wait();
-            flushSync(()=>document.querySelectorAll('.preset-manager-rating-star')[3].click());await wait();expectResults([]);
-            flushSync(()=>document.querySelectorAll('.preset-manager-rating-star')[4].click());await wait();
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-star')[1].click());await wait();expectResults([]);
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-star')[2].click());await wait();
+            expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-moon')[1].click());await wait();expectResults([]);
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-moon')[2].click());await wait();
             expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
             flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();
             check(!document.querySelector('.preset-manager-rating-filter'),'Prompt presets expose style rating filters');
@@ -267,12 +325,16 @@ if (!process.versions.electron) {
             window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
             click('风格预设');await wait();
             expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
-            await compare('=');await score('all');
+            await compare('≥');await score('0');await compareMoons('≥');await moonScore('0');
             flushSync(()=>[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.querySelector('strong').textContent===settings.stylePromptPresets[0].name).click());await wait();
             const filter=document.querySelector('.preset-manager-rating-filter').getBoundingClientRect();
             const searchBox=document.querySelector('.positive-preset-toolbar > label').getBoundingClientRect();
             check(filter.right<searchBox.left&&Math.abs(filter.top-searchBox.top)<2,'Rating filters must be directly left of search');
-            return 'PASS: all 21 rating comparisons, legacy zero scores, group counts, combined search, immediate rating changes, prompt isolation and filter state on reopen';
+            for(const item of document.querySelectorAll('.preset-manager-list-item')){
+              const preset=settings.stylePromptPresets.find(preset=>preset.name===item.querySelector('strong').textContent);
+              check(item.querySelector('.preset-manager-list-rating').textContent===(preset.rating??0)+'|'+(preset.aestheticRating??0),'List must display stars|moons');
+            }
+            return 'PASS: all 144 combined star/moon filter conditions; filtered groups collapse/reopen and survive refresh; changed criteria reveal matches; default ≥ 0, paired scores, combined search, immediate rating changes, prompt isolation and reopen';
           };
           window.runStyleCleanup=async()=>{
             const id=settings.stylePromptPresets[0].id,count=settings.stylePromptPresets.length;
@@ -301,7 +363,7 @@ if (!process.versions.electron) {
   app.setPath('userData', process.argv[3]);
   app.whenReady().then(async () => {
     const win = new BrowserWindow({ show: false, width: 1385, height: 900, webPreferences: { sandbox: true, backgroundThrottling: false, offscreen: true } });
-    const timeout = setTimeout(() => app.exit(1), 30000);
+    const timeout = setTimeout(() => app.exit(1), 60000);
     let code = 0;
     try {
       await win.loadFile(process.argv[2]);

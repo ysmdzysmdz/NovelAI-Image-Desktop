@@ -3,10 +3,30 @@ import {
   defaultPositivePromptPresetName,
   positivePromptPresetStorageId,
   samePositivePromptPreset,
+  stripStylePresetCommentLines,
   uniquePositivePromptPresetName,
 } from "./positive-prompt-presets";
 
 describe("positive prompt presets", () => {
+  it("omits complete // lines when applying a style preset", () => {
+    expect(stripStylePresetCommentLines("// note\n// another note\nartist:a\n// disabled tags\nsoft lighting\n// final note"))
+      .toBe("artist:a\nsoft lighting\n");
+  });
+
+  it("preserves retained lines, inline slashes, weights, spacing and line endings", () => {
+    const prompt = "  1.2::artist:a::, day/night, https://example.com // inline\r\n\r\nsoft lighting\rblue eyes\u2028solo\u2029";
+    expect(stripStylePresetCommentLines(prompt)).toBe(prompt);
+    expect(stripStylePresetCommentLines("// note\r\nartist:a\r\n// disabled\r\nsoft lighting"))
+      .toBe("artist:a\r\nsoft lighting");
+    expect(stripStylePresetCommentLines("// note\rartist:a\u2028// disabled\u2029soft lighting"))
+      .toBe("artist:a\u2028soft lighting");
+  });
+
+  it("applies an empty style when all lines are comments", () => {
+    expect(stripStylePresetCommentLines("// note\r\n// another note")).toBe("");
+    expect(stripStylePresetCommentLines("")).toBe("");
+  });
+
   it("derives a compact default name without changing Danbooru punctuation", () => {
     expect(defaultPositivePromptPresetName("  1girl, cinematic lighting, masterpiece  "))
       .toBe("1girl, cinematic lighting");

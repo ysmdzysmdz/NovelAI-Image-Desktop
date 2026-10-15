@@ -863,8 +863,12 @@ export interface StylePromptPreset {
   id: string;
   name: string;
   prompt: string;
-  /** Whole-star score from 0 to 5. Legacy presets default to 0. */
+  /** Style fidelity: 0 unrated, 1 poor, 2 good, 3 excellent. */
   rating?: number;
+  /** Personal aesthetic preference, using the same 0–3 scale. */
+  aestheticRating?: number;
+  /** Missing on legacy five-star ratings; version 2 uses two 0–3 dimensions. */
+  ratingVersion?: 2;
   /** Stable user-created folder name. Legacy presets are migrated to Default. */
   group: string;
   createdAt: string;

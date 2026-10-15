@@ -33,7 +33,7 @@ function legacyFile() {
 it("migrates metadata and empty groups on first read and removes preset fields from main configuration", async () => {
   legacyFile();
   const store = await import("./store");
-  expect(store.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0 }]);
+  expect(store.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, ratingVersion: 2 }]);
   expect(store.getSettings().positivePromptPresets).toEqual([prompt]);
   const library = JSON.parse(fs.readFileSync(libraryFile(), "utf8"));
   expect(library).toMatchObject({ version: 1, stylePromptPresets: [style], positivePromptPresets: [prompt], stylePromptPresetGroups: ["Default", "Custom", "Empty group"] });
@@ -43,25 +43,39 @@ it("migrates metadata and empty groups on first read and removes preset fields f
   expect(fs.existsSync(`${configFile()}.bak`)).toBe(true);
   vi.resetModules();
   const restarted = await import("./store");
-  expect(restarted.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0 }]);
+  expect(restarted.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, ratingVersion: 2 }]);
   expect(restarted.getSettings().positivePromptPresets).toEqual([prompt]);
 });
 
 it("normalizes legacy ratings and retains saved scores after a restart", async () => {
-  const ratings = [undefined, null, -2, 2.6, 9, "4", 4];
+  const ratings = [undefined, null, -2, 1, 2, 3, 4, 5, 2.6, 9, "4"];
   fs.writeFileSync(configFile(), JSON.stringify({ settings: {
     stylePromptPresets: ratings.map((rating, index) => ({ ...style, id: `style-${index}`, rating })),
   } }));
   const store = await import("./store");
-  expect(store.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([0, 0, 0, 3, 5, 0, 4]);
-  store.setSetting("stylePromptPresets", [{ ...style, rating: 5 }]);
-  expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).stylePromptPresets[0].rating).toBe(5);
+  expect(store.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([0, 0, 0, 1, 1, 1, 2, 3, 1, 3, 0]);
+  expect(store.getSettings().stylePromptPresets.every(preset => preset.aestheticRating === 0 && preset.ratingVersion === 2)).toBe(true);
+  store.setSetting("stylePromptPresets", [{ ...style, rating: 3, aestheticRating: 2, ratingVersion: 2 }]);
+  expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, ratingVersion: 2 });
   vi.resetModules();
   const restarted = await import("./store");
-  expect(restarted.getSettings().stylePromptPresets[0].rating).toBe(5);
-  restarted.setSetting("stylePromptPresets", [{ ...style, rating: 0 }]);
+  expect(restarted.getSettings().stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, ratingVersion: 2 });
+  restarted.setSetting("stylePromptPresets", [{ ...restarted.getSettings().stylePromptPresets[0], rating: 0 }]);
   vi.resetModules();
-  expect((await import("./store")).getSettings().stylePromptPresets[0].rating).toBe(0);
+  expect((await import("./store")).getSettings().stylePromptPresets[0]).toMatchObject({ rating: 0, aestheticRating: 2 });
+});
+
+it("migrates five-star scores from a standalone library once and keeps both dimensions after unrelated saves", async () => {
+  fs.mkdirSync(libraryRoot(), { recursive: true });
+  fs.writeFileSync(libraryFile(), JSON.stringify({ version: 1, stylePromptPresetGroups: ["Default"],
+    positivePromptPresets: [], stylePromptPresets: [1, 2, 3, 4, 5].map(rating => ({ ...style, id: `style-${rating}`, rating })) }));
+  const store = await import("./store");
+  expect(store.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([1, 1, 1, 2, 3]);
+  store.setSetting("fontFamily", "Saved after migration");
+  vi.resetModules();
+  const restarted = await import("./store");
+  expect(restarted.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([1, 1, 1, 2, 3]);
+  expect(restarted.getSettings().stylePromptPresets.every(preset => preset.aestheticRating === 0 && preset.ratingVersion === 2)).toBe(true);
 });
 
 it("keeps presets without images and persists later edits only in the library", async () => {

@@ -12602,6 +12602,11 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
 }
+/* Fit the shared 5px scrollbar inside the existing 12px end spacing. */
+.preset-manager-style .positive-preset-list {
+  scrollbar-gutter: stable;
+  padding-inline-end: 7px;
+}
 .positive-preset-list .preset-manager-list-item {
   width: 100%;
   min-width: 0;
@@ -12644,7 +12649,10 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
 .positive-preset-list-copy strong { font-size: 13px; }
 .positive-preset-list-copy small { color: var(--text-secondary); font-size: 11px; }
 .positive-preset-list-meta { display: grid; justify-items: end; gap: 4px; }
-.preset-manager-list-rating { color: #dc2626; font-size: 13px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; }
+.preset-manager-list-rating { font-size: 13px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; }
+.preset-manager-list-rating-stars { color: #FF7A7A; }
+.preset-manager-list-rating-separator { color: #7AFF7A; }
+.preset-manager-list-rating-moons { color: #7A7AFF; }
 .positive-preset-list-count {
   display: flex;
   align-items: center;
@@ -14250,6 +14258,7 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-panel > .positive-preset-toolbar { flex: 0 0 auto; }
 .preset-manager-style .positive-preset-toolbar { grid-template-columns: minmax(max-content, 1fr) minmax(220px, 560px) minmax(0, 1fr); }
 .preset-manager-rating-filter { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.preset-manager-rating-filter > .ui-icon { flex-shrink: 0; color: var(--text-secondary); }
 .preset-manager-rating-filter > .select-menu-trigger { width: 60px; min-width: 60px; min-height: 36px; padding: 0 8px; gap: 6px; }
 .preset-manager-rating-filter .select-menu-chevron { display: none; }
 .preset-manager-rating-filter .select-menu-value { text-align: center; }
@@ -14287,17 +14296,19 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-move > span { white-space: nowrap; }
 .preset-manager-move > .select-menu-trigger { min-width: 150px; width: 180px; }
 .preset-manager-detail-content > header { flex-shrink: 0; flex-wrap: wrap; }
+.preset-manager-ratings { display: flex; align-items: center; gap: 12px; justify-self: start; }
 .preset-manager-rating { display: flex; align-items: center; justify-self: start; flex-shrink: 0; gap: 2px; }
-.preset-manager-rating .preset-manager-rating-star {
+.preset-manager-rating .preset-manager-rating-button {
   display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; padding: 2px; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text-muted); cursor: pointer;
 }
-.preset-manager-rating-star svg { width: 18px; height: 18px; }
-.preset-manager-rating .preset-manager-rating-star.is-filled { color: var(--warning, #c99320); }
-.preset-manager-rating .preset-manager-rating-star:hover:not(:disabled) { background: var(--bg-hover); }
-.preset-manager-rating .preset-manager-rating-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.preset-manager-rating .preset-manager-rating-star:disabled { opacity: .6; cursor: default; }
+.preset-manager-rating-button svg { width: 18px; height: 18px; }
+.preset-manager-rating .preset-manager-rating-star.is-filled { color: #FF7A7A; }
+.preset-manager-rating .preset-manager-rating-moon.is-filled { color: #7A7AFF; }
+.preset-manager-rating .preset-manager-rating-button:hover:not(:disabled) { background: var(--bg-hover); }
+.preset-manager-rating .preset-manager-rating-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.preset-manager-rating .preset-manager-rating-button:disabled { opacity: .6; cursor: default; }
 .preset-manager-modal .positive-preset-detail { overflow: hidden; }
 .preset-manager-detail-content { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; flex: 1; overflow: auto; }
 .preset-manager-apply-bar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 10px; flex-shrink: 0; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }

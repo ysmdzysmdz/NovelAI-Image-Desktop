@@ -3,7 +3,7 @@ import path from "node:path";
 import type { AppSettings, PositivePromptPreset, StylePromptPreset, StylePromptPreviewImage } from "../../src/shared/types";
 import { atomicWriteFileSync, rotateBackupsSync } from "./atomic-json-file";
 import { toLocalMediaUrl } from "./local-media-protocol";
-import { normalizeStylePresetRating } from "../../src/shared/style-preset-rating";
+import { normalizeStylePresetRatings } from "../../src/shared/style-preset-rating";
 
 export const PRESET_LIBRARY_NAME = "presets.json";
 export const PRESET_LIBRARY_KEYS = ["stylePromptPresets", "stylePromptPresetGroups", "positivePromptPresets"] as const;
@@ -42,7 +42,7 @@ function parseLibrary(raw: string, root: string): PresetLibrary {
   return {
     stylePromptPresetGroups: library.stylePromptPresetGroups,
     stylePromptPresets: library.stylePromptPresets.filter(preset => preset && typeof preset.id === "string")
-      .map(preset => ({ ...preset, previewImages: hydrate(preset.previewImages, preset.id) })),
+      .map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), previewImages: hydrate(preset.previewImages, preset.id) })),
     positivePromptPresets: library.positivePromptPresets.filter(preset => preset && typeof preset.id === "string")
       .map(preset => ({ ...preset, previewImages: hydrate(preset.previewImages, `positive-prompt-${preset.id}`) })),
   };
@@ -106,7 +106,7 @@ export function preparePresetLibraryWrite(settings: AppSettings) {
     const library: StoredLibrary = {
       version: 1,
       stylePromptPresetGroups: settings.stylePromptPresetGroups,
-      stylePromptPresets: settings.stylePromptPresets.map(preset => ({ ...preset, rating: normalizeStylePresetRating(preset.rating), previewImages: storeImages(preset.previewImages, preset.id) })),
+      stylePromptPresets: settings.stylePromptPresets.map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), previewImages: storeImages(preset.previewImages, preset.id) })),
       positivePromptPresets: settings.positivePromptPresets.map(preset => ({ ...preset, previewImages: storeImages(preset.previewImages, `positive-prompt-${preset.id}`) })),
     };
     const raw = JSON.stringify(library, null, 2);
