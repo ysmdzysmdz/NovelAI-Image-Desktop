@@ -70,6 +70,25 @@ it("round-trips all three prompts and reference images through the actual backup
   expect(restored[1]).toMatchObject({ prompt: "", negativePrompt: "", stylePrompt: "artist:a, soft light" });
 });
 
+it("round-trips style ratings and defaults legacy backup entries to zero", async () => {
+  const store = await import("./store");
+  const base = { name: "Rated style", prompt: "watercolor", group: "Default", createdAt: "2026-09-30T00:00:00.000Z", previewImages: [] };
+  store.setSetting("stylePromptPresets", [
+    { ...base, id: "rated", rating: 4 },
+    { ...base, id: "legacy", name: "Legacy style" },
+  ]);
+  const { zip } = await exported();
+  const payload = JSON.parse(await zip.file("data/prompt-presets.json")!.async("string"));
+  expect(payload.stylePromptPresets.map((preset: { rating: number }) => preset.rating)).toEqual([4, 0]);
+  delete payload.stylePromptPresets[1].rating;
+  zip.file("data/prompt-presets.json", JSON.stringify(payload));
+  const file = path.join(env.root, "ratings.naisbackup");
+  fs.writeFileSync(file, await zip.generateAsync({ type: "nodebuffer" }));
+  store.setSetting("stylePromptPresets", []);
+  await restore(file);
+  expect(store.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([4, 0]);
+});
+
 it("preserves same-name/id presets with different styles and does not duplicate a repeat import", async () => {
   const store = await import("./store");
   store.setSetting("positivePromptPresets", [preset()]);

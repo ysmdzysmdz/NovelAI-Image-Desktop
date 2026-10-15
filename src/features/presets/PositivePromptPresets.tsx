@@ -23,6 +23,7 @@ import {
   uniquePositivePromptPresetName,
 } from "./positive-prompt-presets";
 import { useAppStore } from "../../app/store";
+import { StylePresetRating } from "./StylePresetRating";
 import type {
   AppLanguage,
   PositivePromptPreset,
@@ -30,7 +31,15 @@ import type {
 } from "../../shared/types";
 
 type PresetKind = "style" | "prompt";
-type ManagedPreset = PositivePromptPreset & { group?: string };
+type RatingComparison = "=" | "≥" | "≤";
+type ManagedPreset = PositivePromptPreset & { group?: string; rating?: number };
+const RATING_FILTER_TEXT: Record<AppLanguage, { comparison: string; rating: string }> = {
+  "zh-CN": { comparison: "评分条件", rating: "筛选评分" },
+  "zh-TW": { comparison: "評分條件", rating: "篩選評分" },
+  "en-US": { comparison: "Rating comparison", rating: "Filter by rating" },
+  "ja-JP": { comparison: "評価の比較条件", rating: "評価で絞り込み" },
+  "ko-KR": { comparison: "평점 비교 조건", rating: "평점 필터" },
+};
 const IMAGE_ACTION_TEXT: Record<AppLanguage, { reveal: string; recycle: string }> = {
   "zh-CN": { reveal: "打开文件夹", recycle: "移到系统回收站" },
   "zh-TW": { reveal: "在檔案總管中顯示", recycle: "移至資源回收筒" },
@@ -178,6 +187,7 @@ export function PositivePromptPresetControl({
   const text = TEXT[language];
   const manager = MANAGER_TEXT[language];
   const imageActions = IMAGE_ACTION_TEXT[language];
+  const ratingFilterText = RATING_FILTER_TEXT[language];
   const t = (key: string) => desktopUiText(language, key);
   const f = (key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values);
   const [kind, setKind] = useState<PresetKind>(initialTab);
@@ -193,6 +203,8 @@ export function PositivePromptPresetControl({
   const [open, setOpen] = useState(false);
   const [replaceStyle, setReplaceStyle] = useState(false);
   const [query, setQuery] = useState("");
+  const [ratingComparison, setRatingComparison] = useState<RatingComparison>("=");
+  const [ratingFilter, setRatingFilter] = useState("all");
   const [selectedId, setSelectedId] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
@@ -216,18 +228,26 @@ export function PositivePromptPresetControl({
   useEffect(() => { if (detailContentRef.current) detailContentRef.current.scrollTop = 0; }, [selectedId, kind, editingId]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
-    if (!needle) return presets;
-    return presets.filter((preset) =>
-      preset.name.toLocaleLowerCase().includes(needle)
-      || preset.prompt.toLocaleLowerCase().includes(needle)
-      || (preset.negativePrompt ?? "").toLocaleLowerCase().includes(needle)
-      || (preset.stylePrompt ?? "").toLocaleLowerCase().includes(needle));
-  }, [presets, query]);
+    return presets.filter((preset) => {
+      const matchesQuery = !needle || preset.name.toLocaleLowerCase().includes(needle)
+        || preset.prompt.toLocaleLowerCase().includes(needle)
+        || (preset.negativePrompt ?? "").toLocaleLowerCase().includes(needle)
+        || (preset.stylePrompt ?? "").toLocaleLowerCase().includes(needle);
+      if (!matchesQuery) return false;
+      if (!isStyle || ratingFilter === "all") return true;
+      const rating = preset.rating ?? 0;
+      const target = Number(ratingFilter);
+      return ratingComparison === "≥" ? rating >= target
+        : ratingComparison === "≤" ? rating <= target : rating === target;
+    });
+  }, [presets, query, isStyle, ratingComparison, ratingFilter]);
+  const filtering = Boolean(query.trim()) || (isStyle && ratingFilter !== "all");
   const selectedImages = selected?.previewImages ?? [];
   const persist = useCallback(async (next: ManagedPreset[]) => {
     if (isStyle) {
       await window.naiDesktop.setSetting("stylePromptPresets", next.map(preset => ({
         id: preset.id, name: preset.name, prompt: preset.stylePrompt ?? "", group: preset.group || "Default",
+        rating: preset.rating ?? 0,
         createdAt: preset.createdAt, previewImages: preset.previewImages ?? [],
       })));
     } else await window.naiDesktop.setSetting("positivePromptPresets", next);
@@ -353,7 +373,7 @@ export function PositivePromptPresetControl({
           stylePrompt,
           createdAt: new Date().toISOString(),
           previewImages: [],
-          ...(isStyle ? { group: draftGroup } : {}),
+          ...(isStyle ? { group: draftGroup, rating: 0 } : {}),
         }, ...presets];
       }
       await persist(next);
@@ -517,6 +537,16 @@ export function PositivePromptPresetControl({
     setExpandedGroups(previous => new Set(previous).add(group));
   }
 
+  async function updateRating(preset: ManagedPreset, rating: number) {
+    if (!isStyle || busy) return;
+    setBusy(true);
+    try {
+      await persist(presets.map(item => item.id === preset.id ? { ...item, rating } : item));
+      setStatus("");
+    } catch (error) { setStatus(String(error)); }
+    finally { setBusy(false); }
+  }
+
   const imagePanel = selected ? (
     <section
       className={clsx("positive-preset-images", dragging && "dragging")}
@@ -596,7 +626,10 @@ export function PositivePromptPresetControl({
     key={preset.id} disabled={busy} onClick={() => { setSelectedId(preset.id); setStatus(""); }}>
     <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" /> : <Icon name={isStyle ? "palette" : "template"} />}</span>
     <span className="positive-preset-list-copy"><strong>{preset.name || text.unnamed}</strong><small>{preset.prompt || preset.stylePrompt || preset.negativePrompt}</small></span>
-    <span className="positive-preset-list-count"><Icon name="images" />{preset.previewImages?.length ?? 0}</span>
+    <span className="positive-preset-list-meta">
+      {isStyle && <span className="preset-manager-list-rating">{preset.rating ?? 0}</span>}
+      <span className="positive-preset-list-count"><Icon name="images" />{preset.previewImages?.length ?? 0}</span>
+    </span>
   </button>;
 
   return <>
@@ -659,6 +692,16 @@ export function PositivePromptPresetControl({
               <div>
                 <Button type="button" variant="primary" disabled={busy || (isStyle ? !currentStylePrompt.trim() : !value.trim() && !negativeValue.trim() && !currentStylePrompt.trim())} onClick={() => startCreate(true)}><Icon name="pin" />{isStyle ? manager.saveStyle : text.saveCurrent}</Button>
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => startCreate(false)}><Icon name="plus" />{text.createBlank}</Button>
+                {isStyle && <div className="preset-manager-rating-filter">
+                  <SelectMenuCompat className="preset-manager-rating-comparison" aria-label={ratingFilterText.comparison}
+                    value={ratingComparison} onChange={event => setRatingComparison(event.target.value as RatingComparison)}>
+                    {(["=", "≥", "≤"] as const).map(comparison => <option key={comparison} value={comparison}>{comparison}</option>)}
+                  </SelectMenuCompat>
+                  <SelectMenuCompat className="preset-manager-rating-value" aria-label={ratingFilterText.rating}
+                    value={ratingFilter} onChange={event => setRatingFilter(event.target.value)}>
+                    {["all", "5", "4", "3", "2", "1", "0"].map(rating => <option key={rating} value={rating}>{rating}</option>)}
+                  </SelectMenuCompat>
+                </div>}
               </div>
               <label><Icon name="search" /><input ref={searchInputRef} value={query} placeholder={text.search} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label={text.remove} onClick={() => setQuery("")}><Icon name="clear" /></button>}</label>
             </div>
@@ -670,7 +713,7 @@ export function PositivePromptPresetControl({
                 {isStyle ? <>
                   {groups.map(group => {
                     const items = filtered.filter(preset => (preset.group || "Default") === group);
-                    const expanded = query.trim() ? items.length > 0 : expandedGroups.has(group);
+                    const expanded = filtering ? items.length > 0 : expandedGroups.has(group);
                     const label = group === "Default" ? t("prompt.styleGroupDefault") : group;
                     return <section className="preset-manager-folder" key={group}>
                       <header><button type="button" aria-expanded={expanded} onClick={() => setExpandedGroups(previous => { const next = new Set(previous); if (next.has(group)) next.delete(group); else next.add(group); return next; })}>
@@ -690,7 +733,12 @@ export function PositivePromptPresetControl({
                 {selected ? <>
                   <div ref={detailContentRef} className="preset-manager-detail-content">
                   <header>
-                    <div><h3>{selected.name}</h3><small>{isStyle ? selected.group === "Default" ? t("prompt.styleGroupDefault") : selected.group : new Date(selected.createdAt).toLocaleDateString(language)}</small></div>
+                    <div>
+                      <h3>{selected.name}</h3>
+                      {isStyle ? <StylePresetRating key={selected.id} rating={selected.rating ?? 0}
+                        language={language} disabled={busy} onChange={rating => void updateRating(selected, rating)} />
+                        : <small>{new Date(selected.createdAt).toLocaleDateString(language)}</small>}
+                    </div>
                     <div>
                       {isStyle && <label className="preset-manager-move"><span>{manager.group}</span><SelectMenuCompat value={selected.group || "Default"} disabled={busy} onChange={event => void movePreset(selected, event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>}
                       <Button type="button" variant="secondary" disabled={busy} onClick={() => startEdit(selected)}><Icon name="draw" />{text.edit}</Button>

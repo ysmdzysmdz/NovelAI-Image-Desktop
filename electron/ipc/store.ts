@@ -9,6 +9,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { toLocalMediaUrl } from "./local-media-protocol";
+import { normalizeStylePresetRating } from "../../src/shared/style-preset-rating";
 import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey } from "../../src/shared/types";
 import { installedAppDir } from "./app-mode";
 import { defaultPresetImageDirectory, relocatePresetImageDirectory } from "./preset-image-directory";
@@ -208,6 +209,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             id: typeof preset.id === "string" ? preset.id : "",
             name: typeof preset.name === "string" ? preset.name : "",
             prompt: typeof preset.prompt === "string" ? preset.prompt : "",
+            rating: normalizeStylePresetRating(preset.rating),
             group:
               typeof preset.group === "string" && preset.group.trim()
                 ? preset.group.trim()

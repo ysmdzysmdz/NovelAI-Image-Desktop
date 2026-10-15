@@ -26,11 +26,12 @@ if (!process.versions.electron) {
             {id:'style-2',name:'质量词',prompt:'highres, best quality',group:'特殊词',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}
           ]};
           let imageSerial=0;
+          let failNextSetting=false;
           const imageCalls=[];
           const image=()=>({id:'image-'+(++imageSerial),name:'test.png',filePath:'C:/test/image-'+imageSerial+'.png',fileUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120"><rect width="180" height="120" fill="#bbccb2"/><text x="90" y="65" text-anchor="middle" fill="#3b4c34">Reference</text></svg>')});
           window.naiDesktop = {
             getSettings:async()=>settings,
-            setSetting:async(key,value)=>{settings={...settings,[key]:value};},
+            setSetting:async(key,value)=>{if(failNextSetting){failNextSetting=false;throw new Error('Rating save failed');}settings={...settings,[key]:value};},
             reconcileStylePromptPresetImages:async(_id,images)=>images,
             importStylePromptPresetImages:async(id,count)=>{imageCalls.push(['import',id]);return [image()].slice(0,count);},
             importStylePromptPresetImagePaths:async(paths,id,count)=>{imageCalls.push(['paths',id,...paths]);return [image()].slice(0,count);},
@@ -104,6 +105,25 @@ if (!process.versions.electron) {
           };
           window.runStyleTests=async()=>{
             click('风格预设');await wait();
+            const stars=()=>[...document.querySelectorAll('.preset-manager-rating-star')];
+            const checkRating=score=>{
+              check(stars().length===5,'Style rating must have five stars');
+              check(document.querySelector('.preset-manager-rating').getAttribute('aria-label')==='风格评分: '+score+'/5','Rating label is incorrect');
+              check(stars().filter(star=>star.classList.contains('is-filled')).length===score,'Filled star count is incorrect');
+              check(stars().filter(star=>star.getAttribute('aria-pressed')==='true').length===(score?1:0),'Selected score is inaccessible');
+            };
+            const rate=async score=>{flushSync(()=>stars()[score-1].click());await wait();};
+            checkRating(0);
+            await new Promise(resolve=>setTimeout(resolve,300));
+            const heading=document.querySelector('.preset-manager-detail-content > header h3').getBoundingClientRect();
+            const rating=document.querySelector('.preset-manager-rating').getBoundingClientRect();
+            check(Math.abs(rating.left-heading.left)<2&&rating.top>=heading.bottom&&rating.height<=22,'Compact rating must be below the style name');
+            await rate(3);checkRating(3);
+            check(settings.stylePromptPresets[0].rating===3,'Rating was not persisted');
+            failNextSetting=true;await rate(4);checkRating(3);
+            check(document.querySelector('[role="status"]').textContent.includes('Rating save failed'),'Failed rating save was not reported');
+            await rate(3);checkRating(0);
+            await rate(3);checkRating(3);
             const groupHeader=name=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent===name);
             const groupExpanded=name=>groupHeader(name).getAttribute('aria-expanded')==='true';
             check(groupExpanded('画师风格')&&!groupExpanded('默认分组')&&!groupExpanded('特殊词'),'First open expanded unrelated groups');
@@ -113,6 +133,7 @@ if (!process.versions.electron) {
             check(!groupExpanded('画师风格'),'Settings refresh reopened a manually collapsed group');
             window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
             click('风格预设');await wait();
+            checkRating(3);
             check(['默认分组','画师风格','特殊词'].every(name=>!groupExpanded(name)),'Reopening changed collapsed groups');
             setInput(document.querySelector('.positive-preset-toolbar input'),'highres');await wait();
             check(groupExpanded('特殊词')&&!groupExpanded('默认分组')&&!groupExpanded('画师风格'),'Search expanded groups without matches');
@@ -123,6 +144,14 @@ if (!process.versions.electron) {
             click('风格预设');await wait();
             check(groupExpanded('特殊词')&&!groupExpanded('画师风格')&&!groupExpanded('默认分组'),'Reopening lost a manually expanded group');
             flushSync(()=>groupHeader('画师风格').click());await wait();
+            const selectStyle=async name=>{flushSync(()=>[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.querySelector('strong').textContent===name).click());await wait();};
+            await selectStyle('质量词');checkRating(0);
+            await rate(5);checkRating(5);
+            await selectStyle('柔和插画');checkRating(3);
+            await rate(1);checkRating(1);
+            await rate(1);checkRating(0);
+            await rate(3);checkRating(3);
+            check(settings.stylePromptPresets[1].rating===5,'Rating leaked between presets');
             check([...document.querySelectorAll('[role="tab"]')].map(tab=>tab.textContent.trim()).join('|')==='风格预设|提示词预设','Tab order incorrect');
             check(document.querySelector('[role="tab"]').getAttribute('aria-selected')==='true','Style entry opened wrong tab');
             check(document.querySelector('.positive-preset-images').getBoundingClientRect().top < document.querySelector('.positive-preset-prompt-preview').getBoundingClientRect().top,'Reference images must precede style');
@@ -134,10 +163,13 @@ if (!process.versions.electron) {
             click('风格预设');await wait();click('手动新建');await wait();check(read('风格提示词')==='','New style should be blank');
             write('风格提示词','manual standalone style');click('保存');await wait();
             check(settings.stylePromptPresets[0].prompt==='manual standalone style','Style creation not saved in style storage');
+            checkRating(0);
             check(settings.positivePromptPresets.length===2,'Style creation modified prompt presets');
             click('保存当前风格');await wait();check(read('风格提示词')==='soft lighting, pastel colors','Save current style did not capture main style');
             write('风格提示词','saved standalone style');click('保存');await wait();
+            await rate(4);checkRating(4);
             click('编辑');await wait();write('风格提示词','edited standalone style');click('保存');await wait();
+            checkRating(4);
             check(settings.stylePromptPresets[0].prompt==='edited standalone style','Style edit lost prompt');
             click('创建分组');await wait();
             const createButton=[...document.querySelectorAll('.preset-manager-group-actions button')].find(button=>button.textContent.trim()==='创建分组');
@@ -159,6 +191,7 @@ if (!process.versions.electron) {
             flushSync(()=>[...renamed.querySelectorAll('button')].find(button=>button.textContent.trim()==='删除').click());await wait();
             document.querySelector('[data-result="confirm"]').click();await wait();
             check(settings.stylePromptPresets[0].group==='Default'&&!settings.stylePromptPresetGroups.includes('改名分组'),'Delete group must preserve presets in Default');
+            checkRating(4);
             await new Promise(resolve=>setTimeout(resolve,150));
             click('添加图片');await wait();
             const styleId=settings.stylePromptPresets[0].id;
@@ -167,18 +200,79 @@ if (!process.versions.electron) {
             check(![...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='从历史记录选择'),'History picker button should be removed');
             click('添加图片');await wait();
             check(settings.stylePromptPresets[0].previewImages.length===2&&imageCalls.at(-1)[0]==='import'&&imageCalls.at(-1)[1]===styleId,'Adding multiple references failed');
+            checkRating(4);
             document.querySelector('.preset-manager-image-reveal').click();await wait();
             const referenceDirectory=settings.stylePromptPresets[0].previewImages[0].filePath.split('/').slice(0,-1).join('/');
             check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===referenceDirectory,'Explorer does not open the shared reference directory');
             check(document.querySelectorAll('.preset-manager-image-reveal').length===1&&document.querySelector('.preset-manager-image-toolbar .preset-manager-image-reveal'),'Folder button should appear once beside Add images');
             document.querySelector('.positive-preset-large-preview').click();await wait();check(imageCalls.at(-1)[0]==='preview','Reference preview no longer opens');
             flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
+            check(!document.querySelector('.preset-manager-rating')&&settings.positivePromptPresets.every(preset=>!('rating' in preset)),'Style rating leaked into prompt presets');
             click('风格预设');await wait();check(document.querySelector('.positive-preset-detail h3').textContent===settings.stylePromptPresets[0].name,'Tab switch lost selection');
+            checkRating(4);
             const apply=document.querySelector('.preset-manager-apply-bar').getBoundingClientRect(),modal=document.querySelector('.positive-preset-modal').getBoundingClientRect();
             check(apply.bottom<=modal.bottom,'Apply button is outside dialog viewport');
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
             click('管理分组');await wait();
-            return 'PASS: group state survives reopen/refresh/search; style entry and tab order; isolated style CRUD/apply; group create/move/rename/delete; reference import/folder/preview; history picker removed; prompt tab isolation';
+            return 'PASS: five-star ratings default to zero, persist, clear, isolate presets, survive edits/groups/images/reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
+          };
+          window.runRatingFilterTests=async()=>{
+            const choose=async(selector,value,expectedOptions)=>{
+              const trigger=document.querySelector(selector);
+              check(trigger,'Missing rating filter: '+selector);
+              flushSync(()=>trigger.click());await wait();
+              const menu=document.getElementById(trigger.getAttribute('aria-controls'));
+              const options=[...menu.querySelectorAll('[role="option"]')];
+              check(options.map(option=>option.textContent.trim()).join('|')===expectedOptions.join('|'),'Incorrect rating filter options');
+              flushSync(()=>options.find(option=>option.textContent.trim()===value).click());await wait();
+            };
+            const compare=value=>choose('.preset-manager-rating-comparison',value,['=','≥','≤']);
+            const score=value=>choose('.preset-manager-rating-value',value,['all','5','4','3','2','1','0']);
+            const names=()=>[...document.querySelectorAll('.preset-manager-list-item .positive-preset-list-copy strong')].map(item=>item.textContent).sort();
+            const expectedNames=presets=>presets.map(preset=>preset.name).sort();
+            const expectResults=presets=>{
+              check(JSON.stringify(names())===JSON.stringify(expectedNames(presets)),'Rating filter returned incorrect presets: '+JSON.stringify(names()));
+              for(const folder of document.querySelectorAll('.preset-manager-folder')){
+                const label=folder.querySelector('header strong').textContent;
+                const group=label==='默认分组'?'Default':label;
+                check(Number(folder.querySelector('header small').textContent)===presets.filter(preset=>(preset.group||'Default')===group).length,'Filtered group count is incorrect: '+group);
+              }
+            };
+            const zero=settings.stylePromptPresets.find(preset=>preset.rating===0);
+            settings={...settings,stylePromptPresets:settings.stylePromptPresets.map(preset=>preset.id===zero.id?{...preset,rating:undefined}:preset)};
+            await useAppStore.getState().refreshSettings();await wait();
+            check(document.querySelector('.preset-manager-rating-comparison .select-menu-value').textContent==='='&&document.querySelector('.preset-manager-rating-value .select-menu-value').textContent==='all','Rating filters have incorrect defaults');
+            for(const operator of ['=','≥','≤']){
+              await compare(operator);
+              for(const value of ['all','5','4','3','2','1','0']){
+                await score(value);
+                expectResults(settings.stylePromptPresets.filter(preset=>value==='all'||(operator==='='?(preset.rating??0)===Number(value):operator==='≥'?(preset.rating??0)>=Number(value):(preset.rating??0)<=Number(value))));
+              }
+            }
+            await compare('≥');await score('5');
+            const search=document.querySelector('.positive-preset-toolbar input');
+            setInput(search,'highres');await wait();
+            expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
+            setInput(search,'soft');await wait();expectResults([]);
+            setInput(search,'');await wait();
+            flushSync(()=>document.querySelector('.preset-manager-list-item').click());await wait();
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-star')[3].click());await wait();expectResults([]);
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-star')[4].click());await wait();
+            expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
+            flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();
+            check(!document.querySelector('.preset-manager-rating-filter'),'Prompt presets expose style rating filters');
+            check(JSON.stringify(names())===JSON.stringify(expectedNames(settings.positivePromptPresets)),'Style filter affected prompt presets');
+            click('风格预设');await wait();
+            expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
+            window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
+            click('风格预设');await wait();
+            expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
+            await compare('=');await score('all');
+            flushSync(()=>[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.querySelector('strong').textContent===settings.stylePromptPresets[0].name).click());await wait();
+            const filter=document.querySelector('.preset-manager-rating-filter').getBoundingClientRect();
+            const searchBox=document.querySelector('.positive-preset-toolbar > label').getBoundingClientRect();
+            check(filter.right<searchBox.left&&Math.abs(filter.top-searchBox.top)<2,'Rating filters must be directly left of search');
+            return 'PASS: all 21 rating comparisons, legacy zero scores, group counts, combined search, immediate rating changes, prompt isolation and filter state on reopen';
           };
           window.runStyleCleanup=async()=>{
             const id=settings.stylePromptPresets[0].id,count=settings.stylePromptPresets.length;
@@ -220,6 +314,7 @@ if (!process.versions.electron) {
       console.log(await win.webContents.executeJavaScript('window.runLegacyTest()'));
       await win.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
       console.log(await win.webContents.executeJavaScript('window.runStyleTests()'));
+      console.log(await win.webContents.executeJavaScript('window.runRatingFilterTests()'));
       await new Promise(resolve => setTimeout(resolve, 300));
       fs.writeFileSync(path.join(__dirname, '../.tmp/prompt-preset-style/manager.png'), (await win.webContents.capturePage()).toPNG());
       console.log(await win.webContents.executeJavaScript('window.runStyleCleanup()'));

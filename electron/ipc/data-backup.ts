@@ -37,6 +37,7 @@ import {
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { isPresetImageFolder } from "./preset-image-directory";
 import { positivePromptPresetStorageId } from "../../src/features/presets/positive-prompt-presets";
+import { normalizeStylePresetRating } from "../../src/shared/style-preset-rating";
 import { filterPortableWorkspaceData } from "../../src/shared/backup-workspace";
 import { filterConfigurationPreferences, type BackupConfigurationPreferences } from "../../src/shared/backup-configuration";
 import { packComicWorkspace, restoreComicWorkspace } from "./comic-project-backup";
@@ -617,6 +618,7 @@ async function restorePromptPresets(
         id,
         name: name.value,
         prompt: raw.prompt,
+        rating: normalizeStylePresetRating(raw.rating),
         group: String(raw.group || "Default"),
         createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
         previewImages: [],
