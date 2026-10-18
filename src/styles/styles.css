@@ -12625,6 +12625,8 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   transition: border-color .14s var(--ease-out), background .14s var(--ease-out);
 }
 .positive-preset-list .preset-manager-list-item:hover { border-color: var(--border); background: var(--bg-hover); }
+.positive-preset-list .preset-manager-list-item:focus { outline: none; }
+.preset-manager-style .positive-preset-list .preset-manager-list-item { grid-template-columns: minmax(0, 1fr) auto; }
 .positive-preset-list .preset-manager-list-item.active { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); background: var(--accent-soft); }
 .positive-preset-list-image {
   width: 46px;
@@ -12697,7 +12699,7 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   gap: 12px;
 }
 .preset-manager-detail-content > header > div:first-child { min-width: 0; display: grid; gap: 3px; }
-.preset-manager-detail-content > header h3 { margin: 0; overflow-wrap: anywhere; font-size: 16px; }
+.preset-manager-detail-content > header h3 { margin: 0; overflow-wrap: anywhere; font-size: 16px; line-height: 24px; }
 .preset-manager-detail-content > header small { color: var(--text-muted); font-size: 11px; }
 .preset-manager-detail-content > header > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .positive-preset-apply { margin-inline-start: 12px; }
@@ -14247,6 +14249,7 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 
 /* Shared style/prompt library, with reference images above the prompt fields. */
 .preset-manager-modal { grid-template-rows: auto minmax(0, 1fr); }
+.preset-manager-modal:focus { outline: none; }
 .preset-manager-modal .positive-preset-modal-header { justify-content: flex-start; flex-wrap: wrap; gap: 14px; }
 .preset-manager-modal .positive-preset-modal-header > button { margin-left: auto; }
 .preset-manager-tabs { display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-md); background: var(--bg-panel); }
@@ -14272,6 +14275,55 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-modal .positive-preset-image-row { grid-auto-columns: minmax(0, 1fr); }
 .preset-manager-modal .positive-preset-editor .positive-preset-large-preview,
 .preset-manager-modal .positive-preset-editor .positive-preset-image-empty { height: 100%; }
+.preset-manager-card-switch {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  gap: 3px;
+  padding: 3px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+.preset-manager-card-switch button {
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.preset-manager-card-switch button:hover { background: var(--bg-hover); }
+.preset-manager-card-switch button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.preset-manager-card-switch button:focus { outline: none; }
+.preset-manager-card-panel { min-width: 0; flex: 0 0 auto; }
+.preset-manager-card-reference { display: flex; flex: 1; min-height: 0; }
+.preset-manager-modal .preset-manager-card-reference > .positive-preset-images { flex: 1; height: auto; min-height: 0; }
+.preset-manager-style .preset-manager-card-prompt .positive-preset-style-field { height: 50vh; height: 50dvh; }
+.preset-manager-prompt-fields { display: grid; gap: 14px; min-width: 0; }
+.preset-gallery-card { display: grid; gap: 14px; min-width: 0; }
+.preset-gallery-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+.preset-gallery-link a, .preset-gallery-link input { flex: 1; min-width: 0; }
+.preset-gallery-link a { overflow-wrap: anywhere; color: var(--accent); font-size: 13px; }
+.preset-gallery-link input { height: 36px; padding: 0 10px; }
+.preset-gallery-link .btn { flex-shrink: 0; }
+.preset-gallery-error { margin: 0; color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+.preset-gallery-add-row { justify-self: start; }
+.preset-manager-modal .preset-gallery-row { height: 50vh; height: 50dvh; min-height: 260px; }
+.preset-gallery-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .preset-manager-modal .positive-preset-save-first { min-height: 90px; }
 .positive-preset-images > header > .preset-manager-image-toolbar { flex-wrap: wrap; align-items: center; justify-content: flex-end; }
 .preset-manager-image-reveal { margin-left: auto; }
@@ -14296,7 +14348,8 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-move > span { white-space: nowrap; }
 .preset-manager-move > .select-menu-trigger { min-width: 150px; width: 180px; }
 .preset-manager-detail-content > header { flex-shrink: 0; flex-wrap: wrap; }
-.preset-manager-ratings { display: flex; align-items: center; gap: 12px; justify-self: start; }
+.preset-manager-detail-content > header > div:first-child > small { display: flex; align-items: center; height: 22px; line-height: 22px; }
+.preset-manager-ratings { display: flex; align-items: center; gap: 12px; height: 22px; justify-self: start; }
 .preset-manager-rating { display: flex; align-items: center; justify-self: start; flex-shrink: 0; gap: 2px; }
 .preset-manager-rating .preset-manager-rating-button {
   display: inline-flex; align-items: center; justify-content: center;
@@ -14313,6 +14366,7 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-detail-content { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; flex: 1; overflow: auto; }
 .preset-manager-apply-bar { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 10px; flex-shrink: 0; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
 .preset-manager-apply-bar > span { margin-right: auto; color: var(--text-muted); font-size: 12px; }
+.preset-manager-apply-bar > .positive-preset-apply { min-height: 38px; }
 .preset-manager-replace-style { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
 .preset-manager-replace-style:hover { background: var(--bg-hover); }
 .preset-manager-replace-style:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

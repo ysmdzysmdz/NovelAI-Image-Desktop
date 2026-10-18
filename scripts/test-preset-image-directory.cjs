@@ -34,7 +34,7 @@ if (!process.versions.electron) {
               await window.ready;
               await wait(()=>button('恢复默认'),'initial render');
               const fields=[...document.querySelectorAll('.settings-directory-group > label.field')];
-              check(fields.slice(0,3).map(el=>el.querySelector('span').textContent).join('|')==='输出目录|预设图片目录|在线画廊下载目录','Preset folder is in the wrong position');
+              check(fields.slice(0,4).map(el=>el.querySelector('span').textContent).join('|')==='输出目录|预设图片目录|风格预设链接和作品图目录|在线画廊下载目录','Preset folder is in the wrong position');
               const input=fields[1].querySelector('input');
               const defaultPath=input.value;
               const outputPath=fields[0].querySelector('input').value;

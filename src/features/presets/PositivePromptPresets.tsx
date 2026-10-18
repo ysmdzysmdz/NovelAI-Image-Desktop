@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useId,
   useRef,
@@ -26,6 +27,8 @@ import {
 } from "./positive-prompt-presets";
 import { useAppStore } from "../../app/store";
 import { StylePresetRating, type StylePresetRatingDimension } from "./StylePresetRating";
+import { PresetGalleryCard } from "./PresetGalleryCard";
+import { presetGalleryText } from "../../shared/preset-gallery";
 import { normalizeStylePresetRatings } from "../../shared/style-preset-rating";
 import type {
   AppLanguage,
@@ -197,13 +200,28 @@ export function PositivePromptPresetControl({
   const isStyle = kind === "style";
   const titleId = useId();
   const detailContentRef = useRef<HTMLDivElement>(null);
+  const presetListRef = useRef<HTMLElement>(null);
+  const listScrollPositions = useRef<Record<PresetKind, number>>({ style: 0, prompt: 0 });
+  const managerRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const listItemRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingKeyboardSelectionRef = useRef<string | null>(null);
   const presets = useMemo<ManagedPreset[]>(() => isStyle
     ? (settings?.stylePromptPresets ?? []).map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), prompt: "", stylePrompt: preset.prompt }))
     : settings?.positivePromptPresets ?? [], [isStyle, settings]);
   const groups = useMemo(() => [...new Set(["Default", ...(settings?.stylePromptPresetGroups ?? []),
     ...(settings?.stylePromptPresets ?? []).map(preset => preset.group || "Default")])], [settings]);
   const [open, setOpen] = useState(false);
+  const [detailCard, setDetailCard] = useState<"gallery" | "reference" | "prompt">("reference");
+  const [promptDetailCard, setPromptDetailCard] = useState<"reference" | "prompt">("reference");
+  const detailCards: Array<"gallery" | "reference" | "prompt"> = isStyle ? ["gallery", "reference", "prompt"] : ["reference", "prompt"];
+  const activeDetailCard = isStyle ? detailCard : promptDetailCard;
+  const selectDetailCard = (card: "gallery" | "reference" | "prompt") => {
+    if (isStyle) setDetailCard(card);
+    else if (card !== "gallery") setPromptDetailCard(card);
+  };
+  const cardText = presetGalleryText(language);
+  const cardSwitchId = useId();
   const [replaceStyle, setReplaceStyle] = useState(false);
   const [query, setQuery] = useState("");
   const [ratingComparison, setRatingComparison] = useState<RatingComparison>("≥");
@@ -229,9 +247,22 @@ export function PositivePromptPresetControl({
   useEffect(() => {
     if (open) searchInputRef.current?.focus({ preventScroll: true });
   }, [open, kind]);
+  useLayoutEffect(() => {
+    if (open && editingId === null && presetListRef.current) {
+      presetListRef.current.scrollTop = listScrollPositions.current[kind];
+    }
+  }, [open, kind, editingId]);
 
   const selected = presets.find((preset) => preset.id === selectedId) ?? null;
-  useEffect(() => { if (detailContentRef.current) detailContentRef.current.scrollTop = 0; }, [selectedId, kind, editingId]);
+  useEffect(() => {
+    const id = pendingKeyboardSelectionRef.current;
+    if (!id || id !== selectedId) return;
+    pendingKeyboardSelectionRef.current = null;
+    const item = listItemRefs.current.get(id);
+    item?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    item?.focus({ preventScroll: true });
+  }, [selectedId, kind]);
+  useEffect(() => { if (detailContentRef.current) detailContentRef.current.scrollTop = 0; }, [selectedId, kind, editingId, activeDetailCard]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     return presets.filter((preset) => {
@@ -319,6 +350,47 @@ export function PositivePromptPresetControl({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [editingId, groupEditor, open]);
 
+  useEffect(() => {
+    if (!open || !selected || editingId !== null || groupEditor || busy) return;
+    const navigateManager = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+      if (!vertical && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      const emptySearch = target === searchInputRef.current && searchInputRef.current?.value === "";
+      if (!emptySearch && target?.closest('input, textarea, select, [contenteditable="true"], [role="listbox"], [aria-haspopup="listbox"], [role="slider"]')) return;
+      // Keep popovers and confirmations in control of their own keyboard input.
+      if (document.querySelector('.app-confirm-backdrop:not(.is-leaving), .select-menu-popover')) return;
+      const dialog = target?.closest('[role="dialog"], [role="alertdialog"]');
+      if (dialog && !dialog.classList.contains("preset-manager-modal")) return;
+      if (vertical) {
+        const group = selected.group || "Default";
+        const siblings = isStyle ? filtered.filter(preset => (preset.group || "Default") === group) : filtered;
+        const current = siblings.findIndex(preset => preset.id === selected.id);
+        if (current < 0) return;
+        event.preventDefault();
+        const next = siblings[current + (event.key === "ArrowDown" ? 1 : -1)];
+        if (!next) return;
+        if (isStyle) {
+          if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, true));
+          else setExpandedGroups(previous => new Set(previous).add(group));
+        }
+        pendingKeyboardSelectionRef.current = next.id;
+        setSelectedId(next.id);
+        setStatus("");
+        return;
+      }
+      const cards = isStyle ? ["gallery", "reference", "prompt"] as const : ["reference", "prompt"] as const;
+      const current = cards.findIndex(card => card === activeDetailCard);
+      const next = cards[(current + (event.key === "ArrowRight" ? 1 : -1) + cards.length) % cards.length];
+      event.preventDefault();
+      if (isStyle) setDetailCard(next);
+      else if (next !== "gallery") setPromptDetailCard(next);
+    };
+    window.addEventListener("keydown", navigateManager);
+    return () => window.removeEventListener("keydown", navigateManager);
+  }, [open, selected, editingId, groupEditor, busy, isStyle, activeDetailCard, filtered, filtering]);
+
   function startCreate(useCurrent: boolean) {
     setEditingId("");
     setDraftPrompt(!isStyle && useCurrent ? value : "");
@@ -400,12 +472,13 @@ export function PositivePromptPresetControl({
   }
 
   async function deletePreset(preset: PositivePromptPreset) {
-    if (!(await confirmAction(formatText(text.deleteConfirm, { name: preset.name })))) return;
+    if (!(await confirmAction(formatText(text.deleteConfirm, { name: preset.name }) + (isStyle ? `\n${cardText.deletionNote}` : "")))) return;
     setBusy(true);
     try {
       await window.naiDesktop.deleteStylePromptPresetImages(
         storageId(preset.id),
       );
+      if (isStyle) await window.naiDesktop.deletePresetGallery(storageId(preset.id));
       const next = presets.filter((item) => item.id !== preset.id);
       await persist(next);
       setSelectedId(next[0]?.id ?? "");
@@ -637,8 +710,9 @@ export function PositivePromptPresetControl({
   ) : null;
 
   const renderPreset = (preset: ManagedPreset) => <button type="button" className={clsx("preset-manager-list-item", preset.id === selected?.id && "active")}
+    ref={node => { if (node) listItemRefs.current.set(preset.id, node); else listItemRefs.current.delete(preset.id); }}
     key={preset.id} disabled={busy} onClick={() => { setSelectedId(preset.id); setStatus(""); }}>
-    <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" /> : <Icon name={isStyle ? "palette" : "template"} />}</span>
+    {!isStyle && <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" /> : <Icon name="template" />}</span>}
     <span className="positive-preset-list-copy"><strong>{preset.name || text.unnamed}</strong><small>{preset.prompt || preset.stylePrompt || preset.negativePrompt}</small></span>
     <span className="positive-preset-list-meta">
       {isStyle && <span className="preset-manager-list-rating" aria-label={`${ratingFilterText.stars}: ${preset.rating ?? 0}, ${ratingFilterText.moons}: ${preset.aestheticRating ?? 0}`}>
@@ -669,6 +743,8 @@ export function PositivePromptPresetControl({
     {open && <AppPortal>
       <div className="modal-backdrop positive-preset-backdrop" onMouseDown={() => setOpen(false)}>
         <section
+          ref={managerRef}
+          tabIndex={-1}
           className={clsx("positive-preset-modal preset-manager-modal", isStyle && "preset-manager-style")}
           role="dialog"
           aria-modal="true"
@@ -735,7 +811,10 @@ export function PositivePromptPresetControl({
             </div>
             <div className="positive-preset-browser">
               <nav
+                key={kind}
+                ref={presetListRef}
                 className="positive-preset-list"
+                onScroll={event => { listScrollPositions.current[kind] = event.currentTarget.scrollTop; }}
                 aria-label={isStyle ? manager.style : manager.prompt}
               >
                 {isStyle ? <>
@@ -765,6 +844,21 @@ export function PositivePromptPresetControl({
                   <div ref={detailContentRef} className="preset-manager-detail-content">
                   <header>
                     <div>
+                      <div className="preset-manager-card-switch" role="tablist" aria-label={cardText.switch}
+                        onKeyDown={event => {
+                          if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                          const current = detailCards.indexOf(activeDetailCard);
+                          const count = detailCards.length;
+                          const next = event.key === "ArrowRight" ? (current + 1) % count : event.key === "ArrowLeft" ? (current + count - 1) % count : event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
+                          if (next < 0) return;
+                          event.preventDefault(); selectDetailCard(detailCards[next]);
+                          event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+                        }}>
+                        {detailCards.map(card => <button key={card} type="button" role="tab"
+                          id={`${cardSwitchId}-${card}`} aria-controls={`${cardSwitchId}-panel`}
+                          tabIndex={activeDetailCard === card ? 0 : -1} aria-selected={activeDetailCard === card}
+                          onClick={() => selectDetailCard(card)}>{!isStyle && card === "prompt" ? cardText.prompts : cardText[card]}</button>)}
+                      </div>
                       <h3>{selected.name}</h3>
                       {isStyle ? <StylePresetRating key={selected.id} rating={selected.rating ?? 0}
                         aestheticRating={selected.aestheticRating ?? 0} language={language} disabled={busy}
@@ -777,10 +871,17 @@ export function PositivePromptPresetControl({
                       <Button type="button" variant="ghost" disabled={busy} onClick={() => void deletePreset(selected)}><Icon name="trash" />{text.remove}</Button>
                     </div>
                   </header>
-                  {imagePanel}
-                  <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptEditor key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>
-                  {!isStyle && <><section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptEditor key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
-                  <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptEditor key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section></>}
+                  <div id={`${cardSwitchId}-panel`} role="tabpanel" aria-labelledby={`${cardSwitchId}-${activeDetailCard}`}
+                    className={`preset-manager-card-panel preset-manager-card-${activeDetailCard}`}>
+                    {activeDetailCard === "gallery" && isStyle ? <PresetGalleryCard key={`${selected.id}-${settings?.presetGalleryDir}`} presetId={storageId(selected.id)}
+                      prompt={selected.stylePrompt ?? ""} language={language} addImages={text.addImages} reveal={imageActions.reveal} recycle={imageActions.recycle} />
+                      : activeDetailCard === "reference" ? imagePanel
+                      : <div className="preset-manager-prompt-fields">
+                        <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptEditor key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>
+                        {!isStyle && <><section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptEditor key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
+                        <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptEditor key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section></>}
+                      </div>}
+                  </div>
                   </div>
                   <footer className="preset-manager-apply-bar">
                     <span>{isStyle ? manager.styleNotice : replaceStyle ? manager.promptNotice : manager.promptOnlyNotice}</span>

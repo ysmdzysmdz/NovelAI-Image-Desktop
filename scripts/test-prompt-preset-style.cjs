@@ -37,6 +37,7 @@ if (!process.versions.electron) {
             importStylePromptPresetImagePaths:async(paths,id,count)=>{imageCalls.push(['paths',id,...paths]);return [image()].slice(0,count);},
             deleteStylePromptPresetImage:async(id,imageId)=>{imageCalls.push(['remove',id,imageId]);return {ok:true};},
             deleteStylePromptPresetImages:async(id)=>{imageCalls.push(['removeAll',id]);},
+            deletePresetGallery:async(id)=>{imageCalls.push(['removeGallery',id]);},
             openPresetImagePreview:async(request)=>{imageCalls.push(['preview',request]);},
             openInExplorer:async(filePath)=>{imageCalls.push(['reveal',filePath]);return {ok:true};},
           };
@@ -66,6 +67,21 @@ if (!process.versions.electron) {
             write('风格提示词','manual style');write('正面提示词','manual positive');write('负面提示词','manual negative');
             click('保存');await wait();
             check(settings.positivePromptPresets[0].stylePrompt==='manual style','Manual style not saved');
+            const cardTabs=()=>[...document.querySelectorAll('.preset-manager-card-switch [role="tab"]')];
+            check(cardTabs().map(tab=>tab.textContent.trim()).join('|')==='参考查看图|提示词','Prompt presets must have two card tabs');
+            check(cardTabs()[0].getAttribute('aria-selected')==='true'&&!document.querySelector('.preset-manager-card-panel .cm-editor'),'Prompt preset must default to the image card');
+            click('添加图片');await wait();
+            check(document.querySelectorAll('.preset-manager-card-panel img').length===1,'Prompt reference did not load');
+            click('提示词');await wait();
+            check(!document.querySelector('.preset-manager-card-panel img')&&document.querySelectorAll('.preset-manager-card-panel .cm-editor').length===3,'Switch must unmount images and show all three prompts');
+            check(['manual style','manual positive','manual negative'].every(value=>document.querySelector('.preset-manager-card-panel').textContent.includes(value)),'Prompt card lost saved text');
+            flushSync(()=>cardTabs()[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})));await wait();
+            check(cardTabs()[0].getAttribute('aria-selected')==='true'&&!document.querySelector('.preset-manager-card-panel .cm-editor'),'Keyboard navigation must wrap through two cards');
+            check(document.querySelectorAll('.preset-manager-card-panel img').length===1,'Switching back lost the reference image');
+            flushSync(()=>document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true})));await wait();
+            check(cardTabs()[1].getAttribute('aria-selected')==='true','Global left arrow did not switch prompt preset cards');
+            flushSync(()=>document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true})));await wait();
+            check(cardTabs()[0].getAttribute('aria-selected')==='true','Global right arrow did not wrap prompt preset cards');
             check(document.querySelector('[role="switch"]').getAttribute('aria-checked')==='false','Replace style must default off');
             check(document.querySelector('.preset-manager-apply-bar').textContent.includes('保留当前风格'),'Default notice must describe preserved style');
             click('应用提示词预设');await wait();
@@ -178,9 +194,9 @@ if (!process.versions.electron) {
             await rate(1);checkRating(0);
             await rate(3);checkRating(3);
             check(settings.stylePromptPresets[1].rating===3&&settings.stylePromptPresets[1].aestheticRating===3,'Rating leaked between presets');
-            check([...document.querySelectorAll('[role="tab"]')].map(tab=>tab.textContent.trim()).join('|')==='风格预设|提示词预设','Tab order incorrect');
+            check([...document.querySelectorAll('.preset-manager-tabs [role="tab"]')].map(tab=>tab.textContent.trim()).join('|')==='风格预设|提示词预设','Tab order incorrect');
             check(document.querySelector('[role="tab"]').getAttribute('aria-selected')==='true','Style entry opened wrong tab');
-            check(document.querySelector('.positive-preset-images').getBoundingClientRect().top < document.querySelector('.positive-preset-prompt-preview').getBoundingClientRect().top,'Reference images must precede style');
+            check(document.querySelector('.positive-preset-images')&&!document.querySelector('.preset-manager-card-panel .positive-preset-prompt-preview'),'Reference card must be shown independently of style prompt');
             check(!document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Style details must not expose positive prompt');
             const before=useAppStore.getState().params;
             click('应用风格');await wait();
@@ -235,13 +251,17 @@ if (!process.versions.electron) {
             check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===referenceDirectory,'Explorer does not open the shared reference directory');
             check(document.querySelectorAll('.preset-manager-image-reveal').length===1&&document.querySelector('.preset-manager-image-toolbar .preset-manager-image-reveal'),'Folder button should appear once beside Add images');
             document.querySelector('.positive-preset-large-preview').click();await wait();check(imageCalls.at(-1)[0]==='preview','Reference preview no longer opens');
-            flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
+            flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();
+            check(document.querySelectorAll('.preset-manager-card-switch [role="tab"]').length===2,'Style gallery tab leaked into prompt preset cards');
+            click('提示词');await wait();check(document.querySelector('.positive-preset-detail [aria-label="正面提示词"]'),'Prompt tab lost positive prompt');
             check(!document.querySelector('.preset-manager-rating')&&settings.positivePromptPresets.every(preset=>!('rating' in preset)),'Style rating leaked into prompt presets');
             click('风格预设');await wait();check(document.querySelector('.positive-preset-detail h3').textContent===settings.stylePromptPresets[0].name,'Tab switch lost selection');
             checkRating(2);checkMoons(3);
             const apply=document.querySelector('.preset-manager-apply-bar').getBoundingClientRect(),modal=document.querySelector('.positive-preset-modal').getBoundingClientRect();
             check(apply.bottom<=modal.bottom,'Apply button is outside dialog viewport');
+            click('风格提示词');await wait();
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
+            click('参考查看图');await wait();
             click('管理分组');await wait();
             return 'PASS: three stars and three moons persist independently, clear, isolate presets, survive edits/groups/images/reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
           };
@@ -373,6 +393,9 @@ if (!process.versions.electron) {
       const screenshot = path.join(__dirname, '../.tmp/prompt-preset-style/ui.png');
       fs.mkdirSync(path.dirname(screenshot), { recursive: true });
       fs.writeFileSync(screenshot, (await win.webContents.capturePage()).toPNG());
+      await win.webContents.executeJavaScript(`document.querySelector('.preset-manager-card-switch [id$="-prompt"]').click()`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      fs.writeFileSync(path.join(path.dirname(screenshot), 'prompt-card.png'), (await win.webContents.capturePage()).toPNG());
       console.log(await win.webContents.executeJavaScript('window.runLegacyTest()'));
       await win.webContents.executeJavaScript('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
       console.log(await win.webContents.executeJavaScript('window.runStyleTests()'));

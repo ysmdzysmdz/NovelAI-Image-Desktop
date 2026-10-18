@@ -2,7 +2,7 @@ import { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } fr
 export { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } from "./atomic-json-file";
 import { DEFAULT_PROMPT_SELECTION_COLOR, DEFAULT_PROMPT_COLORS, normalizePromptColors, normalizeRgb } from "../../src/features/prompt-editor/prompt-colors";
 import { CredentialVault, SENSITIVE_SETTING_KEYS } from "./credential-vault";
-import { assertSafeDataDirectory, PROTECTED_DIRECTORY_KEYS } from "./update-output-protection";
+import { assertSafeDataDirectory, canonicalDataPath, PROTECTED_DIRECTORY_KEYS } from "./update-output-protection";
 import { migrateInstalledOutputData } from "./output-recovery";
 import { app, safeStorage } from "electron";
 import crypto from "crypto";
@@ -13,6 +13,7 @@ import { normalizeStylePresetRatings } from "../../src/shared/style-preset-ratin
 import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey } from "../../src/shared/types";
 import { installedAppDir } from "./app-mode";
 import { defaultPresetImageDirectory, relocatePresetImageDirectory } from "./preset-image-directory";
+import { relocatePresetGallery } from "./preset-gallery-storage";
 import { PRESET_LIBRARY_KEYS, preparePresetLibraryWrite, readPresetLibrary, emptyPresetLibrary } from "./preset-library";
 
 export interface PersistedData {
@@ -37,6 +38,13 @@ function storePath() {
 const credentialVault = new CredentialVault(safeStorage);
 
 const SUPPORTED_LANGUAGES = new Set(["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"]);
+const IMAGE_DIRECTORY_LABELS = {
+  outputDir: "输出目录",
+  presetImageDir: "预设图片目录",
+  presetGalleryDir: "风格预设链接和作品图目录",
+  onlineGalleryDownloadDir: "在线画廊下载目录",
+  wallpaperDir: "壁纸目录",
+} as const;
 
 function normalizeLanguage(value: unknown): AppSettings["language"] {
   return typeof value === "string" && SUPPORTED_LANGUAGES.has(value) ? (value as AppSettings["language"]) : "zh-CN";
@@ -95,7 +103,9 @@ export function defaultSettings(): AppSettings {
     hasOnboarded: false,
     language: "zh-CN",
     outputDir: defaultOutputDir(),
+    wallpaperDir: path.join(app.getPath("pictures"), "NovelAI Wallpapers"),
     presetImageDir: defaultPresetImageDirectory(),
+    presetGalleryDir: path.join(app.getPath("userData"), "style-preset-gallery"),
     onlineGalleryDownloadDir: "",
     logDir: "",
     apiBaseUrl: "https://api.novelai.net",
@@ -155,8 +165,12 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  settings.wallpaperDir = typeof settings.wallpaperDir === "string" && settings.wallpaperDir.trim()
+    ? settings.wallpaperDir.trim() : defaults.wallpaperDir;
   settings.presetImageDir = typeof settings.presetImageDir === "string" && settings.presetImageDir.trim()
     ? settings.presetImageDir.trim() : defaults.presetImageDir;
+  settings.presetGalleryDir = typeof settings.presetGalleryDir === "string" && settings.presetGalleryDir.trim()
+    ? settings.presetGalleryDir.trim() : defaults.presetGalleryDir;
   settings.theme = "mist";
   settings.promptSelectionColor = typeof settings.promptSelectionColor === "string" ? normalizeRgb(settings.promptSelectionColor) ?? DEFAULT_PROMPT_SELECTION_COLOR : DEFAULT_PROMPT_SELECTION_COLOR;
   settings.promptLineColors = normalizePromptColors(settings.promptLineColors);
@@ -423,11 +437,36 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], 
   if (key === "fontFamily" && (typeof value !== "string" || value.length > 256)) throw new Error("Invalid font family.");
   if (key === "textareaFontSize" && (typeof value !== "number" || !Number.isInteger(value) || (value !== 0 && (value < 10 || value > 32)))) throw new Error("Invalid textarea font size.");
   if (key === "outputDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择图片保存目录，保存位置不可留空。");
+  if (key === "wallpaperDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择壁纸目录，保存位置不可留空。");
   if (key === "presetImageDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择预设图片目录，保存位置不可留空。");
+  if (key === "presetGalleryDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择作品图与链接目录，保存位置不可留空。");
   if ((PROTECTED_DIRECTORY_KEYS as readonly string[]).includes(key) && typeof value === "string") {
     assertSafeDataDirectory(value.trim(), installedAppDir());
   }
   const data = readStore();
+  if (key in IMAGE_DIRECTORY_LABELS && typeof value === "string" && value.trim()) {
+    const destination = canonicalDataPath(value.trim()).toLowerCase();
+    for (const [otherKey, label] of Object.entries(IMAGE_DIRECTORY_LABELS)) {
+      if (otherKey === key) continue;
+      const directory = data.settings[otherKey as keyof typeof IMAGE_DIRECTORY_LABELS];
+      if (directory.trim() && canonicalDataPath(directory.trim()).toLowerCase() === destination) {
+        throw new Error(`不能与“${label}”使用同一个目录，请选择独立文件夹。`);
+      }
+    }
+  }
+  if (key === "presetGalleryDir" || key === "presetImageDir") {
+    const source = canonicalDataPath(key === "presetGalleryDir" ? data.settings.presetImageDir : data.settings.presetGalleryDir).toLowerCase();
+    const destination = canonicalDataPath((value as string).trim()).toLowerCase();
+    if (source === destination || destination.startsWith(`${source}${path.sep}`) || source.startsWith(`${destination}${path.sep}`)) {
+      throw new Error("作品图与链接目录需与参考查看图目录分开保存，请选择独立文件夹。");
+    }
+  }
+  if (key === "presetGalleryDir") {
+    const target = (value as string).trim();
+    relocatePresetGallery(data.settings.presetGalleryDir, target, directoryOptions?.copyExisting ?? true,
+      () => writeStore({ ...data, settings: { ...data.settings, presetGalleryDir: target } }));
+    return cache!.settings[key];
+  }
   if (key === "presetImageDir") {
     const next = relocatePresetImageDirectory(data.settings, (value as string).trim(), settings => writeStore({ ...data, settings }), directoryOptions?.copyExisting ?? true);
     return next[key];
@@ -435,7 +474,7 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], 
   if ((SENSITIVE_SETTING_KEYS as readonly string[]).includes(key)) credentialVault.forget(key);
   const settings = {
     ...data.settings,
-    [key]: key === "theme" ? "mist" : key === "language" ? normalizeLanguage(value) : value,
+    [key]: key === "theme" ? "mist" : key === "language" ? normalizeLanguage(value) : key === "wallpaperDir" ? (value as string).trim() : value,
   };
   writeStore({ ...data, settings });
   return cache!.settings[key];

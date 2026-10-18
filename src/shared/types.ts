@@ -875,6 +875,13 @@ export interface StylePromptPreset {
   previewImages?: StylePromptPreviewImage[];
 }
 
+/** Artist links and example rows live in a separate, portable gallery folder. */
+export interface PresetGallery {
+  link?: string;
+  linkIsDefault?: boolean;
+  rows: Array<{ id: string; images: StylePromptPreviewImage[] }>;
+}
+
 /** A reusable style/positive/negative prompt preset. Reference images are visual notes only:
  * applying the preset replaces the prompt texts and never injects an
  * image into generation, i2i, vibe transfer, or precise reference inputs. */
@@ -1032,8 +1039,10 @@ export interface AppSettings {
   hasOnboarded: boolean;
   language: AppLanguage;
   outputDir: string;
+  wallpaperDir: string;
   /** Prompt/style preset data and previews. Defaults to <userData>/style-prompt-previews. */
   presetImageDir: string;
+  presetGalleryDir: string;
   /** Online-gallery download root. Empty means the first download asks once. */
   onlineGalleryDownloadDir: string;
   /** Folder for the app.log error log. Empty = default <userData>/logs. */
@@ -1213,6 +1222,17 @@ export interface NaiDesktopApi {
     availableSlots: number,
     dialogTitle?: string,
   ) => Promise<StylePromptPreviewImage[]>;
+  readPresetGallery: (presetId: string) => Promise<PresetGallery>;
+  savePresetGalleryLink: (presetId: string, link: string, automatic?: boolean) => Promise<PresetGallery>;
+  addPresetGalleryRow: (presetId: string) => Promise<PresetGallery>;
+  importPresetGalleryImages: (presetId: string, rowId: string, paths?: string[]) => Promise<PresetGallery>;
+  deletePresetGalleryImage: (presetId: string, rowId: string, imageId: string) => Promise<PresetGallery>;
+  deletePresetGalleryRow: (presetId: string, rowId: string) => Promise<PresetGallery>;
+  deletePresetGallery: (presetId: string) => Promise<void>;
+  openPresetGalleryDirectory: (presetId?: string) => Promise<void>;
+  setPresetGalleryDir: (directory: string, copyExisting: boolean) => Promise<string>;
+  selectPresetGalleryDir: (copyExisting: boolean) => Promise<string | null>;
+  resetPresetGalleryDir: (copyExisting: boolean) => Promise<string>;
   importStylePromptPresetImagePaths: (
     sourcePaths: string[],
     presetId: string,
@@ -1399,6 +1419,9 @@ export interface NaiDesktopApi {
   openImage: (filePathOrUrl: string) => Promise<{ ok: boolean; message?: string }>;
   startImageDrag: (filePath: string) => void;
   selectOutputDir: () => Promise<string | null>;
+  favoriteWallpaper: (id: string) => Promise<import("./wallpaper").WallpaperSaveResult>;
+  selectWallpaperDir: () => Promise<string | null>;
+  openWallpaperDir: () => Promise<void>;
   selectPresetImageDir: (copyExisting?: boolean) => Promise<string | null>;
   resetPresetImageDir: (copyExisting?: boolean) => Promise<string>;
   setPresetImageDir: (directory: string, copyExisting: boolean) => Promise<string>;

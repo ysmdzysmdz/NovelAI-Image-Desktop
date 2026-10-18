@@ -5,8 +5,9 @@ import { AppPortal, Button, IconText } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { desktopUiText } from "../../shared/i18n";
 import type { AppSettings } from "../../shared/types";
+import { presetGalleryText } from "../../shared/preset-gallery";
 
-export function PresetImageDirectorySettings({ settings }: { settings: AppSettings }) {
+export function PresetImageDirectorySettings({ settings, gallery = false }: { settings: AppSettings; gallery?: boolean }) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [choosing, setChoosing] = useState(false);
@@ -14,7 +15,18 @@ export function PresetImageDirectorySettings({ settings }: { settings: AppSettin
   const resolveChoice = useRef<((value: boolean | null) => void) | null>(null);
   const titleId = useId();
   const radioName = useId();
-  const t = (key: string) => desktopUiText(settings.language, key);
+  const galleryText = presetGalleryText(settings.language);
+  const t = (key: string) => {
+    if (gallery) {
+      if (key === "settings.presetImageDir") return galleryText.directory;
+      if (key === "settings.presetImageDirDesc") return galleryText.directoryDesc;
+      if (key === "settings.openPresetImageDir") return galleryText.openDirectory;
+      if (key === "settings.presetImageDirChoiceTitle") return galleryText.choiceTitle;
+      if (key === "settings.presetImageDirChoiceDesc") return galleryText.choiceDesc;
+    }
+    return desktopUiText(settings.language, key);
+  };
+  const directory = gallery ? settings.presetGalleryDir : settings.presetImageDir;
 
   useEffect(() => () => { resolveChoice.current?.(null); }, []);
 
@@ -42,9 +54,9 @@ export function PresetImageDirectorySettings({ settings }: { settings: AppSettin
       setBusy(false);
     }
   };
-  const { error, inputProps } = useCommittedText(settings.presetImageDir, async draft => {
-    if (draft.trim() === settings.presetImageDir) return;
-    await changeDirectory(copy => window.naiDesktop.setPresetImageDir(draft, copy));
+  const { error, inputProps } = useCommittedText(directory, async draft => {
+    if (draft.trim() === directory) return;
+    await changeDirectory(copy => gallery ? window.naiDesktop.setPresetGalleryDir(draft, copy) : window.naiDesktop.setPresetImageDir(draft, copy));
   }, { disabled: busy });
   const run = (apply: (copy: boolean) => Promise<unknown>) => {
     void changeDirectory(apply).catch(error => useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)));
@@ -59,13 +71,13 @@ export function PresetImageDirectorySettings({ settings }: { settings: AppSettin
       </div>
     </label>
     <div className="row-actions">
-      <Button disabled={busy} onClick={() => run(copy => window.naiDesktop.selectPresetImageDir(copy))}>
+      <Button disabled={busy} onClick={() => run(copy => gallery ? window.naiDesktop.selectPresetGalleryDir(copy) : window.naiDesktop.selectPresetImageDir(copy))}>
         <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
       </Button>
-      <Button disabled={busy} onClick={() => void window.naiDesktop.openPresetImageDir().catch(error => useAppStore.getState().setToast(String(error)))}>
+      <Button disabled={busy} onClick={() => void (gallery ? window.naiDesktop.openPresetGalleryDirectory() : window.naiDesktop.openPresetImageDir()).catch(error => useAppStore.getState().setToast(String(error)))}>
         <IconText icon="↗">{t("settings.openPresetImageDir")}</IconText>
       </Button>
-      <Button disabled={busy} onClick={() => run(copy => window.naiDesktop.resetPresetImageDir(copy))}>
+      <Button disabled={busy} onClick={() => run(copy => gallery ? window.naiDesktop.resetPresetGalleryDir(copy) : window.naiDesktop.resetPresetImageDir(copy))}>
         <IconText icon={<Icon name="refresh" />}>{t("settings.resetPresetImageDir")}</IconText>
       </Button>
     </div>

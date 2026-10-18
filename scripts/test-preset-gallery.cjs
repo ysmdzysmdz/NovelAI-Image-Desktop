@@ -1,0 +1,252 @@
+// Run after npm run build. Uses production IPC, preload, storage and React UI in an isolated profile.
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+
+if (!process.versions.electron) {
+  (async () => {
+    const { build } = await import('vite');
+    const root = path.resolve(__dirname, '..').replaceAll('\\', '/');
+    const entry = root + '/preset-gallery-fixture.js';
+    const result = await build({ configFile: false, logLevel: 'error', define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+      plugins: [{ name: 'gallery-fixture', resolveId(id) { if (id.endsWith('preset-gallery-fixture.js')) return entry; }, load(id) {
+        if (id !== entry) return;
+        return `
+          import React from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {flushSync} from 'react-dom';
+          import {PositivePromptPresetControl} from '${root}/src/features/presets/PositivePromptPresets.tsx';
+          import {PresetImageDirectorySettings} from '${root}/src/features/settings/PresetImageDirectorySettings.tsx';
+          import {useAppStore} from '${root}/src/app/store.ts';
+          import {DEFAULT_PARAMS} from '${root}/src/shared/types.ts';
+          const root=createRoot(document.getElementById('root'));
+          const wait=()=>new Promise(resolve=>setTimeout(resolve,25));
+          const check=(ok,message)=>{if(!ok)throw new Error(message);};
+          const until=async(fn,label)=>{for(let i=0;i<160;i++){if(fn())return;await wait();}throw new Error('Timeout: '+label);};
+          const click=text=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);check(b&&!b.disabled,'Missing enabled button: '+text);flushSync(()=>b.click());};
+          const input=(el,value)=>flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));});
+          const tab=name=>flushSync(()=>document.querySelector('.preset-manager-card-switch [id$="-'+name+'"]').click());
+          const galleryReady=async()=>{await wait();await until(()=>document.querySelector('.preset-gallery-card')?.getAttribute('aria-busy')==='false','gallery loaded');};
+          const cards=()=>[...document.querySelectorAll('.preset-gallery-row')];
+          const addImages=row=>flushSync(()=>[...cards()[row].querySelectorAll('button')].find(b=>b.textContent.trim()==='添加图片').click());
+          function Settings(){const settings=useAppStore(s=>s.settings);return React.createElement('div',{className:'settings-form',style:{padding:24,maxWidth:1000}},React.createElement(PresetImageDirectorySettings,{settings,gallery:true}));}
+          window.ready=(async()=>{
+            await useAppStore.getState().refreshSettings();
+            useAppStore.setState({params:{...DEFAULT_PARAMS,stylePrompt:'artist:current'}});
+            flushSync(()=>root.render(React.createElement(PositivePromptPresetControl,{initialTab:'style',variant:'field',value:'',onApply:()=>{}})));
+          })();
+          window.testCards=async()=>{
+            await window.ready;click('风格预设');await until(()=>document.querySelector('.positive-preset-large-preview img')?.complete,'reference image');
+            check(document.querySelector('.preset-manager-card-switch [aria-selected=true]').textContent==='参考查看图','Wrong default card');
+            const key=(key,target=document.activeElement,options={})=>flushSync(()=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options})));
+            const activeCard=()=>document.querySelector('.preset-manager-card-switch [aria-selected=true]').textContent;
+            check(document.activeElement===document.querySelector('.positive-preset-toolbar input'),'First open must focus search');
+            key('ArrowRight');await wait();check(activeCard()==='风格提示词','Empty focused search blocked first-open card navigation');
+            key('ArrowLeft');await wait();check(activeCard()==='参考查看图','Empty focused search blocked switching back');
+            const selectedName=()=>document.querySelector('.preset-manager-detail-content h3').textContent;
+            const original=(await window.naiDesktop.getSettings()).stylePromptPresets;
+            const siblings=Array.from({length:20},(_,i)=>({...original[0],id:'sibling-'+i,name:'Sibling '+i,prompt:'test sibling',previewImages:[]}));
+            await window.naiDesktop.setSetting('stylePromptPresets',[original[0],...siblings,original[1],{...original[0],id:'other-group',name:'Other group artist',group:'Other',previewImages:[]}]);
+            await useAppStore.getState().refreshSettings();await wait();
+            key('ArrowUp');await wait();check(selectedName()===original[0].name,'Up at group start crossed a boundary');
+            input(document.querySelector('.positive-preset-toolbar input'),'artist');await wait();
+            key('ArrowDown',document.querySelector('.positive-preset-toolbar input'));
+            check(selectedName()===original[0].name,'Up/down interrupted search editing');
+            input(document.querySelector('.positive-preset-toolbar input'),'');await wait();
+            for(let i=0;i<21;i++){key('ArrowDown');await wait();}
+            check(selectedName()==='Second artist','Down did not select consecutive siblings');
+            const list=document.querySelector('.positive-preset-list');
+            const item=document.querySelector('.preset-manager-list-item.active');
+            check(list.scrollTop>0&&item.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom+1,'Keyboard selection did not scroll into view');
+            const savedScroll=list.scrollTop;
+            document.querySelector('.positive-preset-modal-header > button').click();await wait();
+            click('风格预设');await wait();
+            check(Math.abs(document.querySelector('.positive-preset-list').scrollTop-savedScroll)<1,'Reopening reset the list scroll position');
+            const mainTab=name=>flushSync(()=>[...document.querySelectorAll('.preset-manager-tabs button')].find(button=>button.textContent===name).click());
+            mainTab('提示词预设');await wait();
+            check(document.querySelector('.positive-preset-list').scrollTop===0,'Prompt presets inherited style list position');
+            mainTab('风格预设');await wait();
+            check(Math.abs(document.querySelector('.positive-preset-list').scrollTop-savedScroll)<1,'Switching preset tabs reset style list scroll');
+            click('编辑');await wait();click('取消');await wait();
+            check(Math.abs(document.querySelector('.positive-preset-list').scrollTop-savedScroll)<1,'Returning from editing reset list scroll');
+            [...document.querySelectorAll('.preset-manager-folder > header button')].find(button=>button.querySelector('strong').textContent==='Other').click();await wait();
+            key('ArrowDown');await wait();check(selectedName()==='Second artist','Down crossed into another visible group');
+            key('ArrowUp');await wait();check(selectedName()==='Sibling 19','Up did not select previous sibling');
+            key('ArrowDown');await wait();
+            input(document.querySelector('.positive-preset-toolbar input'),'artist');await wait();
+            key('ArrowUp',document.body);await wait();check(selectedName()===original[0].name,'Keyboard navigation selected a filtered-out sibling');
+            input(document.querySelector('.positive-preset-toolbar input'),'');
+            await window.naiDesktop.setSetting('stylePromptPresets',original);
+            await useAppStore.getState().refreshSettings();await wait();
+            document.querySelector('.positive-preset-toolbar input').focus();
+            key('ArrowRight');await wait();check(activeCard()==='风格提示词','Arrow shortcut failed on first open without clicking a preset');
+            key('ArrowLeft');await wait();check(activeCard()==='参考查看图','First-open arrow shortcut did not switch back');
+            input(document.querySelector('.positive-preset-toolbar input'),'artist');await wait();
+            key('ArrowRight',document.querySelector('.positive-preset-toolbar input'));
+            check(activeCard()==='参考查看图','Arrow keys interrupted search input');
+            input(document.querySelector('.positive-preset-toolbar input'),'');await wait();
+            key('ArrowRight',document.body,{ctrlKey:true});
+            check(activeCard()==='参考查看图','Modified arrow triggered card shortcut');
+            key('ArrowRight');await wait();check(activeCard()==='风格提示词','Global right arrow did not switch cards');
+            key('ArrowRight');await galleryReady();check(activeCard()==='作品图','Right arrow did not wrap from last card');
+            key('ArrowLeft');await wait();check(activeCard()==='风格提示词','Left arrow did not wrap from first card');
+            key('ArrowLeft');await wait();check(activeCard()==='参考查看图','Left arrow did not switch back');
+            key('ArrowRight',document.querySelector('.preset-manager-card-switch [aria-selected=true]'));
+            await wait();check(activeCard()==='风格提示词','Focused switch handled arrow twice');
+            tab('reference');await wait();
+            check(!document.querySelector('.preset-manager-card-panel .prompt-cm'),'Old prompt remains below reference');
+            tab('prompt');await wait();check(!document.querySelector('.preset-manager-card-panel img'),'Reference image was not unmounted');
+            check(document.querySelector('.preset-manager-card-panel .cm-content').textContent.includes('artist:mushiro_'),'Style prompt missing');
+            tab('gallery');await galleryReady();
+            check(document.querySelector('.preset-gallery-link a').textContent==='https://danbooru.donmai.us/posts?tags=mushiro_(nijie728995)','Wrong first artist extraction');
+            check(cards().length===1,'Missing initial row');
+            const changePrompt=async(prompt)=>{
+              const settings=await window.naiDesktop.getSettings();
+              await window.naiDesktop.setSetting('stylePromptPresets',settings.stylePromptPresets.map(p=>p.id==='style-a'?{...p,prompt}:p));
+              await useAppStore.getState().refreshSettings();await galleryReady();
+            };
+            await changePrompt('artist:updated\\nartist:other');
+            check(document.querySelector('.preset-gallery-link a').textContent.endsWith('tags=updated'),'Generated link did not follow edited style prompt');
+            addImages(0);await galleryReady();check(cards()[0].querySelectorAll('img').length===3,'First row must stop at three');
+            check([...cards()[0].querySelectorAll('button')].find(b=>b.textContent==='添加图片').disabled,'Full row still accepts images');
+            click('添加一行');await galleryReady();check(cards().length===2,'Second row missing');
+            addImages(1);await galleryReady();check(cards()[1].querySelectorAll('img').length===2,'Second row images missing');
+            click('修改');await wait();input(document.querySelector('.preset-gallery-link input'),'https://example.com/custom?artist=one');
+            key('ArrowLeft',document.querySelector('.preset-gallery-link input'));
+            check(activeCard()==='作品图'&&document.querySelector('.preset-gallery-link input'),'Arrow key interrupted link editing');
+            document.querySelector('.preset-gallery-link').requestSubmit();await galleryReady();
+            check(!document.querySelector('.preset-gallery-link input')&&document.querySelector('.preset-gallery-link a').href==='https://example.com/custom?artist=one','Submit did not save link');
+            click('修改');await wait();input(document.querySelector('.preset-gallery-link input'),'javascript:alert(1)');click('完成');await wait();
+            check(document.querySelector('[role=alert]')?.textContent.includes('http'),'Unsafe link accepted');
+            input(document.querySelector('.preset-gallery-link input'),'https://example.com/edited');click('完成');await galleryReady();
+            await changePrompt('artist:mushiro_(nijie728995)\\nartist:other');
+            check(document.querySelector('.preset-gallery-link a').href==='https://example.com/edited','Prompt edit replaced custom link');
+            document.querySelector('.preset-gallery-link a').click();
+            const second=[...document.querySelectorAll('.preset-manager-list-item')].find(b=>b.textContent.includes('Second artist'));
+            flushSync(()=>second.click());await galleryReady();
+            check(document.querySelector('.preset-gallery-link a').textContent.endsWith('tags=second'),'Other preset reused custom link');
+            check(!document.querySelector('.preset-gallery-row img'),'Other preset reused images');
+            flushSync(()=>document.querySelector('.preset-manager-list-item').click());await galleryReady();
+            check(cards().map(row=>row.querySelectorAll('img').length).join(',')==='3,2','Rows did not persist across selections');
+            check(document.querySelector('.preset-gallery-link a').href==='https://example.com/edited','Custom link did not persist');
+            tab('reference');await wait();check(!document.querySelector('.preset-gallery-card'),'Gallery remains mounted');
+            check(document.querySelectorAll('.preset-manager-card-panel img').length===1,'Gallery replaced original reference images');
+            document.querySelector('.positive-preset-modal-header > button').click();await wait();
+            check(!document.querySelector('.positive-preset-modal'),'Manager did not unmount');
+            click('风格预设');await wait();tab('gallery');await galleryReady();
+            check(cards().map(row=>row.querySelectorAll('img').length).join(',')==='3,2','Close/reopen lost rows');
+            return 'PASS: three cards unmount on switch, original references isolated, first artist URL, custom link submit/button, per-row limits, preset isolation and close/reopen persistence';
+          };
+          window.showCard=async(name)=>{tab(name);if(name==='gallery')await galleryReady();await wait();};
+          window.testDeletion=async()=>{
+            tab('gallery');await galleryReady();
+            cards()[0].querySelector('.positive-preset-image-remove').click();await galleryReady();
+            check(cards()[0].querySelectorAll('img').length===2,'Image recycle failed');
+            cards()[1].querySelector('[aria-label="删除此行"]').click();await until(()=>document.querySelector('[data-result=confirm]'),'row confirmation');
+            document.querySelector('[data-result=confirm]').click();await galleryReady();check(cards().length===1,'Row recycle failed');
+            click('删除');await until(()=>document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result=confirm]'),'preset confirmation');
+            document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result=confirm]').click();await until(()=>!useAppStore.getState().settings.stylePromptPresets.some(p=>p.id==='style-a'),'preset deletion');
+            return 'PASS: image, row and preset deletion through system-recycle APIs';
+          };
+          window.testDirectory=async(target)=>{
+            flushSync(()=>root.render(React.createElement(Settings)));await wait();
+            const original=useAppStore.getState().settings.presetGalleryDir;
+            [...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('浏览')).click();await until(()=>document.querySelector('.preset-directory-choice-dialog'),'directory choice');
+            document.querySelector('[data-result=confirm]').click();await until(()=>useAppStore.getState().settings.presetGalleryDir===target,'copied directory');
+            await until(()=>!document.querySelector('input').disabled,'directory ready');
+            check(document.querySelector('input').value===target,'Input did not update');
+            click('恢复默认');await until(()=>document.querySelector('.preset-directory-choice-dialog'),'reset choice');
+            document.querySelector('[data-result=confirm]').click();await until(()=>useAppStore.getState().settings.presetGalleryDir===original,'default directory');
+            return 'PASS: separate settings directory can copy, reset and preserve the original';
+          };
+        `;
+      } }], build: { write: false, lib: { entry, formats: ['iife'], name: 'GalleryFixture' }, minify: false } });
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-gallery-ui-'));
+    const html = path.join(directory, 'test.html');
+    fs.writeFileSync(html, '<!doctype html><html lang="zh-CN" class="theme-mist"><meta charset="utf-8"><div id="root"></div><script>' + (Array.isArray(result) ? result[0] : result).output[0].code + '</script></html>');
+    try {
+      const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, html, directory], { stdio: 'inherit', env, windowsHide: true });
+      process.exitCode = child.status ?? 1;
+    } finally {
+      const resolved = path.resolve(directory);
+      if (path.dirname(resolved) !== path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('nai-gallery-ui-')) throw Error('Unexpected test folder');
+      fs.rmSync(resolved, { recursive: true, force: true });
+    }
+  })().catch(error => { console.error(error); process.exitCode = 1; });
+} else {
+  const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage } = require('electron');
+  app.setPath('userData', process.argv[3]);
+  const media = require('../dist-electron/electron/ipc/local-media-protocol');
+  media.registerLocalMediaScheme();
+  app.whenReady().then(async () => {
+    const store = require('../dist-electron/electron/ipc/store');
+    const previews = require('../dist-electron/electron/ipc/style-preset-images');
+    const gallery = require('../dist-electron/electron/ipc/preset-gallery-storage');
+    require('../dist-electron/electron/ipc/preset-gallery').registerPresetGallery();
+    await media.installLocalMediaProtocol();
+    const original = path.join(process.argv[3], 'source.png');
+    fs.writeFileSync(original, nativeImage.createFromBitmap(Buffer.alloc(600 * 900 * 4, 190), { width: 600, height: 900 }).toPNG());
+    const images = previews.copyStylePromptPreviewImages([original], 'style-a', 3);
+    store.setSetting('stylePromptPresets', [
+      { id: 'style-a', name: 'artist:mushiro_(nijie728995)', prompt: 'artist:mushiro_(nijie728995)\nartist:other', group: 'Default', createdAt: new Date(0).toISOString(), previewImages: images },
+      { id: 'style-b', name: 'Second artist', prompt: 'artist:second', group: 'Default', createdAt: new Date(0).toISOString(), previewImages: [] },
+    ]);
+    const target = path.join(process.argv[3], 'selected-examples');
+    let imports = 0, external;
+    dialog.showOpenDialog = async options => ({ canceled: false, filePaths: options.properties.includes('openDirectory') ? [target] : Array(++imports === 1 ? 4 : 2).fill(original) });
+    shell.trashItem = async file => fs.renameSync(file, file + '.recycled');
+    shell.openPath = async () => '';
+    ipcMain.handle('settings:getAll', () => store.getSettings());
+    ipcMain.handle('settings:set', (_event, key, value) => store.setSetting(key, value));
+    ipcMain.handle('stylePreset:reconcileImages', (_event, id, known) => previews.reconcileStylePromptPreviewImages(id, known));
+    ipcMain.handle('stylePreset:deleteImages', (_event, id) => previews.deleteStylePromptPresetImages(id));
+    ipcMain.handle('window:openExternal', (_event, url) => { external = url; });
+    const win = new BrowserWindow({ show: false, width: 1680, height: 1000, webPreferences: {
+      preload: path.join(__dirname, '../dist-electron/electron/preload.js'), sandbox: false, backgroundThrottling: false, offscreen: true,
+    } });
+    const output = path.join(__dirname, '../.tmp/preset-gallery');
+    fs.mkdirSync(output, { recursive: true });
+    const capture = async name => fs.writeFileSync(path.join(output, name + '.png'), (await win.webContents.capturePage()).toPNG());
+    const timeout = setTimeout(() => app.exit(1), 60000);
+    let code = 0;
+    try {
+      await win.loadFile(process.argv[2]);
+      await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
+      console.log(await win.webContents.executeJavaScript('window.testCards()'));
+      if (external !== 'https://example.com/edited') throw new Error('Link did not open edited URL');
+      const data = gallery.readPresetGallery(store.getSetting('presetGalleryDir'), 'style-a');
+      if (data.rows.map(row => row.images.length).join(',') !== '3,2') throw new Error('Images not persisted on disk');
+      for (const card of ['gallery', 'reference', 'prompt']) {
+        await win.webContents.executeJavaScript(`window.showCard(${JSON.stringify(card)})`);
+        await new Promise(resolve => setTimeout(resolve, 180));
+        await capture(card);
+      }
+      win.setSize(860, 680);
+      await win.webContents.executeJavaScript('window.showCard("gallery")');
+      await new Promise(resolve => setTimeout(resolve, 180));
+      const overflow = await win.webContents.executeJavaScript('(()=>{const card=document.querySelector(".preset-manager-card-panel").getBoundingClientRect(),modal=document.querySelector(".positive-preset-modal").getBoundingClientRect();return card.right>modal.right+1})()');
+      if (overflow) throw new Error('Gallery overflows the narrow dialog');
+      await capture('narrow');
+      win.setSize(1680, 1000);
+      console.log(await win.webContents.executeJavaScript(`window.testDirectory(${JSON.stringify(target)})`));
+      await capture('settings');
+      if (gallery.readPresetGallery(target, 'style-a').rows.length !== 2) throw new Error('Directory copy lost rows');
+      if (!fs.existsSync(images[0].filePath)) throw new Error('Reference image was removed');
+      // Re-open the manager by reloading the fixture: persistence is exercised across mounts.
+      await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.reload(); });
+      await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
+      await win.webContents.executeJavaScript('window.ready');
+      await win.webContents.executeJavaScript(`document.querySelector('button').click()`);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      console.log(await win.webContents.executeJavaScript('window.testDeletion()'));
+      if (!fs.existsSync(path.join(store.getSetting('presetGalleryDir'), 'style-a.recycled'))) throw new Error('Preset gallery was not recycled');
+      if (!fs.existsSync(original)) throw new Error('Original source was removed');
+      console.log('Screenshots: ' + output);
+    } catch (error) {
+      console.error(error); code = 1;
+      console.error(await win.webContents.executeJavaScript('document.body.innerText'));
+      await capture('failure');
+    } finally { clearTimeout(timeout); win.destroy(); app.exit(code); }
+  }).catch(error => { console.error(error); app.exit(1); });
+}

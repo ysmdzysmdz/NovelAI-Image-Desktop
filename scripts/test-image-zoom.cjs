@@ -19,6 +19,7 @@ import {createRoot} from 'react-dom/client';
 import {useVirtualizer} from '@tanstack/react-virtual';
 import {movePreviewImage} from '/src/shared/images/image-order';
 import clsx from 'clsx';
+import {wallpaperText} from '/src/shared/wallpaper';
 import {zoomImageAt, type ImageView} from '/src/shared/images/image-zoom';
 import '/src/styles/styles.css';
 let state:any = {settings:{language:'zh-CN'},history:[],activeTab:'generate',bootDone:false};

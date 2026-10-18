@@ -37,6 +37,40 @@ async function fixture() {
   return { store, previews, styleImages, promptImages, target: path.join(env.root, "custom-previews") };
 }
 
+it("stores gallery links and rows independently, copies to a new folder and remembers it after restart", async () => {
+  const f = await fixture();
+  const gallery = await import("./preset-gallery-storage");
+  const originalRoot = f.store.getSetting("presetGalleryDir");
+  expect(originalRoot).toBe(path.join(env.root, "style-preset-gallery"));
+  gallery.savePresetGalleryLink(originalRoot, "style", "https://example.com/artist");
+  const row = gallery.addPresetGalleryRow(originalRoot, "style").rows[0].id;
+  gallery.copyPresetGalleryImages(originalRoot, "style", row, [f.styleImages[0].filePath]);
+  const target = path.join(env.root, "examples");
+  f.store.setSetting("presetGalleryDir", target, { copyExisting: true });
+  expect(gallery.readPresetGallery(target, "style").rows[0].images).toHaveLength(1);
+  expect(gallery.readPresetGallery(target, "style").link).toBe("https://example.com/artist");
+  expect(gallery.readPresetGallery(originalRoot, "style").rows[0].images).toHaveLength(1);
+  expect(f.store.getSetting("presetImageDir")).not.toBe(target);
+  expect(f.store.getSetting("stylePromptPresets")[0].previewImages).toEqual(f.styleImages);
+  vi.resetModules();
+  const restarted = await import("./store");
+  expect(restarted.getSetting("presetGalleryDir")).toBe(target);
+  const empty = path.join(env.root, "empty-examples");
+  restarted.setSetting("presetGalleryDir", empty, { copyExisting: false });
+  expect(gallery.readPresetGallery(empty, "style").rows).toEqual([]);
+  expect(restarted.getSetting("stylePromptPresets")).toHaveLength(1);
+});
+
+it("keeps the gallery and existing reference folders separate in either settings direction", async () => {
+  const f = await fixture();
+  const galleryRoot = f.store.getSetting("presetGalleryDir");
+  const previewRoot = f.store.getSetting("presetImageDir");
+  for (const target of [previewRoot, path.join(previewRoot, "examples"), env.root])
+    expect(() => f.store.setSetting("presetGalleryDir", target)).toThrow("独立文件夹");
+  expect(() => f.store.setSetting("presetImageDir", galleryRoot)).toThrow("独立文件夹");
+  expect(() => f.store.setSetting("presetGalleryDir", "")).toThrow();
+});
+
 it("defaults old stores to the existing folder and loads legacy images", async () => {
   const root = path.join(env.root, "style-prompt-previews");
   fs.mkdirSync(path.join(root, "style"), { recursive: true });

@@ -72,7 +72,7 @@ const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
   "stylePromptPresetGroups",
   "positivePromptPresets",
 ];
-const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "presetImageDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
+const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "wallpaperDir", "presetImageDir", "presetGalleryDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
 
 export type AssetReference = {
   asset: string;

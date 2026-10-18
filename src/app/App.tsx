@@ -14,6 +14,7 @@ import { adjacentPreviewImage, movePreviewImage } from "../shared/images/image-o
 import {zoomImageAt, type ImageView} from '../shared/images/image-zoom';
 import { credentialIssueMessage } from "../shared/credential-status";
 import { StorageDirectoryInput } from "../components/StorageDirectoryInput";
+import { wallpaperText } from "../shared/wallpaper";
 import { SettingsTextInput, SettingsSecretInput } from "../features/settings/SettingsTextInput";
 import { useCommittedText } from "../components/useCommittedText";
 import { ImageSaveFeedback } from "../components/ImageSaveFeedback";
@@ -3289,6 +3290,7 @@ function OutputImageStrip() {
   const generationPreview = useAppStore(state => state.generationPreview);
   const generationPhase = useAppStore(state => state.generationPhase);
   const language = useAppStore(state => state.settings?.language);
+  const wallpaper = wallpaperText(language);
   const hasGenerationSlot = isGenerating && generationSlotId !== null;
   const slotOffset = hasGenerationSlot ? 1 : 0;
   const slotSelected = hasGenerationSlot && selectedGenerationSlotId === generationSlotId;
@@ -3444,7 +3446,17 @@ function OutputImageStrip() {
     try { await useAppStore.getState().refreshHistory(undefined, true); }
     catch { useAppStore.getState().setToast("无法读取输出目录，请检查目录和访问权限。"); }
   }
-  return <><div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: Math.min(event.clientX, window.innerWidth - 160), y: Math.min(event.clientY, window.innerHeight - 185) }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
+  async function saveWallpaper(id: string) {
+    setMenu(null);
+    if (!id) return;
+    try {
+      const result = await window.naiDesktop.favoriteWallpaper(id);
+      useAppStore.getState().setToast(result.alreadySaved ? wallpaper.exists : wallpaper.saved);
+    } catch (error) {
+      useAppStore.getState().setToast(wallpaper.failed + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+  return <><div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: Math.min(event.clientX, window.innerWidth - 160), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 230)) }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
     {history.length + slotOffset ? <div style={{ width: virtualizer.getTotalSize(), height: "100%", position: "relative", flexShrink: 0 }}>{virtualizer.getVirtualItems().map(entry => {
       if (hasGenerationSlot && entry.index === 0) return <button type="button" key={generationSlotId}
         className="output-generation-slot" tabIndex={slotSelected || !currentImage ? 0 : -1}
@@ -3472,7 +3484,7 @@ function OutputImageStrip() {
           }
         }}
         style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }} aria-current={!slotSelected && item.id === currentImage?.id} title={name} draggable={false}
-        onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setMenu({ id: item.id, x: Math.min(event.clientX, window.innerWidth - 160), y: Math.min(event.clientY, window.innerHeight - 185) }); }}
+        onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setMenu({ id: item.id, x: Math.min(event.clientX, window.innerWidth - 160), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 230)) }); }}
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;
           event.preventDefault();
@@ -3494,6 +3506,7 @@ function OutputImageStrip() {
       <span>{dragPreview.name}</span>
     </div></AppPortal>}
     {menu && <AppPortal><div className="output-image-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+      <button role="menuitem" disabled={!menu.id} onClick={() => void saveWallpaper(menu.id)}>{wallpaper.favorite}</button>
       <button role="menuitem" disabled={!menu.id} onClick={() => { const item = history.find(item => item.id === menu.id); setMenu(null); if (item) void window.naiDesktop.openInExplorer(item.filePath).catch(() => useAppStore.getState().setToast("无法打开资源管理器。")); }}>在资源管理器中查看</button>
       <button role="menuitem" disabled={!menu.id} onClick={() => { const item = history.find(item => item.id === menu.id); if (item) { const name = item.filePath.split(/[\\/]/).pop() ?? ""; setRename({ id: item.id, name: name.replace(/\.[^.]+$/, "") }); setRenameError(""); } setMenu(null); }}>重命名</button>
       <button role="menuitem" disabled={!menu.id} onClick={() => { const id = menu.id; setMenu(null); void useAppStore.getState().deleteHistory(id).then(ok => { if (ok) useAppStore.setState({ toast: "图片已移入系统回收站。" }); }); }}>删除</button>
@@ -3581,6 +3594,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   };
   const selectGalleryDir = async () => {
     try { await window.naiDesktop.selectOnlineGalleryDownloadDir(); await refreshSettings(); }
+    catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
+  };
+  const selectWallpaperDirectory = async () => {
+    try { await window.naiDesktop.selectWallpaperDir(); await refreshSettings(); }
     catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
   };
   const clearAitagCache = async () => {
@@ -3759,6 +3776,9 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                       <PresetImageDirectorySettings settings={settings} />
                     </div>
                     <div className="settings-span-12 settings-directory-group">
+                      <PresetImageDirectorySettings settings={settings} gallery />
+                    </div>
+                    <div className="settings-span-12 settings-directory-group">
                       <label className="field">
                         <span>{t("settings.galleryDownloadDir")}</span>
                         <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />
@@ -3771,6 +3791,19 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                           <IconText icon="↗">{t("settings.openGalleryDownloadDir")}</IconText>
                         </Button>
                       </div>
+                    </div>
+                    <div className="settings-span-12 settings-directory-group">
+                      <label className="field">
+                        <span>{wallpaperText(language).directory}</span>
+                        <StorageDirectoryInput settingKey="wallpaperDir" value={settings.wallpaperDir} />
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={selectWallpaperDirectory}><IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText></Button>
+                        <Button onClick={() => void window.naiDesktop.openWallpaperDir().catch(error => useAppStore.getState().setToast(String(error)))}>
+                          <IconText icon="↗">{wallpaperText(language).open}</IconText>
+                        </Button>
+                      </div>
+                      <p className="storage-directory-description">{wallpaperText(language).description}</p>
                     </div>
                     <div className="settings-span-12">
                       <Toggle

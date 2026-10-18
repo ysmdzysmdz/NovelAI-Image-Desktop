@@ -22,6 +22,7 @@ import {useAppStore} from '/src/app/store';
 import {adjacentPreviewImage,movePreviewImage} from '/src/shared/images/image-order';
 import {zoomImageAt,type ImageView} from '/src/shared/images/image-zoom';
 import {desktopUiText,desktopUiFormat} from '/src/shared/i18n';
+import {wallpaperText} from '/src/shared/wallpaper';
 import {droppedImagePath,hasDraggedFiles} from '/src/shared/images/drag-drop';
 import {AppPortal,Button} from '/src/components/ui';
 import {Icon} from '/src/components/icons';

@@ -102,6 +102,8 @@ import {
   resetPresetImageDir,
   openPresetImageDir,
 } from "./ipc/style-preset-images";
+import { registerPresetGallery } from "./ipc/preset-gallery";
+import { favoriteWallpaper, openWallpaperDir, selectWallpaperDir } from "./ipc/wallpaper";
 import {
   exportDataBackup,
   getDataBackupStatus,
@@ -812,6 +814,10 @@ function registerIpc() {
   );
 
   ipcMain.handle("storage:selectDir", () => selectOutputDir());
+  ipcMain.handle("wallpaper:favorite", (_event, id: string) => favoriteWallpaper(id));
+  ipcMain.handle("wallpaper:selectDir", () => selectWallpaperDir());
+  ipcMain.handle("wallpaper:openDir", () => openWallpaperDir());
+  registerPresetGallery();
   ipcMain.handle("stylePreset:selectDir", (_event, copyExisting?: boolean) => selectPresetImageDir(copyExisting));
   ipcMain.handle("stylePreset:resetDir", (_event, copyExisting?: boolean) => resetPresetImageDir(copyExisting));
   ipcMain.handle("stylePreset:setDir", (_event, directory: string, copyExisting: boolean) => setPresetImageDir(directory, copyExisting));
