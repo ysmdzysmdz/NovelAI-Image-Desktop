@@ -8,6 +8,7 @@ import type { WallpaperSaveResult } from "../../src/shared/wallpaper";
 /** Exclusive copies preserve the original file, including its embedded metadata. */
 export async function copyWallpaper(source: string, directory: string): Promise<WallpaperSaveResult> {
   if (!path.isAbsolute(directory)) throw new Error("壁纸目录必须为绝对路径。");
+  if (typeof source !== "string" || !path.isAbsolute(source)) throw new Error("请选择本地图片。");
   if (!/\.(png|jpe?g|webp|gif|avif|tiff?|bmp)$/i.test(source) || !(await fs.stat(source)).isFile()) throw new Error("原图片不存在或格式不受支持。");
   await fs.mkdir(directory, { recursive: true });
   const parsed = path.parse(source);
@@ -29,14 +30,22 @@ export async function copyWallpaper(source: string, directory: string): Promise<
 }
 
 let pending: Promise<unknown> = Promise.resolve();
-export function favoriteWallpaper(id: string): Promise<WallpaperSaveResult> {
-  const result = pending.then(async () => {
-    const item = getHistory().find(item => item.id === id);
-    if (!item) throw new Error("图片不存在，请刷新缩略图后重试。");
-    return copyWallpaper(item.filePath, getSetting("wallpaperDir"));
-  });
+function saveWallpaper(source: () => string): Promise<WallpaperSaveResult> {
+  const result = pending.then(() => copyWallpaper(source(), getSetting("wallpaperDir")));
   pending = result.catch(() => undefined);
   return result;
+}
+
+export function favoriteWallpaper(id: string): Promise<WallpaperSaveResult> {
+  return saveWallpaper(() => {
+    const item = getHistory().find(item => item.id === id);
+    if (!item) throw new Error("图片不存在，请刷新缩略图后重试。");
+    return item.filePath;
+  });
+}
+
+export function favoriteWallpaperFile(filePath: string): Promise<WallpaperSaveResult> {
+  return saveWallpaper(() => filePath);
 }
 
 export async function selectWallpaperDir() {

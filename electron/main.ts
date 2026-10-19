@@ -2,7 +2,7 @@ import { recoverLegacyCredentials } from "./ipc/credential-recovery";
 import { listSystemFonts } from "./ipc/system-fonts";
 import { createTranslationProxySync, TRANSLATION_PARTITION } from "./ipc/translation-session-proxy";
 import { isTranslationNavigation } from "./ipc/translation-navigation";
-import { readClipboardImageFiles, savePastedImageFiles } from "./ipc/image-clipboard";
+import { copyImageToClipboard, readClipboardImageFiles, savePastedImageFiles } from "./ipc/image-clipboard";
 import {
   app,
   BrowserWindow,
@@ -103,7 +103,7 @@ import {
   openPresetImageDir,
 } from "./ipc/style-preset-images";
 import { registerPresetGallery } from "./ipc/preset-gallery";
-import { favoriteWallpaper, openWallpaperDir, selectWallpaperDir } from "./ipc/wallpaper";
+import { favoriteWallpaper, favoriteWallpaperFile, openWallpaperDir, selectWallpaperDir } from "./ipc/wallpaper";
 import {
   exportDataBackup,
   getDataBackupStatus,
@@ -690,6 +690,7 @@ function registerIpc() {
       augmentImg(tool, options),
   );
   ipcMain.handle("imageInput:readClipboard", () => readClipboardImageFiles());
+  ipcMain.handle("image:copyToClipboard", (_event, filePath: string) => copyImageToClipboard(filePath));
   ipcMain.handle("imageInput:save", (_event, images: unknown) => savePastedImageFiles(images));
   ipcMain.handle("nai:loadImage", () => loadImageFile());
   ipcMain.handle("nai:loadImageFromPath", (_event, filePath: string) =>
@@ -815,6 +816,7 @@ function registerIpc() {
 
   ipcMain.handle("storage:selectDir", () => selectOutputDir());
   ipcMain.handle("wallpaper:favorite", (_event, id: string) => favoriteWallpaper(id));
+  ipcMain.handle("wallpaper:favoriteFile", (_event, filePath: string) => favoriteWallpaperFile(filePath));
   ipcMain.handle("wallpaper:selectDir", () => selectWallpaperDir());
   ipcMain.handle("wallpaper:openDir", () => openWallpaperDir());
   registerPresetGallery();

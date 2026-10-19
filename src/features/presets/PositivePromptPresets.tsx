@@ -11,7 +11,7 @@ import {
 import clsx from "clsx";
 import { MdOutlineDarkMode } from "react-icons/md";
 import { PromptEditor } from "../prompt-editor/PromptEditor";
-import { openPresetImagePreview } from "../../shared/images/open-preset-image-preview";
+import { imageActionText } from "../../shared/images/image-actions";
 import { AppPortal, Button, SelectMenuCompat } from "../../components/ui";
 import { desktopUiText, desktopUiFormat } from "../../shared/i18n";
 import { confirmAction } from "../../components/confirm";
@@ -28,6 +28,7 @@ import {
 import { useAppStore } from "../../app/store";
 import { StylePresetRating, type StylePresetRatingDimension } from "./StylePresetRating";
 import { PresetGalleryCard } from "./PresetGalleryCard";
+import { PresetImageCard } from "./PresetImageCard";
 import { presetGalleryText } from "../../shared/preset-gallery";
 import { normalizeStylePresetRatings } from "../../shared/style-preset-rating";
 import type {
@@ -45,13 +46,6 @@ const RATING_FILTER_TEXT: Record<AppLanguage, { comparison: string; rating: stri
   "en-US": { comparison: "Rating comparison", rating: "Filter by rating", stars: "Stars", moons: "Moons" },
   "ja-JP": { comparison: "評価の比較条件", rating: "評価で絞り込み", stars: "星", moons: "月" },
   "ko-KR": { comparison: "평점 비교 조건", rating: "평점 필터", stars: "별", moons: "달" },
-};
-const IMAGE_ACTION_TEXT: Record<AppLanguage, { reveal: string; recycle: string }> = {
-  "zh-CN": { reveal: "打开文件夹", recycle: "移到系统回收站" },
-  "zh-TW": { reveal: "在檔案總管中顯示", recycle: "移至資源回收筒" },
-  "en-US": { reveal: "Show in Explorer", recycle: "Move to recycle bin" },
-  "ja-JP": { reveal: "エクスプローラーで表示", recycle: "ごみ箱に移動" },
-  "ko-KR": { reveal: "탐색기에서 표시", recycle: "휴지통으로 이동" },
 };
 const MANAGER_TEXT = {
   "zh-CN": { title: "预设管理", style: "风格预设", prompt: "提示词预设", saveStyle: "保存当前风格", applyStyle: "应用风格", applyPrompt: "应用提示词预设", styleNotice: "仅替换主界面风格提示词", promptNotice: "替换风格、正面和负面提示词", replaceStyle: "替换风格", promptOnlyNotice: "仅替换正面和负面提示词，保留当前风格", promptOnlyApplied: "已替换正面和负面提示词，保留当前风格。", group: "所属分组", manage: "管理分组", rename: "重命名", empty: "还没有风格预设" },
@@ -192,7 +186,7 @@ export function PositivePromptPresetControl({
   const setParam = useAppStore((state) => state.setParam);
   const text = TEXT[language];
   const manager = MANAGER_TEXT[language];
-  const imageActions = IMAGE_ACTION_TEXT[language];
+  const imageActions = imageActionText(language);
   const ratingFilterText = RATING_FILTER_TEXT[language];
   const t = (key: string) => desktopUiText(language, key);
   const f = (key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values);
@@ -206,6 +200,7 @@ export function PositivePromptPresetControl({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listItemRefs = useRef(new Map<string, HTMLButtonElement>());
   const pendingKeyboardSelectionRef = useRef<string | null>(null);
+  const pendingSearchSelectionsRef = useRef<Partial<Record<PresetKind, string>>>({});
   const presets = useMemo<ManagedPreset[]>(() => isStyle
     ? (settings?.stylePromptPresets ?? []).map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), prompt: "", stylePrompt: preset.prompt }))
     : settings?.positivePromptPresets ?? [], [isStyle, settings]);
@@ -284,6 +279,23 @@ export function PositivePromptPresetControl({
   useEffect(() => {
     setFilteredGroupExpansion(new Map());
   }, [query, ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, kind]);
+  useLayoutEffect(() => {
+    const id = pendingSearchSelectionsRef.current[kind];
+    if (!open || editingId !== null || query.trim() || !selected || selected.id !== id
+      || !filtered.some(preset => preset.id === id)) return;
+    // A search selection is an anchor in the full list, rather than a scroll
+    // offset in the shorter results list. Reveal it after the list is restored.
+    const group = selected.group || "Default";
+    if (isStyle && !expandedGroups.has(group)) {
+      setExpandedGroups(previous => new Set(previous).add(group));
+      return;
+    }
+    const item = listItemRefs.current.get(id);
+    if (!item) return;
+    item.scrollIntoView({ block: "nearest", inline: "nearest" });
+    listScrollPositions.current[kind] = presetListRef.current?.scrollTop ?? 0;
+    delete pendingSearchSelectionsRef.current[kind];
+  }, [open, kind, editingId, query, selected, filtered, isStyle, expandedGroups, filteredGroupExpansion]);
   const selectedImages = selected?.previewImages ?? [];
   const persist = useCallback(async (next: ManagedPreset[]) => {
     if (isStyle) {
@@ -376,6 +388,7 @@ export function PositivePromptPresetControl({
           else setExpandedGroups(previous => new Set(previous).add(group));
         }
         pendingKeyboardSelectionRef.current = next.id;
+        if (query.trim()) pendingSearchSelectionsRef.current[kind] = next.id;
         setSelectedId(next.id);
         setStatus("");
         return;
@@ -389,7 +402,7 @@ export function PositivePromptPresetControl({
     };
     window.addEventListener("keydown", navigateManager);
     return () => window.removeEventListener("keydown", navigateManager);
-  }, [open, selected, editingId, groupEditor, busy, isStyle, activeDetailCard, filtered, filtering]);
+  }, [open, selected, editingId, groupEditor, busy, isStyle, activeDetailCard, filtered, filtering, kind, query]);
 
   function startCreate(useCurrent: boolean) {
     setEditingId("");
@@ -540,7 +553,7 @@ export function PositivePromptPresetControl({
         storageId(preset.id),
         image.id,
       );
-      if (!result.ok) throw new Error(imageActions.recycle);
+      if (!result.ok) throw new Error(imageActions.deleteFailed);
       const next = (preset.previewImages ?? []).filter((item) => item.id !== image.id);
       await updateImages(preset, next);
     } catch (error) {
@@ -657,12 +670,6 @@ export function PositivePromptPresetControl({
       <header>
         <div><strong>{text.images}</strong><small>{formatText(text.imageCount, { count: selectedImages.length })}</small></div>
         <div className="preset-manager-image-toolbar">
-        <Button type="button" variant="secondary" className="preset-manager-image-reveal" disabled={busy || selectedImages.length === 0}
-          onClick={() => {
-            // Imported references share the preset's own storage directory.
-            const directory = selectedImages[0]?.filePath.replace(/[\\/][^\\/]+$/, "");
-            if (directory) void window.naiDesktop.openInExplorer(directory).catch(error => setStatus(String(error)));
-          }}><Icon name="folderOpen" />{imageActions.reveal}</Button>
         <Button
           type="button"
           variant="secondary"
@@ -673,25 +680,10 @@ export function PositivePromptPresetControl({
       </header>
       {selectedImages.length > 0 ? (
         <div className="positive-preset-image-row">
-          {selectedImages.map((image) => (
-            <article key={image.id} className="positive-preset-image-card">
-              <button
-                type="button"
-                className="positive-preset-large-preview"
-                onClick={() => void openPresetImagePreview(selectedImages, selectedImages.findIndex(item => item.id === image.id))}
-                title={text.viewLarge}
-              >
-                <img src={image.fileUrl} alt={`${selected.name} · ${image.name}`} />
-              </button>
-              <button
-                type="button"
-                className="positive-preset-image-remove"
-                aria-label={`${imageActions.recycle}: ${image.name}`}
-                title={imageActions.recycle}
-                disabled={busy}
-                onClick={() => void removeImage(selected, image)}
-              ><Icon name="trash" /></button>
-            </article>
+          {selectedImages.map((image, index) => (
+            <PresetImageCard key={image.id} images={selectedImages} index={index} language={language}
+              disabled={busy} alt={`${selected.name} · ${image.name}`} title={text.viewLarge}
+              onDelete={() => removeImage(selected, image)} onError={setStatus} />
           ))}
         </div>
       ) : (
@@ -711,7 +703,11 @@ export function PositivePromptPresetControl({
 
   const renderPreset = (preset: ManagedPreset) => <button type="button" className={clsx("preset-manager-list-item", preset.id === selected?.id && "active")}
     ref={node => { if (node) listItemRefs.current.set(preset.id, node); else listItemRefs.current.delete(preset.id); }}
-    key={preset.id} disabled={busy} onClick={() => { setSelectedId(preset.id); setStatus(""); }}>
+    key={preset.id} disabled={busy} onClick={() => {
+      if (query.trim()) pendingSearchSelectionsRef.current[kind] = preset.id;
+      setSelectedId(preset.id);
+      setStatus("");
+    }}>
     {!isStyle && <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" /> : <Icon name="template" />}</span>}
     <span className="positive-preset-list-copy"><strong>{preset.name || text.unnamed}</strong><small>{preset.prompt || preset.stylePrompt || preset.negativePrompt}</small></span>
     <span className="positive-preset-list-meta">
@@ -874,7 +870,7 @@ export function PositivePromptPresetControl({
                   <div id={`${cardSwitchId}-panel`} role="tabpanel" aria-labelledby={`${cardSwitchId}-${activeDetailCard}`}
                     className={`preset-manager-card-panel preset-manager-card-${activeDetailCard}`}>
                     {activeDetailCard === "gallery" && isStyle ? <PresetGalleryCard key={`${selected.id}-${settings?.presetGalleryDir}`} presetId={storageId(selected.id)}
-                      prompt={selected.stylePrompt ?? ""} language={language} addImages={text.addImages} reveal={imageActions.reveal} recycle={imageActions.recycle} />
+                      prompt={selected.stylePrompt ?? ""} language={language} addImages={text.addImages} />
                       : activeDetailCard === "reference" ? imagePanel
                       : <div className="preset-manager-prompt-fields">
                         <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptEditor key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>

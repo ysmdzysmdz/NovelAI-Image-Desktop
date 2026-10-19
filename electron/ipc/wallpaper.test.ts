@@ -88,3 +88,17 @@ it("rejects stale history IDs and missing source files without reporting success
   fs.unlinkSync(file);
   await expect(wallpaper.favoriteWallpaper("image")).rejects.toThrow();
 });
+
+it("favorites preset images outside history using the shared duplicate-safe copy queue", async () => {
+  const { store, wallpaper } = await fixture();
+  const presetFile = path.join(env.root, "preset-reference.webp");
+  fs.writeFileSync(presetFile, "original preset image with metadata");
+  const [first, second] = await Promise.all([
+    wallpaper.favoriteWallpaperFile(presetFile), wallpaper.favoriteWallpaperFile(presetFile),
+  ]);
+  expect(first.alreadySaved).toBe(false);
+  expect(second).toEqual({ ...first, alreadySaved: true });
+  expect(fs.readFileSync(first.filePath)).toEqual(fs.readFileSync(presetFile));
+  expect(store.getHistory().map(item => item.id)).toEqual(["image"]);
+  await expect(wallpaper.favoriteWallpaperFile("relative.png")).rejects.toThrow("本地图片");
+});

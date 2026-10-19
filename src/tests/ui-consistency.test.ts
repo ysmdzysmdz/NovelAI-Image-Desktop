@@ -192,7 +192,9 @@ describe("desktop UI consistency guards", () => {
     expect(repairSource.match(/<PositivePromptPresetControl/g)).toHaveLength(1);
     expect(presetSource).toContain('onApply(preset.prompt, preset.negativePrompt ?? "")');
     expect(presetSource).toContain("POSITIVE_PROMPT_PRESET_IMAGE_LIMIT");
-    expect(presetSource).toContain('"positive-preset-large-preview"');
+    expect(presetSource).toContain("<PresetImageCard");
+    const presetImageSource = fs.readFileSync(path.join(projectRoot, "src", "features/presets/PresetImageCard.tsx"), "utf8");
+    expect(presetImageSource).toContain('"positive-preset-large-preview"');
     expect(backupSource).toContain("positivePromptPresets: positivePrompts");
     expect(backupSource).toContain("positivePromptPresetStorageId(target.id)");
   });

@@ -29,6 +29,8 @@ if (!process.versions.electron) {
           const galleryReady=async()=>{await wait();await until(()=>document.querySelector('.preset-gallery-card')?.getAttribute('aria-busy')==='false','gallery loaded');};
           const cards=()=>[...document.querySelectorAll('.preset-gallery-row')];
           const addImages=row=>flushSync(()=>[...cards()[row].querySelectorAll('button')].find(b=>b.textContent.trim()==='添加图片').click());
+          const openImageMenu=()=>flushSync(()=>cards()[0].querySelector('.positive-preset-large-preview').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:innerWidth-2,clientY:innerHeight-2})));
+          const imageAction=async name=>{const button=[...document.querySelectorAll('.output-image-menu button')].find(button=>button.textContent===name);check(button,'Missing image action: '+name);flushSync(()=>button.click());await wait();};
           function Settings(){const settings=useAppStore(s=>s.settings);return React.createElement('div',{className:'settings-form',style:{padding:24,maxWidth:1000}},React.createElement(PresetImageDirectorySettings,{settings,gallery:true}));}
           window.ready=(async()=>{
             await useAppStore.getState().refreshSettings();
@@ -138,12 +140,33 @@ if (!process.versions.electron) {
             return 'PASS: three cards unmount on switch, original references isolated, first artist URL, custom link submit/button, per-row limits, preset isolation and close/reopen persistence';
           };
           window.showCard=async(name)=>{tab(name);if(name==='gallery')await galleryReady();await wait();};
+          window.testImageActions=async()=>{
+            tab('gallery');await galleryReady();
+            check(!document.querySelector('.positive-preset-image-remove'),'Gallery still has a corner delete control');
+            check(![...document.querySelectorAll('.preset-gallery-row header button')].some(button=>button.textContent==='打开文件夹'),'Gallery still has a folder control');
+            openImageMenu();
+            check([...document.querySelectorAll('.output-image-menu button')].map(button=>button.textContent).join('|')==='收藏到壁纸|在资源管理器中查看|复制|删除','Gallery image menu is incorrect');
+            const menu=document.querySelector('.output-image-menu'),bounds=menu.getBoundingClientRect();
+            check(bounds.right<=innerWidth-7&&bounds.bottom<=innerHeight-7,'Gallery image menu touches the viewport edge');
+            check(document.elementFromPoint(bounds.left+10,bounds.top+10)?.closest('.output-image-menu')===menu,'Gallery menu is covered by the manager');
+            await imageAction('在资源管理器中查看');
+            openImageMenu();await imageAction('复制');await until(()=>useAppStore.getState().toast==='图片已复制到剪贴板。','gallery copy');
+            openImageMenu();await imageAction('收藏到壁纸');await until(()=>useAppStore.getState().toast==='已收藏到壁纸。','gallery favorite');
+            openImageMenu();
+            return 'PASS: gallery image context menu reveals the file, copies pixels and saves the original wallpaper';
+          };
           window.testDeletion=async()=>{
             tab('gallery');await galleryReady();
-            cards()[0].querySelector('.positive-preset-image-remove').click();await galleryReady();
+            const confirmation=()=>document.querySelector('.app-confirm-backdrop:not(.is-leaving)');
+            openImageMenu();await imageAction('删除');await until(confirmation,'image confirmation');
+            check(cards()[0].querySelectorAll('img').length===3,'Gallery image deleted before confirmation');
+            confirmation().querySelector('[data-result=cancel]').click();await galleryReady();
+            check(cards()[0].querySelectorAll('img').length===3,'Cancel deleted a gallery image');
+            openImageMenu();await imageAction('删除');await until(confirmation,'image confirmation');
+            confirmation().querySelector('[data-result=confirm]').click();await galleryReady();
             check(cards()[0].querySelectorAll('img').length===2,'Image recycle failed');
-            cards()[1].querySelector('[aria-label="删除此行"]').click();await until(()=>document.querySelector('[data-result=confirm]'),'row confirmation');
-            document.querySelector('[data-result=confirm]').click();await galleryReady();check(cards().length===1,'Row recycle failed');
+            cards()[1].querySelector('[aria-label="删除此行"]').click();await until(confirmation,'row confirmation');
+            confirmation().querySelector('[data-result=confirm]').click();await galleryReady();check(cards().length===1,'Row recycle failed');
             click('删除');await until(()=>document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result=confirm]'),'preset confirmation');
             document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result=confirm]').click();await until(()=>!useAppStore.getState().settings.stylePromptPresets.some(p=>p.id==='style-a'),'preset deletion');
             return 'PASS: image, row and preset deletion through system-recycle APIs';
@@ -197,6 +220,13 @@ if (!process.versions.electron) {
     dialog.showOpenDialog = async options => ({ canceled: false, filePaths: options.properties.includes('openDirectory') ? [target] : Array(++imports === 1 ? 4 : 2).fill(original) });
     shell.trashItem = async file => fs.renameSync(file, file + '.recycled');
     shell.openPath = async () => '';
+    const imageActions = { copied: [], revealed: [] };
+    const { clipboard } = require('electron');
+    clipboard.writeImage = image => { imageActions.copied.push(image.getSize()); };
+    store.setSetting('wallpaperDir', path.join(process.argv[3], 'wallpapers'));
+    ipcMain.handle('wallpaper:favoriteFile', (_event, file) => require('../dist-electron/electron/ipc/wallpaper').favoriteWallpaperFile(file));
+    ipcMain.handle('image:copyToClipboard', (_event, file) => require('../dist-electron/electron/ipc/image-clipboard').copyImageToClipboard(file));
+    ipcMain.handle('storage:open', (_event, file) => { imageActions.revealed.push(file);return {ok:true}; });
     ipcMain.handle('settings:getAll', () => store.getSettings());
     ipcMain.handle('settings:set', (_event, key, value) => store.setSetting(key, value));
     ipcMain.handle('stylePreset:reconcileImages', (_event, id, known) => previews.reconcileStylePromptPreviewImages(id, known));
@@ -217,6 +247,12 @@ if (!process.versions.electron) {
       if (external !== 'https://example.com/edited') throw new Error('Link did not open edited URL');
       const data = gallery.readPresetGallery(store.getSetting('presetGalleryDir'), 'style-a');
       if (data.rows.map(row => row.images.length).join(',') !== '3,2') throw new Error('Images not persisted on disk');
+      console.log(await win.webContents.executeJavaScript('window.testImageActions()'));
+      await new Promise(resolve => setTimeout(resolve, 180));
+      await capture('image-menu');
+      if (imageActions.revealed[0] !== data.rows[0].images[0].filePath || JSON.stringify(imageActions.copied) !== JSON.stringify([{width:600,height:900}])) throw new Error('Gallery image action used the wrong file or pixels');
+      const favorite = path.join(store.getSetting('wallpaperDir'), path.basename(data.rows[0].images[0].filePath));
+      if (!fs.readFileSync(favorite).equals(fs.readFileSync(data.rows[0].images[0].filePath))) throw new Error('Gallery favorite changed the original bytes');
       for (const card of ['gallery', 'reference', 'prompt']) {
         await win.webContents.executeJavaScript(`window.showCard(${JSON.stringify(card)})`);
         await new Promise(resolve => setTimeout(resolve, 180));

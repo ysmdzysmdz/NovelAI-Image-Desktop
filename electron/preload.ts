@@ -239,6 +239,8 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("storage:open", targetPath),
   selectOutputDir: () => ipcRenderer.invoke("storage:selectDir"),
   favoriteWallpaper: (id: string) => ipcRenderer.invoke("wallpaper:favorite", id),
+  favoriteWallpaperFile: (filePath: string) => ipcRenderer.invoke("wallpaper:favoriteFile", filePath),
+  copyImageToClipboard: (filePath: string) => ipcRenderer.invoke("image:copyToClipboard", filePath),
   selectWallpaperDir: () => ipcRenderer.invoke("wallpaper:selectDir"),
   openWallpaperDir: () => ipcRenderer.invoke("wallpaper:openDir"),
   selectPresetImageDir: (copyExisting?: boolean) => ipcRenderer.invoke("stylePreset:selectDir", copyExisting),

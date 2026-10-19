@@ -4,6 +4,8 @@ import { applyPromptColors } from "../features/prompt-editor/prompt-colors";
 import { PreviewSidebar } from "../components/PreviewSidebar";
 import { WorkspaceResizer } from "../components/WorkspaceResizer";
 import { TypographySettings } from "../features/settings/TypographySettings";
+import { ImageOrientationControl } from "../features/generation/ImageOrientationControl";
+import { IMAGE_SIZE_PRESETS } from "../features/generation/image-orientation";
 import { PresetImageDirectorySettings } from "../features/settings/PresetImageDirectorySettings";
 import { TagServiceUsageSettings } from "../features/settings/TagServiceUsageSettings";
 import { SettingsNavigation, SettingsPageHeader, SettingsSection, settingsSectionFromQuery, type SettingsSectionId } from "../features/settings/SettingsLayout";
@@ -18,6 +20,8 @@ import { wallpaperText } from "../shared/wallpaper";
 import { SettingsTextInput, SettingsSecretInput } from "../features/settings/SettingsTextInput";
 import { useCommittedText } from "../components/useCommittedText";
 import { ImageSaveFeedback } from "../components/ImageSaveFeedback";
+import { ImageContextMenu } from "../components/ImageContextMenu";
+import { imageActionText } from "../shared/images/image-actions";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
@@ -1285,6 +1289,39 @@ function InspirationCapsule() {
   </div>;
 }
 
+function SeedModeControl() {
+  const seedMode = useAppStore((state) => state.params.seedMode);
+  const seed = useAppStore((state) => state.params.seed);
+  const setParam = useAppStore((state) => state.setParam);
+  const language = useAppStore((state) => state.settings?.language);
+  const { prompt: text } = getGeneratePanelText(language);
+
+  return (
+    <div className="seed-mode-switch">
+      <button type="button" className={clsx(seedMode === "random" && "active")}
+        aria-pressed={seedMode === "random"} onClick={() => setParam("seedMode", "random")}>
+        <Icon name="dice" /> {text.randomSeed}
+      </button>
+      <div className={clsx("fixed-seed-control", seedMode === "fixed" && "active")}>
+        <button type="button" className="fixed-seed-select" aria-pressed={seedMode === "fixed"}
+          onClick={() => setParam("seedMode", "fixed")}>
+          <Icon name="pin" /> {text.fixedSeed}
+        </button>
+        <div className="fixed-seed-input-row">
+          <input type="number" aria-label={text.fixedSeedValue} value={seed}
+            min={0} max={MAX_NAI_SEED} step={1}
+            onChange={(event) => setParam("seed", Math.min(MAX_NAI_SEED, Math.max(0, Math.trunc(Number(event.target.value) || 0))))} />
+          <button type="button" className="seed-randomize-button" aria-label={text.randomizeSeedTitle}
+            title={text.randomizeSeedTitle}
+            onClick={() => setParam("seed", Math.floor(Math.random() * MAX_NAI_SEED) + 1)}>
+            <Icon name="swap" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Prompt + Params ───────────────────────────────────────────────────────────
 function PromptAndParams({
   includeModel = true,
@@ -1405,31 +1442,6 @@ function PromptAndParams({
 
   return (
     <>
-      <div className="seed-mode-switch">
-        <button
-          type="button"
-          className={clsx(params.seedMode === "random" && "active")}
-          onClick={() => setParam("seedMode", "random")}
-        >
-          <Icon name="dice" /> {generateText.prompt.randomSeed}
-        </button>
-        <div className={clsx("fixed-seed-control", params.seedMode === "fixed" && "active")}>
-          <button type="button" className="fixed-seed-select" aria-pressed={params.seedMode === "fixed"}
-            onClick={() => setParam("seedMode", "fixed")}>
-            <Icon name="pin" /> {generateText.prompt.fixedSeed}
-          </button>
-            <div className="fixed-seed-input-row">
-              <input type="number" aria-label={generateText.prompt.fixedSeedValue} value={params.seed}
-                min={0} max={MAX_NAI_SEED} step={1}
-                onChange={(event) => setParam("seed", Math.min(MAX_NAI_SEED, Math.max(0, Math.trunc(Number(event.target.value) || 0))))} />
-              <button type="button" className="seed-randomize-button" aria-label={generateText.prompt.randomizeSeedTitle}
-                title={generateText.prompt.randomizeSeedTitle}
-                onClick={() => setParam("seed", Math.floor(Math.random() * MAX_NAI_SEED) + 1)}>
-                <Icon name="swap" />
-              </button>
-            </div>
-        </div>
-      </div>
       <div className="prompt-section-card">
       <div className="prompt-tabs prompt-section-tabs">
         <button type="button" className={clsx(promptSection === "settings" && "active")} onClick={() => setPromptSection("settings")}>{t("prompt.sectionSettings")}</button>
@@ -1581,12 +1593,7 @@ function PromptAndParams({
           </div>
           <small className="dimension-input-hint">{t("size.commitHint")}</small>
           <div className="preset-row">
-            {[
-              [512, 768], [768, 512], [640, 640],
-              [832, 1216], [1216, 832], [1024, 1024],
-              [1024, 1536], [1536, 1024], [1216, 1216],
-              [1088, 1920], [1920, 1088], [1472, 1472],
-            ].map(([width, height]) => (
+            {IMAGE_SIZE_PRESETS.map(({ width, height }) => (
               <button
                 key={`${width}x${height}`}
                 onClick={() => {
@@ -2087,6 +2094,8 @@ function AccountAndRunButton({
   label,
   onRun,
   openSettings,
+  showSeedControl = false,
+  orientationControl,
   allowQueue = false,
   disabled = false,
   disabledReason = "",
@@ -2095,6 +2104,8 @@ function AccountAndRunButton({
   onRun: () => void;
   openSettings: () => void;
   model?: string;
+  showSeedControl?: boolean;
+  orientationControl?: "generate" | "i2i";
   allowQueue?: boolean;
   disabled?: boolean;
   disabledReason?: string;
@@ -2113,6 +2124,7 @@ function AccountAndRunButton({
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
   return (
     <div className="left-footer">
+      {showSeedControl && <SeedModeControl />}
       {!account.hasToken ? (
         <Button variant="primary" className="full" onClick={openSettings}>
           <IconText icon={<Icon name="key" />}>{t("account.setupFirst")}</IconText>
@@ -2162,9 +2174,12 @@ function AccountAndRunButton({
           >
             <div className="run-state-pane-inner">
               {disabled && disabledReason ? <div className="run-disabled-reason">{disabledReason}</div> : null}
-              <Button variant="primary" className="full" onClick={onRun} disabled={disabled}>
-                <IconText icon="▶">{label}</IconText>
-              </Button>
+              <div className="generation-run-row">
+                {orientationControl && <ImageOrientationControl imageToImage={orientationControl === "i2i"} />}
+                <Button variant="primary" className="full" onClick={onRun} disabled={disabled}>
+                  <IconText icon="▶">{label}</IconText>
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -2220,6 +2235,8 @@ function GeneratePanel({ openSettings }: { openSettings: () => void }) {
         onRun={() => void generate()}
         openSettings={openSettings}
         model={model}
+        showSeedControl
+        orientationControl="generate"
         allowQueue
       />
     </>
@@ -2275,6 +2292,8 @@ function I2IPanel({ openSettings }: { openSettings: () => void }) {
         onRun={() => void generateI2I()}
         openSettings={openSettings}
         model={model}
+        showSeedControl
+        orientationControl="i2i"
       />
     </>
   );
@@ -2396,7 +2415,7 @@ function InpaintPanel({ openSettings }: { openSettings: () => void }) {
         <FeatureCostCard label={t("cost.beforeRun")} feature="inpaint" />
         </PromptAndParams>
       </div>
-      <AccountAndRunButton label={t("inpaint.run")} onRun={() => void inpaint()} openSettings={openSettings} />
+      <AccountAndRunButton label={t("inpaint.run")} onRun={() => void inpaint()} openSettings={openSettings} showSeedControl />
     </>
   );
 }
@@ -3290,7 +3309,6 @@ function OutputImageStrip() {
   const generationPreview = useAppStore(state => state.generationPreview);
   const generationPhase = useAppStore(state => state.generationPhase);
   const language = useAppStore(state => state.settings?.language);
-  const wallpaper = wallpaperText(language);
   const hasGenerationSlot = isGenerating && generationSlotId !== null;
   const slotOffset = hasGenerationSlot ? 1 : 0;
   const slotSelected = hasGenerationSlot && selectedGenerationSlotId === generationSlotId;
@@ -3422,7 +3440,7 @@ function OutputImageStrip() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (!["generate", "inpaint", "postprocess"].includes(activeTab)) return;
-      if ((event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], .modal-overlay')) return;
+      if ((event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], .modal-overlay')) return;
       if (useAppStore.getState().showSettings || menu || rename) return;
       const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
       if (!delta) return;
@@ -3446,17 +3464,9 @@ function OutputImageStrip() {
     try { await useAppStore.getState().refreshHistory(undefined, true); }
     catch { useAppStore.getState().setToast("无法读取输出目录，请检查目录和访问权限。"); }
   }
-  async function saveWallpaper(id: string) {
-    setMenu(null);
-    if (!id) return;
-    try {
-      const result = await window.naiDesktop.favoriteWallpaper(id);
-      useAppStore.getState().setToast(result.alreadySaved ? wallpaper.exists : wallpaper.saved);
-    } catch (error) {
-      useAppStore.getState().setToast(wallpaper.failed + (error instanceof Error ? error.message : String(error)));
-    }
-  }
-  return <><div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: Math.min(event.clientX, window.innerWidth - 160), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 230)) }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
+  const menuItem = history.find(item => item.id === menu?.id);
+  const menuImage = menuItem ? { filePath: menuItem.filePath, name: menuItem.filePath.split(/[\\/]/).pop() ?? "图片" } : null;
+  return <><div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: event.clientX, y: event.clientY }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
     {history.length + slotOffset ? <div style={{ width: virtualizer.getTotalSize(), height: "100%", position: "relative", flexShrink: 0 }}>{virtualizer.getVirtualItems().map(entry => {
       if (hasGenerationSlot && entry.index === 0) return <button type="button" key={generationSlotId}
         className="output-generation-slot" tabIndex={slotSelected || !currentImage ? 0 : -1}
@@ -3484,7 +3494,7 @@ function OutputImageStrip() {
           }
         }}
         style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }} aria-current={!slotSelected && item.id === currentImage?.id} title={name} draggable={false}
-        onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setMenu({ id: item.id, x: Math.min(event.clientX, window.innerWidth - 160), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 230)) }); }}
+        onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setMenu({ id: item.id, x: event.clientX, y: event.clientY }); }}
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;
           event.preventDefault();
@@ -3505,13 +3515,19 @@ function OutputImageStrip() {
       <img src={dragPreview.src} alt="" draggable={false} />
       <span>{dragPreview.name}</span>
     </div></AppPortal>}
-    {menu && <AppPortal><div className="output-image-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
-      <button role="menuitem" disabled={!menu.id} onClick={() => void saveWallpaper(menu.id)}>{wallpaper.favorite}</button>
-      <button role="menuitem" disabled={!menu.id} onClick={() => { const item = history.find(item => item.id === menu.id); setMenu(null); if (item) void window.naiDesktop.openInExplorer(item.filePath).catch(() => useAppStore.getState().setToast("无法打开资源管理器。")); }}>在资源管理器中查看</button>
-      <button role="menuitem" disabled={!menu.id} onClick={() => { const item = history.find(item => item.id === menu.id); if (item) { const name = item.filePath.split(/[\\/]/).pop() ?? ""; setRename({ id: item.id, name: name.replace(/\.[^.]+$/, "") }); setRenameError(""); } setMenu(null); }}>重命名</button>
-      <button role="menuitem" disabled={!menu.id} onClick={() => { const id = menu.id; setMenu(null); void useAppStore.getState().deleteHistory(id).then(ok => { if (ok) useAppStore.setState({ toast: "图片已移入系统回收站。" }); }); }}>删除</button>
-      <button role="menuitem" onClick={() => void refreshImages()}>刷新</button>
-    </div></AppPortal>}
+    {menu && <ImageContextMenu image={menuImage} x={menu.x} y={menu.y} language={language} onClose={() => setMenu(null)}
+      onFavorite={() => window.naiDesktop.favoriteWallpaper(menu.id)}
+      onRename={() => {
+        if (menuItem && menuImage) {
+          setRename({ id: menuItem.id, name: menuImage.name.replace(/\.[^.]+$/, "") });
+          setRenameError("");
+        }
+      }}
+      onDelete={async () => {
+        if (menuItem && await useAppStore.getState().deleteHistory(menuItem.id)) {
+          useAppStore.getState().setToast(imageActionText(language).deleted);
+        }
+      }} onRefresh={refreshImages} />}
     {rename && <AppPortal><div className="output-rename-backdrop"><form className="output-rename-dialog" role="dialog" aria-modal="true" aria-label="重命名图片" onSubmit={event => { event.preventDefault(); void submitRename(); }}>
       <strong>重命名图片</strong><input autoFocus aria-label="图片名称（不含扩展名）" value={rename.name} disabled={renaming} onFocus={event => event.target.select()} onChange={event => setRename({ ...rename, name: event.target.value })} />
       <small>保留原扩展名，修改磁盘上的文件名，位置不变。</small>{renameError && <p role="alert">{renameError}</p>}

@@ -1420,6 +1420,8 @@ export interface NaiDesktopApi {
   startImageDrag: (filePath: string) => void;
   selectOutputDir: () => Promise<string | null>;
   favoriteWallpaper: (id: string) => Promise<import("./wallpaper").WallpaperSaveResult>;
+  favoriteWallpaperFile: (filePath: string) => Promise<import("./wallpaper").WallpaperSaveResult>;
+  copyImageToClipboard: (filePath: string) => Promise<void>;
   selectWallpaperDir: () => Promise<string | null>;
   openWallpaperDir: () => Promise<void>;
   selectPresetImageDir: (copyExisting?: boolean) => Promise<string | null>;

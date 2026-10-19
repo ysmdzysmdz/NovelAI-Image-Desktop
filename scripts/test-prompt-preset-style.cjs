@@ -40,6 +40,8 @@ if (!process.versions.electron) {
             deletePresetGallery:async(id)=>{imageCalls.push(['removeGallery',id]);},
             openPresetImagePreview:async(request)=>{imageCalls.push(['preview',request]);},
             openInExplorer:async(filePath)=>{imageCalls.push(['reveal',filePath]);return {ok:true};},
+            favoriteWallpaperFile:async(filePath)=>{imageCalls.push(['favorite',filePath]);return {filePath,alreadySaved:false};},
+            copyImageToClipboard:async(filePath)=>{imageCalls.push(['copy',filePath]);},
           };
           useAppStore.setState({settings,params:{...DEFAULT_PARAMS,positivePrompt:'main positive',negativePrompt:'main negative',stylePrompt:'main style'}});
           function Fixture() {
@@ -60,6 +62,8 @@ if (!process.versions.electron) {
           const read=label=>editor(label).state.doc.toString();
           const write=(label,value)=>flushSync(()=>{const view=editor(label);view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}});});
           const setInput=(input,value)=>flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
+          const openImageMenu=()=>flushSync(()=>document.querySelector('.positive-preset-large-preview').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:innerWidth-2,clientY:innerHeight-2})));
+          const imageAction=async label=>{const button=[...document.querySelectorAll('.output-image-menu button')].find(button=>button.textContent===label);check(button,'Missing image action: '+label);flushSync(()=>button.click());await wait();};
           window.runTests=async()=>{
             click('提示词预设');await wait();click('手动新建');await wait();
             check(read('风格提示词')==='main style','Manual creation did not prefill main style');
@@ -246,10 +250,19 @@ if (!process.versions.electron) {
             click('添加图片');await wait();
             check(settings.stylePromptPresets[0].previewImages.length===2&&imageCalls.at(-1)[0]==='import'&&imageCalls.at(-1)[1]===styleId,'Adding multiple references failed');
             checkRating(2);checkMoons(3);
-            document.querySelector('.preset-manager-image-reveal').click();await wait();
-            const referenceDirectory=settings.stylePromptPresets[0].previewImages[0].filePath.split('/').slice(0,-1).join('/');
-            check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===referenceDirectory,'Explorer does not open the shared reference directory');
-            check(document.querySelectorAll('.preset-manager-image-reveal').length===1&&document.querySelector('.preset-manager-image-toolbar .preset-manager-image-reveal'),'Folder button should appear once beside Add images');
+            check(!document.querySelector('.preset-manager-image-reveal, .positive-preset-image-remove'),'Old folder/delete image controls remain');
+            openImageMenu();
+            check([...document.querySelectorAll('.output-image-menu button')].map(button=>button.textContent).join('|')==='收藏到壁纸|在资源管理器中查看|复制|删除','Preset image actions are incorrect');
+            const menu=document.querySelector('.output-image-menu'),bounds=menu.getBoundingClientRect();
+            check(bounds.right<=innerWidth&&bounds.bottom<=innerHeight,'Preset image menu overflows the viewport');
+            check(document.elementFromPoint(bounds.left+10,bounds.top+10)?.closest('.output-image-menu')===menu,'Image menu is hidden behind the preset manager');
+            await imageAction('在资源管理器中查看');
+            const referenceFile=settings.stylePromptPresets[0].previewImages[0].filePath;
+            check(imageCalls.at(-1)[0]==='reveal'&&imageCalls.at(-1)[1]===referenceFile,'Explorer did not select the clicked reference file');
+            openImageMenu();await imageAction('复制');check(imageCalls.at(-1)[0]==='copy'&&imageCalls.at(-1)[1]===referenceFile,'Reference copy targets the wrong image');
+            openImageMenu();await imageAction('收藏到壁纸');check(imageCalls.at(-1)[0]==='favorite'&&imageCalls.at(-1)[1]===referenceFile,'Reference favorite targets the wrong image');
+            openImageMenu();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await wait();
+            check(!document.querySelector('.output-image-menu')&&document.querySelector('.positive-preset-modal'),'Escape closed the manager instead of just the image menu');
             document.querySelector('.positive-preset-large-preview').click();await wait();check(imageCalls.at(-1)[0]==='preview','Reference preview no longer opens');
             flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();
             check(document.querySelectorAll('.preset-manager-card-switch [role="tab"]').length===2,'Style gallery tab leaked into prompt preset cards');
@@ -358,12 +371,60 @@ if (!process.versions.electron) {
           };
           window.runStyleCleanup=async()=>{
             const id=settings.stylePromptPresets[0].id,count=settings.stylePromptPresets.length;
-            document.querySelector('.positive-preset-image-remove').click();await wait();
+            openImageMenu();await imageAction('删除');
+            check(document.querySelector('.app-confirm-backdrop:not(.is-leaving)')&&settings.stylePromptPresets[0].previewImages.length===2,'Image was removed before confirmation');
+            document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result="cancel"]').click();await wait();
+            check(settings.stylePromptPresets[0].previewImages.length===2&&!imageCalls.some(call=>call[0]==='remove'),'Cancelling image deletion removed a reference');
+            openImageMenu();await imageAction('删除');document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result="confirm"]').click();await wait();
             check(settings.stylePromptPresets[0].previewImages.length===1,'Reference removal failed');
-            click('删除');await wait();document.querySelector('[data-result="confirm"]').click();await wait();
+            click('删除');await wait();document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result="confirm"]').click();await wait();
             check(settings.stylePromptPresets.length===count-1&&imageCalls.some(call=>call[0]==='removeAll'&&call[1]===id),'Style deletion uses wrong storage');
             check(settings.positivePromptPresets.length===2,'Style deletion modified prompt presets');
             return 'PASS: reference removal and style deletion preserve prompt presets';
+          };
+          window.runSelectionRevealTests=async()=>{
+            const makePreset=(id,name,group)=>({id,name,prompt:name,group,createdAt:'2026-10-19T00:00:00Z',previewImages:[],rating:0,aestheticRating:0,ratingVersion:2});
+            settings={...settings,stylePromptPresetGroups:['Default','画风Nsfw','画风sfw'],stylePromptPresets:[
+              ...Array.from({length:40},(_,index)=>makePreset('nsfw-'+index,'Other artist '+index,'画风Nsfw')),
+              ...Array.from({length:90},(_,index)=>makePreset('sfw-'+index,index===75?'artist:j.k.':index===76?'artist:j.k.next':'SFW artist '+index,'画风sfw'))
+            ],positivePromptPresets:Array.from({length:80},(_,index)=>makePreset('prompt-'+index,index===70?'Search prompt target':'Prompt '+index))};
+            flushSync(()=>useAppStore.setState({settings}));await wait();
+            const search=()=>document.querySelector('.positive-preset-toolbar input');
+            const groupHeader=name=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent===name);
+            const groupExpanded=name=>groupHeader(name).getAttribute('aria-expanded')==='true';
+            const select=async name=>{const item=[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.querySelector('strong').textContent===name);check(item,'Missing search result: '+name);flushSync(()=>item.click());await wait();};
+            const checkVisible=name=>{
+              const list=document.querySelector('.positive-preset-list');
+              const item=list.querySelector('.preset-manager-list-item.active');
+              check(item&&item.querySelector('strong').textContent===name,'Selected search result is missing after restoring the full list');
+              const outer=list.getBoundingClientRect(),inner=item.getBoundingClientRect();
+              check(inner.top>=outer.top-1&&inner.bottom<=outer.bottom+1,'Selected search result is outside the list viewport: '+name);
+              check(list.scrollTop>0,'Long preset list did not scroll to the selected result');
+              check(search().value==='','Search was not cleared');
+            };
+            check(!groupExpanded('画风sfw'),'Target group must start collapsed');
+            setInput(search(),'artist:j.k.');await wait();await select('artist:j.k.');
+            search().focus();setInput(search(),'');await wait();
+            check(groupExpanded('画风sfw'),'Clearing search did not expand the selected result group');
+            checkVisible('artist:j.k.');
+            check(document.activeElement===search(),'Revealing a result stole focus from search');
+            flushSync(()=>groupHeader('画风sfw').click());await wait();
+            setInput(search(),'artist:j.k.');await wait();await select('artist:j.k.next');
+            window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
+            click('风格预设');await wait();
+            check(groupExpanded('画风sfw'),'Reopening did not expand the selected search result group');
+            checkVisible('artist:j.k.next');
+            setInput(search(),'artist:j.k.');await wait();await select('artist:j.k.');
+            flushSync(()=>document.querySelector('.preset-manager-list-item.active').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true})));await wait();
+            check(document.querySelector('.preset-manager-list-item.active strong').textContent==='artist:j.k.next','Keyboard navigation did not select the next search result');
+            flushSync(()=>document.querySelector('.positive-preset-toolbar > label > button').click());await wait();
+            checkVisible('artist:j.k.next');
+            setInput(search(),'artist:j.k.next');await wait();await select('artist:j.k.next');
+            setInput(search(),'');await wait();checkVisible('artist:j.k.next');
+            flushSync(()=>[...document.querySelectorAll('.preset-manager-tabs [role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();
+            setInput(search(),'Search prompt target');await wait();await select('Search prompt target');
+            setInput(search(),'');await wait();checkVisible('Search prompt target');
+            return 'PASS: clearing search and reopening reveal the selected preset in its group and scroll it into view; keyboard and same-item selection, search focus and long prompt lists';
           };
         `;
       } }],
@@ -403,6 +464,7 @@ if (!process.versions.electron) {
       await new Promise(resolve => setTimeout(resolve, 300));
       fs.writeFileSync(path.join(__dirname, '../.tmp/prompt-preset-style/manager.png'), (await win.webContents.capturePage()).toPNG());
       console.log(await win.webContents.executeJavaScript('window.runStyleCleanup()'));
+      console.log(await win.webContents.executeJavaScript('window.runSelectionRevealTests()'));
     } catch (error) { console.error(error); code = 1; }
     finally { clearTimeout(timeout); win.destroy(); app.exit(code); }
   });

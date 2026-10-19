@@ -36,8 +36,9 @@ if (!process.versions.electron) {
             await window.ready;await until(()=>document.querySelector('.output-image-strip button'),'thumbnail');openMenu();
             const menu=document.querySelector('.output-image-menu');
             check(menu.querySelector('button').textContent==='收藏到壁纸','Wallpaper command must be first');
-            check(menu.getBoundingClientRect().bottom<=window.innerHeight,'Expanded menu overflows the viewport');
-            return 'PASS: wallpaper command is first and the five-item menu fits near the screen edge';
+            check([...menu.querySelectorAll('button')].map(button=>button.textContent).join('|')==='收藏到壁纸|在资源管理器中查看|复制|重命名|删除|刷新','Thumbnail menu actions are incorrect');
+            check(menu.getBoundingClientRect().right<=window.innerWidth-7&&menu.getBoundingClientRect().bottom<=window.innerHeight-7,'Expanded menu overflows the viewport');
+            return 'PASS: six-item thumbnail menu includes Copy and fits near the screen edge';
           };
           window.testFavorites=async()=>{
             document.querySelector('.output-image-menu button').click();
@@ -46,6 +47,26 @@ if (!process.versions.electron) {
             openMenu();document.querySelector('.output-image-menu button').click();
             await until(()=>useAppStore.getState().toast==='这张图片已收藏到壁纸。','duplicate feedback');
             return 'PASS: menu favorites the original image and reports repeated favorites';
+          };
+          window.testCopy=async()=>{
+            openMenu();flushSync(()=>[...document.querySelectorAll('.output-image-menu button')].find(button=>button.textContent==='复制').click());
+            await until(()=>useAppStore.getState().toast==='图片已复制到剪贴板。','copy feedback');
+            check(!document.querySelector('.output-image-menu'),'Copy did not close menu');
+            return 'PASS: Copy sends original image pixels through the clipboard IPC';
+          };
+          window.testDelete=async()=>{
+            flushSync(()=>root.render(<div style={{position:'absolute',left:20,right:20,bottom:20,height:105,display:'grid'}}><OutputImageStrip/></div>));
+            await until(()=>document.querySelector('.output-image-strip button'),'restored thumbnail');
+            const chooseDelete=()=>flushSync(()=>[...document.querySelectorAll('.output-image-menu button')].find(button=>button.textContent==='删除').click());
+            const confirmation=()=>document.querySelector('.app-confirm-backdrop:not(.is-leaving)');
+            openMenu();chooseDelete();await until(confirmation,'delete confirmation');
+            check(useAppStore.getState().history.length===1,'Thumbnail deleted before confirmation');
+            confirmation().querySelector('[data-result=cancel]').click();await wait();
+            check(useAppStore.getState().history.length===1,'Cancel removed the thumbnail');
+            openMenu();chooseDelete();await until(confirmation,'second delete confirmation');
+            confirmation().querySelector('[data-result=confirm]').click();
+            await until(()=>useAppStore.getState().history.length===0,'confirmed deletion');
+            return 'PASS: thumbnail deletion waits for confirmation and cancellation preserves the image';
           };
           window.testSettings=async(custom,manual)=>{
             flushSync(()=>root.render(<SettingsModal onClose={()=>{}}/>));
@@ -106,6 +127,12 @@ if (!process.versions.electron) {
     ipcMain.handle('settings:set', (_event, key, value) => store.setSetting(key, value));
     ipcMain.handle('storage:getHistory', () => store.getHistory());
     ipcMain.handle('wallpaper:favorite', (_event, id) => wallpaper.favoriteWallpaper(id));
+    const clipboardImages = [];
+    const { clipboard } = require('electron');
+    clipboard.writeImage = image => { clipboardImages.push(image.getSize()); };
+    ipcMain.handle('image:copyToClipboard', (_event, file) => require('../dist-electron/electron/ipc/image-clipboard').copyImageToClipboard(file));
+    const deleted = [];
+    ipcMain.handle('storage:delete', (_event, id) => { deleted.push(id);return {ok:true}; });
     ipcMain.handle('wallpaper:selectDir', () => wallpaper.selectWallpaperDir());
     ipcMain.handle('wallpaper:openDir', () => wallpaper.openWallpaperDir());
     ipcMain.handle('nai:storedToken', () => '');
@@ -125,12 +152,16 @@ if (!process.versions.electron) {
       console.log(await win.webContents.executeJavaScript('window.testMenu()'));
       await new Promise(resolve => setTimeout(resolve, 180));await capture('menu');
       console.log(await win.webContents.executeJavaScript('window.testFavorites()'));
+      console.log(await win.webContents.executeJavaScript('window.testCopy()'));
+      if (JSON.stringify(clipboardImages) !== JSON.stringify([{width:240,height:160}])) throw new Error('Copy did not decode the original image');
       if (fs.readdirSync(directory).length !== 1 || !fs.readFileSync(path.join(directory, 'test-image.png')).equals(fs.readFileSync(filePath))) throw new Error('Copy changed bytes or duplicated the favorite');
       console.log(await win.webContents.executeJavaScript(`window.testSettings(${JSON.stringify(custom)},${JSON.stringify(manual)})`));
       if (opened !== custom) throw new Error('Open-folder action ignored wallpaper setting');
       await wallpaper.favoriteWallpaper('image');
       if (!fs.existsSync(path.join(manual, 'test-image.png')) || !fs.existsSync(filePath)) throw new Error('Changed folder was ignored or the source was removed');
       await new Promise(resolve => setTimeout(resolve, 180));await capture('settings');
+      console.log(await win.webContents.executeJavaScript('window.testDelete()'));
+      if (JSON.stringify(deleted) !== JSON.stringify(['image'])) throw new Error('Delete was called before confirmation or with the wrong image');
       console.log('Screenshots: ' + output);
     } catch (error) { console.error(error);code = 1;console.error(await win.webContents.executeJavaScript('document.body.innerText'));await capture('failure'); }
     finally { clearTimeout(timeout);win.destroy();app.exit(code); }

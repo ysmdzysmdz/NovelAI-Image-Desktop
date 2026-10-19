@@ -1,8 +1,26 @@
-import { app, clipboard } from "electron";
+import { app, clipboard, nativeImage } from "electron";
+import sharp from "sharp";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, validateImage } from "./image-codec";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, processableImage, validateImage } from "./image-codec";
+
+/** Copies pixels, so the image can be pasted into editors and chat apps. */
+export async function copyImageToClipboard(filePath: string): Promise<void> {
+  if (typeof filePath !== "string" || !path.isAbsolute(filePath)
+    || !/\.(png|jpe?g|webp|gif|avif|tiff?|bmp)$/i.test(filePath)) throw new Error("请选择本地图片。");
+  const stat = await fs.stat(filePath);
+  if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) throw new Error("图片不存在或超过 32 MB。");
+  const bytes = await fs.readFile(filePath);
+  let image = nativeImage.createFromBuffer(await processableImage(bytes));
+  if (image.isEmpty()) {
+    const png = await sharp(bytes, { limitInputPixels: MAX_IMAGE_PIXELS, pages: 1 }).rotate().png().toBuffer();
+    image = nativeImage.createFromBuffer(png);
+  }
+  const size = image.getSize();
+  if (image.isEmpty() || size.width * size.height > MAX_IMAGE_PIXELS) throw new Error("无法复制图片，或图片超过 64 百万像素。");
+  clipboard.writeImage(image);
+}
 
 /** Called only on an explicit paste gesture, never polled in the background. */
 export async function readClipboardImageFiles(): Promise<Array<{name:string;bytes:Uint8Array}>> {
