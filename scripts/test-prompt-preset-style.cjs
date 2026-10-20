@@ -167,6 +167,27 @@ if (!process.versions.electron) {
             await rateMoons(2);checkMoons(2);
             for(const score of [1,2,3]){await rateSuns(score);checkSuns(score);checkRating(3);checkMoons(2);}
             check(settings.stylePromptPresets[0].sunRating===3,'Sun rating was not persisted');
+            const hover=button=>flushSync(()=>button.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,relatedTarget:null})));
+            const filledCount=buttons=>buttons().filter(button=>button.classList.contains('is-filled')).length;
+            for(const [buttons,saved] of [[stars,3],[moons,2],[suns,3]]){
+              hover(buttons()[0]);await wait();
+              check(filledCount(buttons)===1,'Hover must preview a score without saving');
+              flushSync(()=>window.dispatchEvent(new Event('blur')));await wait();
+              check(filledCount(buttons)===saved,'App blur left a stale rating preview');
+              hover(buttons()[0]);await wait();
+              flushSync(()=>window.dispatchEvent(new Event('focus')));await wait();
+              check(filledCount(buttons)===saved,'App focus left a stale rating preview');
+              hover(buttons()[0]);await wait();
+              flushSync(()=>document.dispatchEvent(new Event('visibilitychange')));await wait();
+              check(filledCount(buttons)===saved,'Visibility change left a stale rating preview');
+              flushSync(()=>buttons()[0].dispatchEvent(new FocusEvent('focusin',{bubbles:true})));await wait();
+              check(filledCount(buttons)===saved,'Restored button focus previewed an unsaved score');
+              flushSync(()=>buttons()[0].dispatchEvent(new MouseEvent('mousemove',{bubbles:true})));await wait();
+              check(filledCount(buttons)===1,'Mouse movement did not restore hover preview after activation');
+              flushSync(()=>window.dispatchEvent(new Event('blur')));await wait();
+              check(!buttons().some(button=>button.hasAttribute('title')),'Rating tooltips returned');
+            }
+            check(settings.stylePromptPresets[0].rating===3&&settings.stylePromptPresets[0].aestheticRating===2&&settings.stylePromptPresets[0].sunRating===3,'Preview lifecycle changed persisted scores');
             failNextSetting=true;await rateSuns(1);checkSuns(3);
             check(document.querySelector('[role="status"]').textContent.includes('Rating save failed'),'Failed sun save was not reported');
             await rateSuns(3);checkSuns(0);
@@ -294,7 +315,7 @@ if (!process.versions.electron) {
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
             click('参考查看图');await wait();
             click('管理分组');await wait();
-            return 'PASS: three stars, moons and suns persist independently, clear, isolate presets, survive reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
+            return 'PASS: rating previews reset on app blur/focus/visibility changes and do not return on restored button focus; three stars, moons and suns persist independently, clear, isolate presets, survive reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
           };
           window.runRatingFilterTests=async()=>{
             const choose=async(selector,value,expectedOptions)=>{

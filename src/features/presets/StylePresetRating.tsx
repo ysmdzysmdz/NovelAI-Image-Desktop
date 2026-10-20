@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MdDarkMode, MdOutlineDarkMode, MdStar, MdStarBorder, MdWbSunny, MdOutlineWbSunny } from "react-icons/md";
 import type { AppLanguage } from "../../shared/types";
 
@@ -20,6 +20,20 @@ function RatingDimension({ dimension, rating, language, disabled, onChange }: {
   onChange: (rating: number) => void;
 }) {
   const [preview, setPreview] = useState<number | null>(null);
+  useEffect(() => { setPreview(null); }, [rating, disabled]);
+  useEffect(() => {
+    const clearPreview = () => setPreview(null);
+    // Switching applications can skip mouseleave, and restored button focus
+    // must not leave the hover score overriding the saved rating.
+    window.addEventListener("blur", clearPreview);
+    window.addEventListener("focus", clearPreview);
+    document.addEventListener("visibilitychange", clearPreview);
+    return () => {
+      window.removeEventListener("blur", clearPreview);
+      window.removeEventListener("focus", clearPreview);
+      document.removeEventListener("visibilitychange", clearPreview);
+    };
+  }, []);
   const text = TEXT[language];
   const icon = dimension === "sunRating" ? "sun" : dimension === "aestheticRating" ? "moon" : "star";
   return (
@@ -34,7 +48,8 @@ function RatingDimension({ dimension, rating, language, disabled, onChange }: {
           className={`preset-manager-rating-button preset-manager-rating-${icon}${filled ? " is-filled" : ""}`}
           disabled={disabled} aria-label={label} aria-pressed={score === rating}
           onMouseEnter={() => { if (!disabled) setPreview(score); }}
-          onFocus={() => setPreview(score)} onBlur={() => setPreview(null)}
+          onMouseMove={() => { if (!disabled) setPreview(score); }}
+          onBlur={() => setPreview(null)}
           onClick={() => { setPreview(null); onChange(score === rating ? 0 : score); }}>
           <RatingIcon aria-hidden="true" focusable="false" />
         </button>;
