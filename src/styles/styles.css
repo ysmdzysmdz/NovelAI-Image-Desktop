@@ -14355,14 +14355,20 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
   border-radius: var(--radius-md);
   background: var(--bg-panel);
 }
-.preset-gallery-link a, .preset-gallery-link input { flex: 1; min-width: 0; }
-.preset-gallery-link a { overflow-wrap: anywhere; color: var(--accent); font-size: 13px; }
-.preset-gallery-link input { height: 36px; padding: 0 10px; }
+.preset-gallery-links { display: flex; align-items: center; flex: 1; gap: 16px; min-width: 0; }
+.preset-gallery-link a { display: flex; align-items: center; flex-shrink: 0; min-height: 36px; color: var(--accent); font-size: 13px; white-space: nowrap; }
+.preset-gallery-link input { width: 100%; min-width: 0; height: 36px; padding: 0 10px; }
 .preset-gallery-link .btn { flex-shrink: 0; }
 .preset-gallery-error { margin: 0; color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
 .preset-gallery-add-row { justify-self: start; }
 .preset-manager-modal .preset-gallery-row { height: 50vh; height: 50dvh; min-height: 260px; }
 .preset-gallery-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.preset-gallery-row-heading { flex: 1; min-width: 0; }
+.preset-gallery-row-heading small { flex-shrink: 0; }
+.preset-gallery-row-name { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
+.preset-gallery-row-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.preset-gallery-row-name-input { width: 240px; min-width: 0; max-width: 100%; height: 30px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); font: inherit; font-weight: 700; }
+.preset-gallery-row-name-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .preset-manager-modal .positive-preset-save-first { min-height: 90px; }
 .positive-preset-images > header > .preset-manager-image-toolbar { flex-wrap: wrap; align-items: center; justify-content: flex-end; }
 .preset-manager-image-reveal { margin-left: auto; }

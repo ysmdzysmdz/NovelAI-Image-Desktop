@@ -2,11 +2,48 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { confirmAction } from "../../components/confirm";
-import { defaultPresetGalleryLink, presetGalleryText, validatePresetGalleryLink } from "../../shared/preset-gallery";
+import { defaultPresetGalleryLink, presetGalleryDateLink, presetGalleryText, validatePresetGalleryLink } from "../../shared/preset-gallery";
 import { droppedImagePaths, hasDraggedFiles } from "../../shared/images/drag-drop";
 import { PresetImageCard } from "./PresetImageCard";
 import { desktopUiText } from "../../shared/i18n";
 import type { AppLanguage, PresetGallery } from "../../shared/types";
+
+function GalleryRowName({ name, fallback, disabled, language, onSave }: {
+  name: string; fallback: string; disabled: boolean; language: AppLanguage; onSave: (name: string) => void;
+}) {
+  const text = presetGalleryText(language);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const editingRef = useRef(false);
+
+  function startEditing() {
+    if (disabled) return;
+    setDraft(name || fallback);
+    editingRef.current = true;
+    setEditing(true);
+  }
+
+  function finishEditing(save: boolean) {
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    setEditing(false);
+    if (save && draft.trim() !== name) onSave(draft);
+  }
+
+  return editing ? <input className="preset-gallery-row-name-input" autoFocus aria-label={text.rowName}
+    value={draft} disabled={disabled} onFocus={event => event.currentTarget.select()}
+    onChange={event => setDraft(event.target.value)} onBlur={() => finishEditing(true)}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Enter" || event.key === "Escape") {
+        event.preventDefault(); event.stopPropagation(); finishEditing(event.key === "Enter");
+      }
+    }} />
+    : <button type="button" className="preset-gallery-row-name" disabled={disabled} title={text.renameRow}
+      onDoubleClick={startEditing} onKeyDown={event => {
+        if (event.key === "Enter" || event.key === "F2") { event.preventDefault(); event.stopPropagation(); startEditing(); }
+      }}>{name || fallback}</button>;
+}
 
 export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
   presetId: string; prompt: string; language: AppLanguage; addImages: string;
@@ -22,6 +59,11 @@ export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
   const alive = useRef(true);
   const working = useRef(false);
   const link = gallery.link ?? defaultPresetGalleryLink(prompt);
+  const links = [
+    { label: "All", href: link },
+    { label: "2月前", href: presetGalleryDateLink(link, "<") },
+    { label: "2月后", href: presetGalleryDateLink(link, ">") },
+  ];
 
   useEffect(() => {
     alive.current = true;
@@ -72,15 +114,17 @@ export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
   const disabled = loading || busy;
   return <section className="preset-gallery-card" aria-busy={disabled}>
     <form className="preset-gallery-link" onSubmit={event => { event.preventDefault(); saveLink(); }}>
-      {editing ? <input autoFocus type="url" aria-label={text.gallery} value={draft} disabled={disabled}
-        onChange={event => setDraft(event.target.value)} onKeyDown={event => {
-          if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
-          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(false); }
-        }} />
-        : <a href={link} title={link} onClick={event => {
-          event.preventDefault();
-          void window.naiDesktop.openExternal(link).catch(error => setError(String(error)));
-        }}>{link}</a>}
+      <div className="preset-gallery-links">
+        {links.map(({ label, href }, index) => editing && index === 0 ? <input key={label} autoFocus type="url" aria-label={text.gallery} value={draft} disabled={disabled}
+          onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+            if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
+            if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(false); }
+          }} />
+          : <a key={label} href={href} title={href} onClick={event => {
+            event.preventDefault();
+            void window.naiDesktop.openExternal(href).catch(error => setError(String(error)));
+          }}>{label}</a>)}
+      </div>
       <Button type="button" variant="secondary" disabled={disabled} onClick={() => {
         if (editing) saveLink();
         else { setDraft(link); setEditing(true); setError(""); }
@@ -102,7 +146,12 @@ export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
         if (paths.length) void run(() => window.naiDesktop.importPresetGalleryImages(presetId, row.id, paths));
       }}>
       <header>
-        <div><strong>{text.row.replace("{n}", String(rowIndex + 1))}</strong><small>{row.images.length}/3</small></div>
+        <div className="preset-gallery-row-heading">
+          <GalleryRowName name={row.name} fallback={text.row.replace("{n}", String(rowIndex + 1))}
+            disabled={disabled} language={language}
+            onSave={name => void run(() => window.naiDesktop.savePresetGalleryRowName(presetId, row.id, name))} />
+          <small>{row.images.length}/3</small>
+        </div>
         <div className="preset-manager-image-toolbar">
           <Button type="button" variant="secondary" disabled={disabled || row.images.length >= 3}
             onClick={() => void run(() => window.naiDesktop.importPresetGalleryImages(presetId, row.id))}><Icon name="plus" />{addImages}</Button>

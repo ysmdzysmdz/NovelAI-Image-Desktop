@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { addPresetGalleryRow, copyPresetGalleryImages, presetGalleryDirectory, readPresetGallery, relocatePresetGallery, removePresetGalleryItem, savePresetGalleryLink } from "./preset-gallery-storage";
+import { addPresetGalleryRow, copyPresetGalleryImages, presetGalleryDirectory, readPresetGallery, relocatePresetGallery, removePresetGalleryItem, savePresetGalleryLink, savePresetGalleryRowName } from "./preset-gallery-storage";
 
 let workspace: string;
 beforeEach(() => { workspace = fs.mkdtempSync(path.join(os.tmpdir(), "nai-gallery-storage-")); });
@@ -19,6 +19,7 @@ it("persists editable links and multiple independent three-image rows, with port
   savePresetGalleryLink(root(), "style-a", "https://example.com/artist");
   const first = addPresetGalleryRow(root(), "style-a").rows[0].id;
   const second = addPresetGalleryRow(root(), "style-a").rows[1].id;
+  savePresetGalleryRowName(root(), "style-a", first, "  早期作品  ");
   copyPresetGalleryImages(root(), "style-a", first, [original, original, original, original]);
   const data = copyPresetGalleryImages(root(), "style-a", second, [original, original]);
   expect(data.rows.map(row => row.images.length)).toEqual([3, 2]);
@@ -32,8 +33,21 @@ it("persists editable links and multiple independent three-image rows, with port
   const reloaded = readPresetGallery(moved, "style-a");
   expect(reloaded.link).toBe("https://example.com/artist");
   expect(reloaded.rows.map(row => row.images.length)).toEqual([3, 2]);
+  expect(reloaded.rows.map(row => row.name)).toEqual(["早期作品", ""]);
   expect(reloaded.rows[0].images[0].filePath.startsWith(moved)).toBe(true);
   expect(fs.existsSync(data.rows[0].images[0].filePath)).toBe(true);
+});
+
+it("reads legacy unnamed rows and persists or clears their names without changing row IDs", () => {
+  const directory = presetGalleryDirectory(root(), "legacy");
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, "gallery.json"), JSON.stringify({ version: 1, rows: [{ id: "old-row", images: [] }] }));
+  expect(readPresetGallery(root(), "legacy").rows[0]).toEqual({ id: "old-row", name: "", images: [] });
+  savePresetGalleryRowName(root(), "legacy", "old-row", "参考作品");
+  expect(readPresetGallery(root(), "legacy").rows[0].name).toBe("参考作品");
+  expect(savePresetGalleryRowName(root(), "legacy", "old-row", "  ").rows[0]).toEqual({ id: "old-row", name: "", images: [] });
+  expect(() => savePresetGalleryRowName(root(), "legacy", "missing", "wrong row")).toThrow("作品图行不存在");
+  expect(readPresetGallery(root(), "legacy").rows).toHaveLength(1);
 });
 
 it("recycles only the selected image or row, preserving originals and the other rows", async () => {

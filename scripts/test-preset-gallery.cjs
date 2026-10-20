@@ -100,7 +100,11 @@ if (!process.versions.electron) {
             tab('prompt');await wait();check(!document.querySelector('.preset-manager-card-panel img'),'Reference image was not unmounted');
             check(document.querySelector('.preset-manager-card-panel .cm-content').textContent.includes('artist:mushiro_'),'Style prompt missing');
             tab('gallery');await galleryReady();
-            check(document.querySelector('.preset-gallery-link a').textContent==='https://danbooru.donmai.us/posts?tags=mushiro_(nijie728995)','Wrong first artist extraction');
+            const links=[...document.querySelectorAll('.preset-gallery-link a')];
+            const originalLink='https://danbooru.donmai.us/posts?tags=mushiro_(nijie728995)';
+            check(links.map(a=>a.textContent).join('|')==='All|2月前|2月后','Wrong gallery link labels');
+            check(links[0].getAttribute('href')===originalLink&&links[0].title===originalLink,'Wrong first artist URL or hover title');
+            check(links[1].getAttribute('href')===originalLink+'+date%3A<20260201'&&links[2].getAttribute('href')===originalLink+'+date%3A>20260201','Wrong fixed date links');
             check(cards().length===1,'Missing initial row');
             const changePrompt=async(prompt)=>{
               const settings=await window.naiDesktop.getSettings();
@@ -108,16 +112,32 @@ if (!process.versions.electron) {
               await useAppStore.getState().refreshSettings();await galleryReady();
             };
             await changePrompt('artist:updated\\nartist:other');
-            check(document.querySelector('.preset-gallery-link a').textContent.endsWith('tags=updated'),'Generated link did not follow edited style prompt');
+            check(document.querySelector('.preset-gallery-link a').getAttribute('href').endsWith('tags=updated'),'Generated link did not follow edited style prompt');
+            await changePrompt('soft lighting');
+            check([...document.querySelectorAll('.preset-gallery-link a')].every(a=>a.getAttribute('href')==='https://danbooru.donmai.us/posts?tags='),'Empty tags received a date suffix');
             addImages(0);await galleryReady();check(cards()[0].querySelectorAll('img').length===3,'First row must stop at three');
             check([...cards()[0].querySelectorAll('button')].find(b=>b.textContent==='添加图片').disabled,'Full row still accepts images');
             click('添加一行');await galleryReady();check(cards().length===2,'Second row missing');
             addImages(1);await galleryReady();check(cards()[1].querySelectorAll('img').length===2,'Second row images missing');
+            const editRowName=row=>flushSync(()=>cards()[row].querySelector('.preset-gallery-row-name').dispatchEvent(new MouseEvent('dblclick',{bubbles:true})));
+            const rowNameInput=()=>document.querySelector('.preset-gallery-row-name-input');
+            editRowName(0);input(rowNameInput(),'取消的名称');key('Escape',rowNameInput());
+            check(cards()[0].querySelector('.preset-gallery-row-name').textContent==='第 1 行','Escape saved a row name');
+            editRowName(0);input(rowNameInput(),'早期作品');key('ArrowRight',rowNameInput());
+            check(activeCard()==='作品图'&&rowNameInput(),'Arrow key interrupted row name editing');
+            key('Enter',rowNameInput());await galleryReady();
+            check(cards()[0].querySelector('.preset-gallery-row-name').textContent==='早期作品','Enter did not save row name');
+            editRowName(1);input(rowNameInput(),'近期作品');flushSync(()=>rowNameInput().dispatchEvent(new FocusEvent('focusout',{bubbles:true})));await galleryReady();
+            check(cards()[1].querySelector('.preset-gallery-row-name').textContent==='近期作品','Blur did not save row name');
+            editRowName(1);input(rowNameInput(),'');key('Enter',rowNameInput());await galleryReady();
+            check(cards()[1].querySelector('.preset-gallery-row-name').textContent==='第 2 行','Clearing row name did not restore default title');
+            check((await window.naiDesktop.readPresetGallery('style-a')).rows.map(row=>row.name).join('|')==='早期作品|','Row names were not persisted independently');
             click('修改');await wait();input(document.querySelector('.preset-gallery-link input'),'https://example.com/custom?artist=one');
             key('ArrowLeft',document.querySelector('.preset-gallery-link input'));
             check(activeCard()==='作品图'&&document.querySelector('.preset-gallery-link input'),'Arrow key interrupted link editing');
             document.querySelector('.preset-gallery-link').requestSubmit();await galleryReady();
             check(!document.querySelector('.preset-gallery-link input')&&document.querySelector('.preset-gallery-link a').href==='https://example.com/custom?artist=one','Submit did not save link');
+            check([...document.querySelectorAll('.preset-gallery-link a')].every(a=>a.getAttribute('href')==='https://example.com/custom?artist=one'),'Link without tags received a date suffix');
             click('修改');await wait();input(document.querySelector('.preset-gallery-link input'),'javascript:alert(1)');click('完成');await wait();
             check(document.querySelector('[role=alert]')?.textContent.includes('http'),'Unsafe link accepted');
             input(document.querySelector('.preset-gallery-link input'),'https://example.com/edited');click('完成');await galleryReady();
@@ -126,7 +146,7 @@ if (!process.versions.electron) {
             document.querySelector('.preset-gallery-link a').click();
             const second=[...document.querySelectorAll('.preset-manager-list-item')].find(b=>b.textContent.includes('Second artist'));
             flushSync(()=>second.click());await galleryReady();
-            check(document.querySelector('.preset-gallery-link a').textContent.endsWith('tags=second'),'Other preset reused custom link');
+            check(document.querySelector('.preset-gallery-link a').getAttribute('href').endsWith('tags=second'),'Other preset reused custom link');
             check(!document.querySelector('.preset-gallery-row img'),'Other preset reused images');
             flushSync(()=>document.querySelector('.preset-manager-list-item').click());await galleryReady();
             check(cards().map(row=>row.querySelectorAll('img').length).join(',')==='3,2','Rows did not persist across selections');
@@ -137,7 +157,8 @@ if (!process.versions.electron) {
             check(!document.querySelector('.positive-preset-modal'),'Manager did not unmount');
             click('风格预设');await wait();tab('gallery');await galleryReady();
             check(cards().map(row=>row.querySelectorAll('img').length).join(',')==='3,2','Close/reopen lost rows');
-            return 'PASS: three cards unmount on switch, original references isolated, first artist URL, custom link submit/button, per-row limits, preset isolation and close/reopen persistence';
+            check(cards()[0].querySelector('.preset-gallery-row-name').textContent==='早期作品','Close/reopen lost row name');
+            return 'PASS: card navigation, gallery links, row renaming (Enter/blur/Escape/clear), per-row limits, preset isolation and close/reopen persistence';
           };
           window.showCard=async(name)=>{tab(name);if(name==='gallery')await galleryReady();await wait();};
           window.testImageActions=async()=>{

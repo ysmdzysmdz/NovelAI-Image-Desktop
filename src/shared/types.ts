@@ -881,7 +881,7 @@ export interface StylePromptPreset {
 export interface PresetGallery {
   link?: string;
   linkIsDefault?: boolean;
-  rows: Array<{ id: string; images: StylePromptPreviewImage[] }>;
+  rows: Array<{ id: string; name: string; images: StylePromptPreviewImage[] }>;
 }
 
 /** A reusable style/positive/negative prompt preset. Reference images are visual notes only:
@@ -1227,6 +1227,7 @@ export interface NaiDesktopApi {
   readPresetGallery: (presetId: string) => Promise<PresetGallery>;
   savePresetGalleryLink: (presetId: string, link: string, automatic?: boolean) => Promise<PresetGallery>;
   addPresetGalleryRow: (presetId: string) => Promise<PresetGallery>;
+  savePresetGalleryRowName: (presetId: string, rowId: string, name: string) => Promise<PresetGallery>;
   importPresetGalleryImages: (presetId: string, rowId: string, paths?: string[]) => Promise<PresetGallery>;
   deletePresetGalleryImage: (presetId: string, rowId: string, imageId: string) => Promise<PresetGallery>;
   deletePresetGalleryRow: (presetId: string, rowId: string) => Promise<PresetGallery>;

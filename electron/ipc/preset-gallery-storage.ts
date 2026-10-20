@@ -8,7 +8,7 @@ import { canonicalDataPath } from "./update-output-protection";
 import { toLocalMediaUrl } from "./local-media-protocol";
 
 type StoredImage = Omit<StylePromptPreviewImage, "filePath" | "fileUrl"> & { fileName: string };
-type StoredGallery = { version: 1; link?: string; linkIsDefault?: boolean; rows: Array<{ id: string; images: StoredImage[] }> };
+type StoredGallery = { version: 1; link?: string; linkIsDefault?: boolean; rows: Array<{ id: string; name?: string; images: StoredImage[] }> };
 const extensions = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
 function safeId(id: string) {
@@ -26,6 +26,7 @@ function readStored(root: string, presetId: string): StoredGallery {
     const rows = new Set<string>();
     for (const row of data.rows) {
       safeId(row.id);
+      if (row.name !== undefined && typeof row.name !== "string") throw new Error("Invalid gallery row name");
       if (rows.has(row.id) || !Array.isArray(row.images) || row.images.length > 3) throw new Error("Invalid gallery row");
       rows.add(row.id);
       const ids = new Set<string>();
@@ -53,7 +54,7 @@ function saveStored(root: string, presetId: string, data: StoredGallery) {
 
 export function readPresetGallery(root: string, presetId: string): PresetGallery {
   const data = readStored(root, presetId);
-  return { link: data.link, linkIsDefault: data.linkIsDefault, rows: data.rows.map(row => ({ id: row.id, images: row.images.flatMap(image => {
+  return { link: data.link, linkIsDefault: data.linkIsDefault, rows: data.rows.map(row => ({ id: row.id, name: row.name ?? "", images: row.images.flatMap(image => {
     const filePath = path.join(presetGalleryDirectory(root, presetId), row.id, image.fileName);
     if (!fs.existsSync(filePath)) return [];
     const { fileName: _fileName, ...metadata } = image;
@@ -71,7 +72,17 @@ export function savePresetGalleryLink(root: string, presetId: string, link: stri
 
 export function addPresetGalleryRow(root: string, presetId: string) {
   const data = readStored(root, presetId);
-  data.rows.push({ id: randomUUID(), images: [] });
+  data.rows.push({ id: randomUUID(), name: "", images: [] });
+  saveStored(root, presetId, data);
+  return readPresetGallery(root, presetId);
+}
+
+export function savePresetGalleryRowName(root: string, presetId: string, rowId: string, name: string) {
+  if (typeof name !== "string") throw new Error("Invalid gallery row name");
+  const data = readStored(root, presetId);
+  const row = data.rows.find(row => row.id === safeId(rowId));
+  if (!row) throw new Error("作品图行不存在，请重新打开卡片。");
+  row.name = name.trim();
   saveStored(root, presetId, data);
   return readPresetGallery(root, presetId);
 }
