@@ -5,13 +5,20 @@ import sharp from "sharp";
 import { PNG } from "pngjs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const native = vi.hoisted(() => ({ create: vi.fn(), write: vi.fn() }));
-vi.mock("electron", () => ({ app: {}, clipboard: { writeImage: native.write }, nativeImage: { createFromBuffer: native.create } }));
+const native = vi.hoisted(() => ({ create: vi.fn(), write: vi.fn(), writeBuffer: vi.fn(), copyPng: vi.fn(), readBuffer: vi.fn(), readImage: vi.fn(), formats: vi.fn() }));
+vi.mock("electron", () => ({ app: {}, clipboard: { writeImage: native.write, writeBuffer: native.writeBuffer,
+  readBuffer: native.readBuffer, readImage: native.readImage, availableFormats: native.formats }, nativeImage: { createFromBuffer: native.create } }));
+vi.mock("./windows-png-clipboard", () => ({ copyPngToWindowsClipboard: native.copyPng }));
 
 let root: string;
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "nai-image-copy-"));
   native.write.mockReset();
+  native.writeBuffer.mockReset();
+  native.copyPng.mockReset().mockResolvedValue(undefined);
+  native.readBuffer.mockReset().mockReturnValue(Buffer.alloc(0));
+  native.readImage.mockReset().mockReturnValue({ isEmpty: () => true });
+  native.formats.mockReset().mockReturnValue([]);
   native.create.mockImplementation((bytes: Buffer) => {
     try {
       const png = PNG.sync.read(bytes);
@@ -30,8 +37,14 @@ it.each(["png", "webp", "tiff"] as const)("copies decoded %s pixels without chan
   const file = path.join(root, `reference.${format}`);
   await fs.writeFile(file, bytes);
   await copyImageToClipboard(file);
-  expect(native.write).toHaveBeenCalledTimes(1);
-  expect(native.write.mock.calls[0][0].getSize()).toEqual({ width: 32, height: 24 });
+  if (format === "png") {
+    if (process.platform === "win32") expect(native.copyPng).toHaveBeenCalledExactlyOnceWith(bytes);
+    else expect(native.writeBuffer).toHaveBeenCalledExactlyOnceWith(process.platform === "darwin" ? "public.png" : "image/png", bytes);
+    expect(native.write).not.toHaveBeenCalled();
+  } else {
+    expect(native.write).toHaveBeenCalledTimes(1);
+    expect(native.write.mock.calls[0][0].getSize()).toEqual({ width: 32, height: 24 });
+  }
   expect(await fs.readFile(file)).toEqual(bytes);
 });
 
@@ -44,4 +57,27 @@ it("leaves the clipboard untouched for missing, corrupt or non-image input", asy
   await expect(copyImageToClipboard(file)).rejects.toThrow();
   await expect(copyImageToClipboard(root)).rejects.toThrow();
   expect(native.write).not.toHaveBeenCalled();
+  expect(native.writeBuffer).not.toHaveBeenCalled();
+  expect(native.copyPng).not.toHaveBeenCalled();
+});
+
+it("reads original encoded PNG bytes before the bitmap and keeps embedded metadata", async () => {
+  const { readClipboardImageFiles } = await import("./image-clipboard");
+  const bytes = await sharp({ create: { width: 8, height: 8, channels: 4, background: "red" } }).png().toBuffer();
+  native.readBuffer.mockReturnValue(bytes);
+  expect(await readClipboardImageFiles()).toEqual([{ name: "clipboard.png", bytes }]);
+  expect(native.readImage).not.toHaveBeenCalled();
+});
+
+it("falls back to bitmap paste when no encoded PNG is available", async () => {
+  const { readClipboardImageFiles } = await import("./image-clipboard");
+  const bytes = await sharp({ create: { width: 8, height: 8, channels: 4, background: "blue" } }).png().toBuffer();
+  native.readImage.mockReturnValue({ isEmpty: () => false, getSize: () => ({ width: 8, height: 8 }), toPNG: () => bytes });
+  expect(await readClipboardImageFiles()).toEqual([{ name: "clipboard.png", bytes }]);
+});
+
+it("rejects corrupt encoded PNG data instead of importing it", async () => {
+  const { readClipboardImageFiles } = await import("./image-clipboard");
+  native.readBuffer.mockReturnValue(Buffer.from([137,80,78,71,13,10,26,10]));
+  await expect(readClipboardImageFiles()).rejects.toThrow();
 });

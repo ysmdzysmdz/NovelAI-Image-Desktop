@@ -70,17 +70,17 @@ it("round-trips all three prompts and reference images through the actual backup
   expect(restored[1]).toMatchObject({ prompt: "", negativePrompt: "", stylePrompt: "artist:a, soft light" });
 });
 
-it("round-trips both rating dimensions and migrates legacy backup scores once", async () => {
+it("round-trips all three rating dimensions and migrates legacy backup scores once", async () => {
   const store = await import("./store");
   const base = { name: "Rated style", prompt: "watercolor", group: "Default", createdAt: "2026-09-30T00:00:00.000Z", previewImages: [] };
   store.setSetting("stylePromptPresets", [
-    { ...base, id: "rated", rating: 3, aestheticRating: 2, ratingVersion: 2 },
+    { ...base, id: "rated", rating: 3, aestheticRating: 2, sunRating: 1, ratingVersion: 2 },
     { ...base, id: "legacy", name: "Legacy style" },
   ]);
   const { zip } = await exported();
   const payload = JSON.parse(await zip.file("data/prompt-presets.json")!.async("string"));
-  expect(payload.stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, ratingVersion: 2 });
-  for (const key of ["rating", "aestheticRating", "ratingVersion"]) delete payload.stylePromptPresets[1][key];
+  expect(payload.stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, sunRating: 1, ratingVersion: 2 });
+  for (const key of ["rating", "aestheticRating", "sunRating", "ratingVersion"]) delete payload.stylePromptPresets[1][key];
   for (const rating of [1, 2, 3, 4, 5]) payload.stylePromptPresets.push({ ...base, id: `old-${rating}`, name: `Old ${rating}`, prompt: `old style ${rating}`, rating });
   zip.file("data/prompt-presets.json", JSON.stringify(payload));
   const file = path.join(env.root, "ratings.naisbackup");
@@ -89,11 +89,13 @@ it("round-trips both rating dimensions and migrates legacy backup scores once", 
   await restore(file);
   expect(store.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([3, 0, 1, 1, 1, 2, 3]);
   expect(store.getSettings().stylePromptPresets.map(preset => preset.aestheticRating)).toEqual([2, 0, 0, 0, 0, 0, 0]);
+  expect(store.getSettings().stylePromptPresets.map(preset => preset.sunRating)).toEqual([1, 0, 0, 0, 0, 0, 0]);
   const { result } = await exported();
   store.setSetting("stylePromptPresets", []);
   await restore(result.path!);
   expect(store.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([3, 0, 1, 1, 1, 2, 3]);
   expect(store.getSettings().stylePromptPresets[0].aestheticRating).toBe(2);
+  expect(store.getSettings().stylePromptPresets[0].sunRating).toBe(1);
 });
 
 it("preserves same-name/id presets with different styles and does not duplicate a repeat import", async () => {

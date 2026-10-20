@@ -867,7 +867,9 @@ export interface StylePromptPreset {
   rating?: number;
   /** Personal aesthetic preference, using the same 0–3 scale. */
   aestheticRating?: number;
-  /** Missing on legacy five-star ratings; version 2 uses two 0–3 dimensions. */
+  /** Independent sun rating, using the same 0–3 scale. */
+  sunRating?: number;
+  /** Missing on legacy five-star ratings; version 2 uses the 0–3 scale. */
   ratingVersion?: 2;
   /** Stable user-created folder name. Legacy presets are migrated to Default. */
   group: string;

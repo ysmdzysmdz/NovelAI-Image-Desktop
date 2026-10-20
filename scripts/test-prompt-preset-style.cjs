@@ -141,8 +141,17 @@ if (!process.versions.electron) {
               check(moons().filter(moon=>moon.getAttribute('aria-pressed')==='true').length===(score?1:0),'Moon score is inaccessible');
             };
             const rateMoons=async score=>{flushSync(()=>moons()[score-1].click());await wait();};
+            const suns=()=>[...document.querySelectorAll('.preset-manager-rating-sun')];
+            const checkSuns=score=>{
+              check(suns().length===3,'Style rating must have three suns');
+              check(suns()[0].parentElement.getAttribute('aria-label')==='太阳评分: '+score+'/3','Sun rating label is incorrect');
+              check(suns().filter(sun=>sun.classList.contains('is-filled')).length===score,'Filled sun count is incorrect');
+              check(suns().filter(sun=>sun.getAttribute('aria-pressed')==='true').length===(score?1:0),'Sun score is inaccessible');
+            };
+            const rateSuns=async score=>{flushSync(()=>suns()[score-1].click());await wait();};
             checkRating(0);
             checkMoons(0);
+            checkSuns(0);
             await new Promise(resolve=>setTimeout(resolve,300));
             const heading=document.querySelector('.preset-manager-detail-content > header h3').getBoundingClientRect();
             const rating=document.querySelector('.preset-manager-rating').getBoundingClientRect();
@@ -156,6 +165,12 @@ if (!process.versions.electron) {
             failNextSetting=true;await rateMoons(3);checkMoons(2);checkRating(3);
             await rateMoons(2);checkMoons(0);checkRating(3);
             await rateMoons(2);checkMoons(2);
+            for(const score of [1,2,3]){await rateSuns(score);checkSuns(score);checkRating(3);checkMoons(2);}
+            check(settings.stylePromptPresets[0].sunRating===3,'Sun rating was not persisted');
+            failNextSetting=true;await rateSuns(1);checkSuns(3);
+            check(document.querySelector('[role="status"]').textContent.includes('Rating save failed'),'Failed sun save was not reported');
+            await rateSuns(3);checkSuns(0);
+            await rateSuns(2);checkSuns(2);
             await rate(3);checkRating(0);
             await rate(3);checkRating(3);
             const groupHeader=name=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent===name);
@@ -169,6 +184,7 @@ if (!process.versions.electron) {
             click('风格预设');await wait();
             checkRating(3);
             checkMoons(2);
+            checkSuns(2);
             check(['默认分组','画师风格','特殊词'].every(name=>!groupExpanded(name)),'Reopening changed collapsed groups');
             setInput(document.querySelector('.positive-preset-toolbar input'),'highres');await wait();
             check(groupExpanded('特殊词')&&!groupExpanded('默认分组')&&!groupExpanded('画师风格'),'Search expanded groups without matches');
@@ -191,13 +207,15 @@ if (!process.versions.electron) {
             const selectStyle=async name=>{flushSync(()=>[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.querySelector('strong').textContent===name).click());await wait();};
             await selectStyle('质量词');checkRating(0);
             checkMoons(0);
+            checkSuns(0);
             await rate(3);checkRating(3);
             await rateMoons(3);checkMoons(3);
-            await selectStyle('柔和插画');checkRating(3);checkMoons(2);
+            await rateSuns(3);checkSuns(3);
+            await selectStyle('柔和插画');checkRating(3);checkMoons(2);checkSuns(2);
             await rate(1);checkRating(1);
             await rate(1);checkRating(0);
             await rate(3);checkRating(3);
-            check(settings.stylePromptPresets[1].rating===3&&settings.stylePromptPresets[1].aestheticRating===3,'Rating leaked between presets');
+            check(settings.stylePromptPresets[1].rating===3&&settings.stylePromptPresets[1].aestheticRating===3&&settings.stylePromptPresets[1].sunRating===3,'Rating leaked between presets');
             check([...document.querySelectorAll('.preset-manager-tabs [role="tab"]')].map(tab=>tab.textContent.trim()).join('|')==='风格预设|提示词预设','Tab order incorrect');
             check(document.querySelector('[role="tab"]').getAttribute('aria-selected')==='true','Style entry opened wrong tab');
             check(document.querySelector('.positive-preset-images')&&!document.querySelector('.preset-manager-card-panel .positive-preset-prompt-preview'),'Reference card must be shown independently of style prompt');
@@ -276,7 +294,7 @@ if (!process.versions.electron) {
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
             click('参考查看图');await wait();
             click('管理分组');await wait();
-            return 'PASS: three stars and three moons persist independently, clear, isolate presets, survive edits/groups/images/reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
+            return 'PASS: three stars, moons and suns persist independently, clear, isolate presets, survive reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
           };
           window.runRatingFilterTests=async()=>{
             const choose=async(selector,value,expectedOptions)=>{
@@ -292,6 +310,8 @@ if (!process.versions.electron) {
             const score=value=>choose('.preset-manager-rating-value',value,['3','2','1','0']);
             const compareMoons=value=>choose('.preset-manager-aesthetic-comparison',value,['=','≥','≤']);
             const moonScore=value=>choose('.preset-manager-aesthetic-value',value,['3','2','1','0']);
+            const compareSuns=value=>choose('.preset-manager-sun-comparison',value,['=','≥','≤']);
+            const sunScore=value=>choose('.preset-manager-sun-value',value,['3','2','1','0']);
             const names=()=>[...document.querySelectorAll('.preset-manager-list-item .positive-preset-list-copy strong')].map(item=>item.textContent).sort();
             const expectedNames=presets=>presets.map(preset=>preset.name).sort();
             const expectResults=presets=>{
@@ -305,8 +325,8 @@ if (!process.versions.electron) {
             const zero=settings.stylePromptPresets.find(preset=>preset.rating===0);
             settings={...settings,stylePromptPresets:settings.stylePromptPresets.map(preset=>preset.id===zero.id?{...preset,rating:undefined}:preset)};
             await useAppStore.getState().refreshSettings();await wait();
-            check(document.querySelectorAll('.preset-manager-rating-filter > .select-menu-trigger').length===4,'Two dimensions require four dropdowns');
-            for(const dimension of ['rating','aesthetic']){
+            check(document.querySelectorAll('.preset-manager-rating-filter > .select-menu-trigger').length===6,'Three dimensions require six dropdowns');
+            for(const dimension of ['rating','aesthetic','sun']){
               check(document.querySelector('.preset-manager-'+dimension+'-comparison .select-menu-value').textContent==='≥'&&document.querySelector('.preset-manager-'+dimension+'-value .select-menu-value').textContent==='0','Rating filters must default to ≥ 0');
             }
             const matches=(rating,operator,value)=>operator==='='?rating===Number(value):operator==='≥'?rating>=Number(value):rating<=Number(value);
@@ -323,6 +343,19 @@ if (!process.versions.electron) {
                 }
               }
             }
+            await compare('≥');await score('0');await compareMoons('≥');await moonScore('0');
+            // Cover every sun operator/value, alone and combined with star and moon criteria.
+            for(const operator of ['=','≥','≤']){
+              await compareSuns(operator);
+              for(const value of ['3','2','1','0']){
+                await sunScore(value);
+                expectResults(settings.stylePromptPresets.filter(preset=>matches(preset.sunRating??0,operator,value)));
+                await score('3');await moonScore('3');
+                expectResults(settings.stylePromptPresets.filter(preset=>preset.rating===3&&preset.aestheticRating===3&&matches(preset.sunRating??0,operator,value)));
+                await score('0');await moonScore('0');
+              }
+            }
+            await compareSuns('≥');await sunScore('0');
             await compare('≥');await score('3');await compareMoons('≥');await moonScore('3');
             const matchingGroup=()=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent==='特殊词');
             flushSync(()=>matchingGroup().click());await wait();
@@ -337,6 +370,10 @@ if (!process.versions.electron) {
             flushSync(()=>matchingGroup().click());await wait();
             await score('2');
             check(matchingGroup().getAttribute('aria-expanded')==='true','Changed star criteria did not reveal matching groups');
+            flushSync(()=>matchingGroup().click());await wait();
+            await sunScore('2');
+            check(matchingGroup().getAttribute('aria-expanded')==='true','Changed sun criteria did not reveal matching groups');
+            await sunScore('3');
             await score('3');await moonScore('3');
             const search=document.querySelector('.positive-preset-toolbar input');
             setInput(search,'highres');await wait();
@@ -350,6 +387,9 @@ if (!process.versions.electron) {
             flushSync(()=>document.querySelectorAll('.preset-manager-rating-moon')[1].click());await wait();expectResults([]);
             flushSync(()=>document.querySelectorAll('.preset-manager-rating-moon')[2].click());await wait();
             expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-sun')[1].click());await wait();expectResults([]);
+            flushSync(()=>document.querySelectorAll('.preset-manager-rating-sun')[2].click());await wait();
+            expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
             flushSync(()=>[...document.querySelectorAll('[role="tab"]')].find(tab=>tab.textContent.trim()==='提示词预设').click());await wait();
             check(!document.querySelector('.preset-manager-rating-filter'),'Prompt presets expose style rating filters');
             check(JSON.stringify(names())===JSON.stringify(expectedNames(settings.positivePromptPresets)),'Style filter affected prompt presets');
@@ -358,16 +398,16 @@ if (!process.versions.electron) {
             window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
             click('风格预设');await wait();
             expectResults(settings.stylePromptPresets.filter(preset=>preset.id==='style-2'));
-            await compare('≥');await score('0');await compareMoons('≥');await moonScore('0');
+            await compare('≥');await score('0');await compareMoons('≥');await moonScore('0');await compareSuns('≥');await sunScore('0');
             flushSync(()=>[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.querySelector('strong').textContent===settings.stylePromptPresets[0].name).click());await wait();
             const filter=document.querySelector('.preset-manager-rating-filter').getBoundingClientRect();
             const searchBox=document.querySelector('.positive-preset-toolbar > label').getBoundingClientRect();
             check(filter.right<searchBox.left&&Math.abs(filter.top-searchBox.top)<2,'Rating filters must be directly left of search');
             for(const item of document.querySelectorAll('.preset-manager-list-item')){
               const preset=settings.stylePromptPresets.find(preset=>preset.name===item.querySelector('strong').textContent);
-              check(item.querySelector('.preset-manager-list-rating').textContent===(preset.rating??0)+'|'+(preset.aestheticRating??0),'List must display stars|moons');
+              check(item.querySelector('.preset-manager-list-rating').textContent===(preset.rating??0)+'|'+(preset.aestheticRating??0)+'|'+(preset.sunRating??0),'List must display stars|moons|suns');
             }
-            return 'PASS: all 144 combined star/moon filter conditions; filtered groups collapse/reopen and survive refresh; changed criteria reveal matches; default ≥ 0, paired scores, combined search, immediate rating changes, prompt isolation and reopen';
+            return 'PASS: 144 star/moon conditions plus all 12 sun conditions alone and combined; filtered groups collapse/reopen and survive refresh; changed sun criteria reveal matches; default ≥ 0, three scores, combined search, immediate rating changes, prompt isolation and reopen';
           };
           window.runStyleCleanup=async()=>{
             const id=settings.stylePromptPresets[0].id,count=settings.stylePromptPresets.length;

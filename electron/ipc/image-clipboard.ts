@@ -4,8 +4,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, processableImage, validateImage } from "./image-codec";
+import { copyPngToWindowsClipboard } from "./windows-png-clipboard";
 
-/** Copies pixels, so the image can be pasted into editors and chat apps. */
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const pngClipboardFormat = process.platform === "win32" ? "PNG" : process.platform === "darwin" ? "public.png" : "image/png";
+const isPng = (bytes: Buffer) => bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
+
+/** Preserve original PNG metadata alongside pixels for ordinary image paste. */
 export async function copyImageToClipboard(filePath: string): Promise<void> {
   if (typeof filePath !== "string" || !path.isAbsolute(filePath)
     || !/\.(png|jpe?g|webp|gif|avif|tiff?|bmp)$/i.test(filePath)) throw new Error("请选择本地图片。");
@@ -19,11 +24,20 @@ export async function copyImageToClipboard(filePath: string): Promise<void> {
   }
   const size = image.getSize();
   if (image.isEmpty() || size.width * size.height > MAX_IMAGE_PIXELS) throw new Error("无法复制图片，或图片超过 64 百万像素。");
-  clipboard.writeImage(image);
+  if (isPng(bytes)) {
+    if (process.platform === "win32") await copyPngToWindowsClipboard(bytes);
+    else clipboard.writeBuffer(pngClipboardFormat, bytes);
+  } else clipboard.writeImage(image);
 }
 
 /** Called only on an explicit paste gesture, never polled in the background. */
 export async function readClipboardImageFiles(): Promise<Array<{name:string;bytes:Uint8Array}>> {
+  // Read encoded PNG before nativeImage, which loses embedded generation data.
+  const png = clipboard.readBuffer(pngClipboardFormat);
+  if (isPng(png)) {
+    await validateImage(png);
+    return [{name:"clipboard.png",bytes:png}];
+  }
   const image = clipboard.readImage();
   if (!image.isEmpty()) {
     const size = image.getSize();

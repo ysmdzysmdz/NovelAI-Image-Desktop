@@ -33,7 +33,7 @@ function legacyFile() {
 it("migrates metadata and empty groups on first read and removes preset fields from main configuration", async () => {
   legacyFile();
   const store = await import("./store");
-  expect(store.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, ratingVersion: 2 }]);
+  expect(store.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 }]);
   expect(store.getSettings().positivePromptPresets).toEqual([prompt]);
   const library = JSON.parse(fs.readFileSync(libraryFile(), "utf8"));
   expect(library).toMatchObject({ version: 1, stylePromptPresets: [style], positivePromptPresets: [prompt], stylePromptPresetGroups: ["Default", "Custom", "Empty group"] });
@@ -43,7 +43,7 @@ it("migrates metadata and empty groups on first read and removes preset fields f
   expect(fs.existsSync(`${configFile()}.bak`)).toBe(true);
   vi.resetModules();
   const restarted = await import("./store");
-  expect(restarted.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, ratingVersion: 2 }]);
+  expect(restarted.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 }]);
   expect(restarted.getSettings().positivePromptPresets).toEqual([prompt]);
 });
 
@@ -54,15 +54,19 @@ it("normalizes legacy ratings and retains saved scores after a restart", async (
   } }));
   const store = await import("./store");
   expect(store.getSettings().stylePromptPresets.map(preset => preset.rating)).toEqual([0, 0, 0, 1, 1, 1, 2, 3, 1, 3, 0]);
-  expect(store.getSettings().stylePromptPresets.every(preset => preset.aestheticRating === 0 && preset.ratingVersion === 2)).toBe(true);
-  store.setSetting("stylePromptPresets", [{ ...style, rating: 3, aestheticRating: 2, ratingVersion: 2 }]);
-  expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, ratingVersion: 2 });
+  expect(store.getSettings().stylePromptPresets.every(preset => preset.aestheticRating === 0 && preset.sunRating === 0 && preset.ratingVersion === 2)).toBe(true);
+  store.setSetting("stylePromptPresets", [{ ...style, rating: 3, aestheticRating: 2, sunRating: 1, ratingVersion: 2 }]);
+  expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, sunRating: 1, ratingVersion: 2 });
   vi.resetModules();
   const restarted = await import("./store");
-  expect(restarted.getSettings().stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, ratingVersion: 2 });
+  expect(restarted.getSettings().stylePromptPresets[0]).toMatchObject({ rating: 3, aestheticRating: 2, sunRating: 1, ratingVersion: 2 });
   restarted.setSetting("stylePromptPresets", [{ ...restarted.getSettings().stylePromptPresets[0], rating: 0 }]);
   vi.resetModules();
-  expect((await import("./store")).getSettings().stylePromptPresets[0]).toMatchObject({ rating: 0, aestheticRating: 2 });
+  expect((await import("./store")).getSettings().stylePromptPresets[0]).toMatchObject({ rating: 0, aestheticRating: 2, sunRating: 1 });
+  const cleared = await import("./store");
+  cleared.setSetting("stylePromptPresets", [{ ...cleared.getSettings().stylePromptPresets[0], sunRating: 0 }]);
+  vi.resetModules();
+  expect((await import("./store")).getSettings().stylePromptPresets[0]).toMatchObject({ rating: 0, aestheticRating: 2, sunRating: 0 });
 });
 
 it("migrates five-star scores from a standalone library once and keeps both dimensions after unrelated saves", async () => {

@@ -110,18 +110,24 @@ export function installImagePasteRouter() {
     } catch { notify(3); }
     finally { busy = false; }
   };
-  const nativePaste = async (target: Target | null, version: number) => {
+  const nativePaste = async (target: Target | null, version: number, fallback: File[] = []) => {
     try {
       const images = await window.naiDesktop.readClipboardImageFiles();
       const files = images.map(item=>new File([new Uint8Array(item.bytes)],item.name,{type:imageMime(item.name)}));
-      await apply(files,target,version);
+      await apply(files.length ? files : fallback,target,version);
     } catch { notify(3); }
   };
   const paste = (event: ClipboardEvent) => {
     if (synthetic.has(event)) return;
     lastPaste++;
     const files = imageFiles(event.clipboardData);
-    if (files.length) { event.preventDefault(); event.stopImmediatePropagation(); void apply(files,selected,revision); }
+    if (files.length) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      // Chromium can sanitize PNG files exposed by the paste event. Prefer the
+      // original encoded clipboard PNG for a single pasted image.
+      if (files.length === 1 && files[0].type === "image/png" && !droppedImagePaths(event.clipboardData).length) void nativePaste(selected,revision,files);
+      else void apply(files,selected,revision);
+    }
     else if (!event.clipboardData?.getData('text/plain')) void nativePaste(selected,revision);
   };
   const key = (event: KeyboardEvent) => {
