@@ -26,11 +26,11 @@ const text = {
 } satisfies Record<AppLanguage, Record<string, string>>;
 
 const actions = {
-  "zh-CN": { rowName: "行名称", renameRow: "双击修改名称", prompts: "提示词", openDirectory: "打开作品图目录", deletionNote: "作品链接和多行作品图也会一并移到系统回收站。" },
-  "zh-TW": { rowName: "行名稱", renameRow: "按兩下修改名稱", prompts: "提示詞", openDirectory: "開啟作品圖與連結目錄", deletionNote: "作品連結與多行作品圖也會一併移至資源回收筒。" },
-  "en-US": { rowName: "Row name", renameRow: "Double-click to rename", prompts: "Prompts", openDirectory: "Open examples and links folder", deletionNote: "The example link and all image rows will also move to the recycle bin." },
-  "ja-JP": { rowName: "行の名前", renameRow: "ダブルクリックで名前を変更", prompts: "プロンプト", openDirectory: "作例とリンクのフォルダーを開く", deletionNote: "作例リンクとすべての画像行もごみ箱に移動します。" },
-  "ko-KR": { rowName: "행 이름", renameRow: "두 번 클릭하여 이름 변경", prompts: "프롬프트", openDirectory: "작품 이미지 및 링크 폴더 열기", deletionNote: "작품 링크와 모든 이미지 행도 휴지통으로 이동합니다." },
+  "zh-CN": { rowName: "行名称", renameRow: "双击修改名称", moveRowUp: "上移此行", moveRowDown: "下移此行", prompts: "提示词", openDirectory: "打开作品图目录", deletionNote: "作品链接和多行作品图也会一并移到系统回收站。" },
+  "zh-TW": { rowName: "行名稱", renameRow: "按兩下修改名稱", moveRowUp: "上移此行", moveRowDown: "下移此行", prompts: "提示詞", openDirectory: "開啟作品圖與連結目錄", deletionNote: "作品連結與多行作品圖也會一併移至資源回收筒。" },
+  "en-US": { rowName: "Row name", renameRow: "Double-click to rename", moveRowUp: "Move row up", moveRowDown: "Move row down", prompts: "Prompts", openDirectory: "Open examples and links folder", deletionNote: "The example link and all image rows will also move to the recycle bin." },
+  "ja-JP": { rowName: "行の名前", renameRow: "ダブルクリックで名前を変更", moveRowUp: "行を上へ移動", moveRowDown: "行を下へ移動", prompts: "プロンプト", openDirectory: "作例とリンクのフォルダーを開く", deletionNote: "作例リンクとすべての画像行もごみ箱に移動します。" },
+  "ko-KR": { rowName: "행 이름", renameRow: "두 번 클릭하여 이름 변경", moveRowUp: "행 위로 이동", moveRowDown: "행 아래로 이동", prompts: "프롬프트", openDirectory: "작품 이미지 및 링크 폴더 열기", deletionNote: "작품 링크와 모든 이미지 행도 휴지통으로 이동합니다." },
 } satisfies Record<AppLanguage, Record<string, string>>;
 
 export const presetGalleryText = (language: AppLanguage) => ({ ...text[language], ...actions[language] });

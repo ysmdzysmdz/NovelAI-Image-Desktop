@@ -2,7 +2,7 @@ import { app, dialog, ipcMain, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { getSetting, setSetting } from "./store";
-import { addPresetGalleryRow, copyPresetGalleryImages, presetGalleryDirectory, readPresetGallery, removePresetGalleryItem, savePresetGalleryLink, savePresetGalleryRowName } from "./preset-gallery-storage";
+import { addPresetGalleryRow, copyPresetGalleryImages, movePresetGalleryRow, presetGalleryDirectory, readPresetGallery, removePresetGalleryItem, savePresetGalleryLink, savePresetGalleryRowName } from "./preset-gallery-storage";
 
 export function registerPresetGallery() {
   const root = () => getSetting("presetGalleryDir");
@@ -17,6 +17,7 @@ export function registerPresetGallery() {
   ipcMain.handle("presetGallery:link", (_event, presetId: string, link: string, automatic?: boolean) => mutate(() => savePresetGalleryLink(root(), presetId, link, automatic === true)));
   ipcMain.handle("presetGallery:addRow", (_event, presetId: string) => mutate(() => addPresetGalleryRow(root(), presetId)));
   ipcMain.handle("presetGallery:rowName", (_event, presetId: string, rowId: string, name: string) => mutate(() => savePresetGalleryRowName(root(), presetId, rowId, name)));
+  ipcMain.handle("presetGallery:moveRow", (_event, presetId: string, rowId: string, direction: -1 | 1) => mutate(() => movePresetGalleryRow(root(), presetId, rowId, direction)));
   ipcMain.handle("presetGallery:import", (_event, presetId: string, rowId: string, paths?: string[]) => mutate(async () => {
     const directory = root();
     const row = readPresetGallery(directory, presetId).rows.find(row => row.id === rowId);

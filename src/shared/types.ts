@@ -1228,6 +1228,7 @@ export interface NaiDesktopApi {
   savePresetGalleryLink: (presetId: string, link: string, automatic?: boolean) => Promise<PresetGallery>;
   addPresetGalleryRow: (presetId: string) => Promise<PresetGallery>;
   savePresetGalleryRowName: (presetId: string, rowId: string, name: string) => Promise<PresetGallery>;
+  movePresetGalleryRow: (presetId: string, rowId: string, direction: -1 | 1) => Promise<PresetGallery>;
   importPresetGalleryImages: (presetId: string, rowId: string, paths?: string[]) => Promise<PresetGallery>;
   deletePresetGalleryImage: (presetId: string, rowId: string, imageId: string) => Promise<PresetGallery>;
   deletePresetGalleryRow: (presetId: string, rowId: string) => Promise<PresetGallery>;

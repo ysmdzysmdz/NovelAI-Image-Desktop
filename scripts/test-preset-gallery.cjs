@@ -106,6 +106,7 @@ if (!process.versions.electron) {
             check(links[0].getAttribute('href')===originalLink&&links[0].title===originalLink,'Wrong first artist URL or hover title');
             check(links[1].getAttribute('href')===originalLink+'+date%3A<20260201'&&links[2].getAttribute('href')===originalLink+'+date%3A>20260201','Wrong fixed date links');
             check(cards().length===1,'Missing initial row');
+            check([...cards()[0].querySelectorAll('.preset-gallery-move-row')].every(button=>button.disabled),'Single row movement must be disabled');
             const changePrompt=async(prompt)=>{
               const settings=await window.naiDesktop.getSettings();
               await window.naiDesktop.setSetting('stylePromptPresets',settings.stylePromptPresets.map(p=>p.id==='style-a'?{...p,prompt}:p));
@@ -132,6 +133,18 @@ if (!process.versions.electron) {
             editRowName(1);input(rowNameInput(),'');key('Enter',rowNameInput());await galleryReady();
             check(cards()[1].querySelector('.preset-gallery-row-name').textContent==='第 2 行','Clearing row name did not restore default title');
             check((await window.naiDesktop.readPresetGallery('style-a')).rows.map(row=>row.name).join('|')==='早期作品|','Row names were not persisted independently');
+            const moveRow=(row,direction)=>flushSync(()=>cards()[row].querySelector('[aria-label="'+(direction<0?'上移此行':'下移此行')+'"]').click());
+            check(cards()[0].querySelector('[aria-label="上移此行"]').disabled&&cards()[1].querySelector('[aria-label="下移此行"]').disabled,'Boundary row movement must be disabled');
+            const beforeMove=await window.naiDesktop.readPresetGallery('style-a');
+            moveRow(0,1);
+            check([...document.querySelectorAll('.preset-gallery-move-row')].every(button=>button.disabled),'Movement must be disabled while saving');
+            await galleryReady();
+            check(cards().map(row=>row.querySelectorAll('img').length).join(',')==='2,3','Down arrow did not move the entire row');
+            check(JSON.stringify((await window.naiDesktop.readPresetGallery('style-a')).rows)===JSON.stringify([...beforeMove.rows].reverse()),'Movement did not persist names and images together');
+            tab('reference');await wait();tab('gallery');await galleryReady();
+            check(cards()[1].querySelector('.preset-gallery-row-name').textContent==='早期作品','Reopening lost row order or name');
+            moveRow(1,-1);await galleryReady();
+            check(JSON.stringify((await window.naiDesktop.readPresetGallery('style-a')).rows)===JSON.stringify(beforeMove.rows),'Up arrow did not restore row order');
             click('修改');await wait();input(document.querySelector('.preset-gallery-link input'),'https://example.com/custom?artist=one');
             key('ArrowLeft',document.querySelector('.preset-gallery-link input'));
             check(activeCard()==='作品图'&&document.querySelector('.preset-gallery-link input'),'Arrow key interrupted link editing');
@@ -158,7 +171,7 @@ if (!process.versions.electron) {
             click('风格预设');await wait();tab('gallery');await galleryReady();
             check(cards().map(row=>row.querySelectorAll('img').length).join(',')==='3,2','Close/reopen lost rows');
             check(cards()[0].querySelector('.preset-gallery-row-name').textContent==='早期作品','Close/reopen lost row name');
-            return 'PASS: card navigation, gallery links, row renaming (Enter/blur/Escape/clear), per-row limits, preset isolation and close/reopen persistence';
+            return 'PASS: card navigation, gallery links, row renaming, row up/down moves and boundaries, per-row limits, preset isolation and close/reopen persistence';
           };
           window.showCard=async(name)=>{tab(name);if(name==='gallery')await galleryReady();await wait();};
           window.testImageActions=async()=>{
@@ -244,6 +257,9 @@ if (!process.versions.electron) {
     const imageActions = { copied: [], revealed: [] };
     const { clipboard } = require('electron');
     clipboard.writeImage = image => { imageActions.copied.push(image.getSize()); };
+    require('../dist-electron/electron/ipc/windows-png-clipboard').copyPngToWindowsClipboard = async bytes => {
+      imageActions.copied.push(nativeImage.createFromBuffer(bytes).getSize());
+    };
     store.setSetting('wallpaperDir', path.join(process.argv[3], 'wallpapers'));
     ipcMain.handle('wallpaper:favoriteFile', (_event, file) => require('../dist-electron/electron/ipc/wallpaper').favoriteWallpaperFile(file));
     ipcMain.handle('image:copyToClipboard', (_event, file) => require('../dist-electron/electron/ipc/image-clipboard').copyImageToClipboard(file));

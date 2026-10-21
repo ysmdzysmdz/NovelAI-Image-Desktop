@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { MdArrowDownward, MdArrowUpward } from "react-icons/md";
 import { Button } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { confirmAction } from "../../components/confirm";
@@ -153,6 +154,16 @@ export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
           <small>{row.images.length}/3</small>
         </div>
         <div className="preset-manager-image-toolbar">
+          <Button type="button" variant="secondary" className="preset-gallery-move-row"
+            disabled={disabled || rowIndex === 0} aria-label={text.moveRowUp} title={text.moveRowUp}
+            onClick={() => void run(() => window.naiDesktop.movePresetGalleryRow(presetId, row.id, -1))}>
+            <MdArrowUpward className="ui-icon" aria-hidden="true" focusable="false" />
+          </Button>
+          <Button type="button" variant="secondary" className="preset-gallery-move-row"
+            disabled={disabled || rowIndex === gallery.rows.length - 1} aria-label={text.moveRowDown} title={text.moveRowDown}
+            onClick={() => void run(() => window.naiDesktop.movePresetGalleryRow(presetId, row.id, 1))}>
+            <MdArrowDownward className="ui-icon" aria-hidden="true" focusable="false" />
+          </Button>
           <Button type="button" variant="secondary" disabled={disabled || row.images.length >= 3}
             onClick={() => void run(() => window.naiDesktop.importPresetGalleryImages(presetId, row.id))}><Icon name="plus" />{addImages}</Button>
           <Button type="button" variant="ghost" disabled={disabled} aria-label={text.removeRow} title={text.removeRow}

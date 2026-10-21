@@ -87,6 +87,18 @@ export function savePresetGalleryRowName(root: string, presetId: string, rowId: 
   return readPresetGallery(root, presetId);
 }
 
+export function movePresetGalleryRow(root: string, presetId: string, rowId: string, direction: -1 | 1) {
+  if (direction !== -1 && direction !== 1) throw new Error("Invalid gallery row direction");
+  const data = readStored(root, presetId);
+  const index = data.rows.findIndex(row => row.id === safeId(rowId));
+  if (index < 0) throw new Error("作品图行不存在，请重新打开卡片。");
+  const target = index + direction;
+  if (target < 0 || target >= data.rows.length) return readPresetGallery(root, presetId);
+  [data.rows[index], data.rows[target]] = [data.rows[target], data.rows[index]];
+  saveStored(root, presetId, data);
+  return readPresetGallery(root, presetId);
+}
+
 export function copyPresetGalleryImages(root: string, presetId: string, rowId: string, sources: string[]) {
   const data = readStored(root, presetId);
   const row = data.rows.find(row => row.id === safeId(rowId));
