@@ -251,6 +251,22 @@ export function PositivePromptPresetControl({
   }, [open, kind, editingId]);
 
   const selected = presets.find((preset) => preset.id === selectedId) ?? null;
+  const galleryPresetId = isStyle ? selected?.id : undefined;
+  const galleryDirectory = settings?.presetGalleryDir;
+  const [galleryRowCount, setGalleryRowCount] = useState<{
+    presetId: string; directory: string | undefined; count: number;
+  } | null>(null);
+  const visibleGalleryRowCount = galleryRowCount?.presetId === galleryPresetId
+    && galleryRowCount?.directory === galleryDirectory ? galleryRowCount?.count : undefined;
+  useEffect(() => {
+    if (!open || !galleryPresetId) return;
+    let cancelled = false;
+    setGalleryRowCount(null);
+    void window.naiDesktop.readPresetGallery(galleryPresetId).then(gallery => {
+      if (!cancelled) setGalleryRowCount({ presetId: galleryPresetId, directory: galleryDirectory, count: gallery.rows.length });
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [open, galleryPresetId, galleryDirectory]);
   useEffect(() => {
     const id = pendingKeyboardSelectionRef.current;
     if (!id || id !== selectedId) return;
@@ -867,7 +883,11 @@ export function PositivePromptPresetControl({
                         {detailCards.map(card => <button key={card} type="button" role="tab"
                           id={`${cardSwitchId}-${card}`} aria-controls={`${cardSwitchId}-panel`}
                           tabIndex={activeDetailCard === card ? 0 : -1} aria-selected={activeDetailCard === card}
-                          onClick={() => selectDetailCard(card)}>{!isStyle && card === "prompt" ? cardText.prompts : cardText[card]}</button>)}
+                          onClick={() => selectDetailCard(card)}>{!isStyle && card === "prompt" ? cardText.prompts : cardText[card]}
+                          {card === "gallery" && <span className="preset-manager-gallery-count"
+                            title={visibleGalleryRowCount === undefined ? t("common.loading") : cardText.rowCount.replace("{n}", String(visibleGalleryRowCount))}
+                            aria-label={visibleGalleryRowCount === undefined ? t("common.loading") : cardText.rowCount.replace("{n}", String(visibleGalleryRowCount))}>
+                            {visibleGalleryRowCount ?? "…"}</span>}</button>)}
                       </div>
                       <h3>{selected.name}</h3>
                       {isStyle ? <StylePresetRating key={selected.id} rating={selected.rating ?? 0}
@@ -884,7 +904,8 @@ export function PositivePromptPresetControl({
                   <div id={`${cardSwitchId}-panel`} role="tabpanel" aria-labelledby={`${cardSwitchId}-${activeDetailCard}`}
                     className={`preset-manager-card-panel preset-manager-card-${activeDetailCard}`}>
                     {activeDetailCard === "gallery" && isStyle ? <PresetGalleryCard key={`${selected.id}-${settings?.presetGalleryDir}`} presetId={storageId(selected.id)}
-                      prompt={selected.stylePrompt ?? ""} language={language} addImages={text.addImages} />
+                      prompt={selected.stylePrompt ?? ""} language={language} addImages={text.addImages}
+                      onRowCountChange={count => setGalleryRowCount({ presetId: selected.id, directory: galleryDirectory, count })} />
                       : activeDetailCard === "reference" ? imagePanel
                       : <div className="preset-manager-prompt-fields">
                         <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptEditor key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>

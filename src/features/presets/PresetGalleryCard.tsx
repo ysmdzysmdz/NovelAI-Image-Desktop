@@ -46,8 +46,9 @@ function GalleryRowName({ name, fallback, disabled, language, onSave }: {
       }}>{name || fallback}</button>;
 }
 
-export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
+export function PresetGalleryCard({ presetId, prompt, language, addImages, onRowCountChange }: {
   presetId: string; prompt: string; language: AppLanguage; addImages: string;
+  onRowCountChange: (count: number) => void;
 }) {
   const text = presetGalleryText(language);
   const [gallery, setGallery] = useState<PresetGallery>({ rows: [] });
@@ -79,7 +80,10 @@ export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
       }
       if (cancelled) return;
       if (!data.rows.length) data = await window.naiDesktop.addPresetGalleryRow(presetId);
-      if (!cancelled) setGallery(data);
+      if (!cancelled) {
+        setGallery(data);
+        onRowCountChange(data.rows.length);
+      }
     })().catch(error => { if (!cancelled) setError(String(error)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; alive.current = false; };
@@ -92,7 +96,10 @@ export function PresetGalleryCard({ presetId, prompt, language, addImages }: {
     setError("");
     try {
       const next = await operation();
-      if (alive.current) setGallery(next);
+      if (alive.current) {
+        setGallery(next);
+        onRowCountChange(next.rows.length);
+      }
     } catch (error) {
       if (alive.current) setError(error instanceof Error ? error.message : String(error));
     } finally {

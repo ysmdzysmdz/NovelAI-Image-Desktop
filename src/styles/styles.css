@@ -12603,6 +12603,7 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
 .preset-manager-style .positive-preset-list {
   scrollbar-gutter: stable;
   padding-inline-end: 7px;
+  scroll-padding-top: 44px;
 }
 .positive-preset-list .preset-manager-list-item {
   width: 100%;
@@ -14339,6 +14340,7 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-card-switch button:hover { background: var(--bg-hover); }
 .preset-manager-card-switch button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .preset-manager-card-switch button:focus { outline: none; }
+.preset-manager-gallery-count { margin-left: 6px; font-variant-numeric: tabular-nums; }
 .preset-manager-card-panel { min-width: 0; flex: 0 0 auto; }
 .preset-manager-card-reference { display: flex; flex: 1; min-height: 0; }
 .preset-manager-modal .preset-manager-card-reference > .positive-preset-images { flex: 1; height: auto; min-height: 0; }
@@ -14376,6 +14378,12 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-modal .positive-preset-style-field { height: 20vh; height: 20dvh; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
 .preset-manager-modal .positive-preset-style-field .prompt-cm { height: 100%; min-height: 0; }
 .preset-manager-folder { min-width: 0; }
+.preset-manager-folder > header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  background: var(--bg-panel);
+}
 .preset-manager-folder > header > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
 .preset-manager-folder > header > button:hover { background: var(--bg-hover); }
 .preset-manager-folder > header strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
