@@ -14396,7 +14396,8 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-detail-content > header > div:first-child > small { display: flex; align-items: center; height: 22px; line-height: 22px; }
 .preset-manager-ratings { display: flex; align-items: center; gap: 12px; height: 22px; justify-self: start; }
 .preset-manager-rating { display: flex; align-items: center; justify-self: start; flex-shrink: 0; gap: 2px; }
-.preset-manager-rating .preset-manager-rating-button {
+.preset-manager-rating .preset-manager-rating-button,
+.preset-manager-rating .preset-manager-rating-button:hover {
   display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; padding: 2px; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--text-muted); cursor: pointer;
@@ -14405,7 +14406,6 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-rating .preset-manager-rating-star.is-filled { color: #FF7A7A; }
 .preset-manager-rating .preset-manager-rating-moon.is-filled { color: #7A7AFF; }
 .preset-manager-rating .preset-manager-rating-sun.is-filled { color: #E6A23C; }
-.preset-manager-rating .preset-manager-rating-button:hover:not(:disabled) { background: var(--bg-hover); }
 .preset-manager-rating .preset-manager-rating-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .preset-manager-rating .preset-manager-rating-button:disabled { opacity: .6; cursor: default; }
 .preset-manager-modal .positive-preset-detail { overflow: hidden; }
