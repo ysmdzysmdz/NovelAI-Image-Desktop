@@ -3324,7 +3324,8 @@ function OutputImageStrip() {
   const [rename, setRename] = useState<{ id: string; name: string } | null>(null);
   const [renameError, setRenameError] = useState("");
   const [renaming, setRenaming] = useState(false);
-  const [dragPreview, setDragPreview] = useState<{ src: string; name: string; x: number; y: number; width: number; height: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ id: string; src: string; name: string; x: number; y: number; width: number; height: number } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; edge: "before" | "after" } | null>(null);
   const drag = useRef<{ id: string; pointerId: number; src: string; name: string; x: number; y: number; startX: number; startY: number; offsetX: number; offsetY: number; width: number; height: number; active: boolean } | null>(null);
   const suppressClick = useRef(false);
   const pendingThumbnailFocus = useRef<string | null>(null);
@@ -3340,24 +3341,36 @@ function OutputImageStrip() {
       if (drag.current) suppressClick.current = drag.current.active;
       drag.current = null;
       setDragPreview(null);
+      setDropTarget(null);
+    };
+    const destination = (x: number, y: number) => {
+      const gesture = drag.current, strip = stripRef.current;
+      if (!gesture || !strip) return null;
+      const bounds = strip.getBoundingClientRect();
+      if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+      const state = useAppStore.getState();
+      const index = state.history.findIndex(item => item.id === gesture.id);
+      if (index < 0) return null;
+      const from = state.history.length - 1 - index;
+      const slotOffset = state.isGenerating && state.generationSlotId ? 1 : 0;
+      const to = Math.max(0, Math.min(state.history.length - 1, Math.floor((x - bounds.left + strip.scrollLeft - 6) / 102) - slotOffset));
+      return { state, index, from, to };
+    };
+    const updateDropTarget = () => {
+      const gesture = drag.current;
+      const next = gesture?.active ? destination(gesture.x, gesture.y) : null;
+      const id = next && next.from !== next.to ? next.state.history[next.state.history.length - 1 - next.to].id : null;
+      const edge = next && next.to < next.from ? "before" : "after";
+      setDropTarget(previous => id ? previous?.id === id && previous.edge === edge ? previous : { id, edge } : previous === null ? previous : null);
     };
     const finish = (event: PointerEvent) => {
-      const gesture = drag.current, strip = stripRef.current;
+      const gesture = drag.current;
       if (!gesture || event.pointerId !== gesture.pointerId) return;
-      if (gesture.active && strip) {
-        const bounds = strip.getBoundingClientRect();
-        if (event.clientX >= bounds.left && event.clientX <= bounds.right && event.clientY >= bounds.top && event.clientY <= bounds.bottom) {
-          const state = useAppStore.getState();
-          const index = state.history.findIndex(item => item.id === gesture.id);
-          if (index >= 0) {
-            const from = state.history.length - 1 - index;
-            const slotOffset = state.isGenerating && state.generationSlotId ? 1 : 0;
-            const to = Math.max(0, Math.min(state.history.length - 1, Math.floor((event.clientX - bounds.left + strip.scrollLeft - 6) / 102) - slotOffset));
-            pendingThumbnailFocus.current = gesture.id;
-            useAppStore.setState({ history: movePreviewImage(state.history, from, to) });
-            state.selectImage(state.history[index]);
-          }
-        }
+      const next = gesture.active ? destination(event.clientX, event.clientY) : null;
+      if (next) {
+        pendingThumbnailFocus.current = gesture.id;
+        useAppStore.setState({ history: movePreviewImage(next.state.history, next.from, next.to) });
+        next.state.selectImage(next.state.history[next.index]);
       }
       cancel();
     };
@@ -3372,7 +3385,8 @@ function OutputImageStrip() {
       }
       if (gesture.active) {
         event.preventDefault();
-        setDragPreview({ src: gesture.src, name: gesture.name, x: gesture.x - gesture.offsetX, y: gesture.y - gesture.offsetY, width: gesture.width, height: gesture.height });
+        setDragPreview({ id: gesture.id, src: gesture.src, name: gesture.name, x: gesture.x - gesture.offsetX, y: gesture.y - gesture.offsetY, width: gesture.width, height: gesture.height });
+        updateDropTarget();
       }
     };
     const tick = window.setInterval(() => {
@@ -3382,7 +3396,11 @@ function OutputImageStrip() {
       if (gesture.y < bounds.top || gesture.y > bounds.bottom) return;
       if (gesture.x >= bounds.left && gesture.x < bounds.left + 35) strip.scrollLeft -= 18;
       if (gesture.x <= bounds.right && gesture.x > bounds.right - 35) strip.scrollLeft += 18;
+      updateDropTarget();
     }, 40);
+    const scroll = () => { if (drag.current?.active) updateDropTarget(); };
+    const strip = stripRef.current;
+    strip?.addEventListener("scroll", scroll);
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") cancel(); };
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", finish);
@@ -3391,6 +3409,7 @@ function OutputImageStrip() {
     window.addEventListener("keydown", escape);
     return () => {
       cancel(); clearInterval(tick);
+      strip?.removeEventListener("scroll", scroll);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", cancel);
@@ -3486,6 +3505,7 @@ function OutputImageStrip() {
       const item = history[entry.index - slotOffset];
       const name = item.filePath.split(/[\\/]/).pop() ?? "图片";
       return <button type="button" key={item.id}
+        className={clsx("output-image-thumbnail", dragPreview?.id === item.id && "is-dragging", dropTarget?.id === item.id && `output-drop-${dropTarget.edge}`)}
         tabIndex={!slotSelected && item.id === currentImage?.id ? 0 : -1}
         ref={button => {
           if (button && pendingThumbnailFocus.current === item.id) {

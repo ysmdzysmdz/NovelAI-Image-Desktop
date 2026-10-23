@@ -1,4 +1,4 @@
-// Run with: node scripts/test-prompt-preset-style.cjs
+// Run with: node scripts/test-prompt-preset-style.cjs (or --drag-only for drag regression)
 // Exercise the real preset UI and CodeMirror editors in Electron's Chromium.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -31,6 +31,7 @@ if (!process.versions.electron) {
           const image=()=>({id:'image-'+(++imageSerial),name:'test.png',filePath:'C:/test/image-'+imageSerial+'.png',fileUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120"><rect width="180" height="120" fill="#bbccb2"/><text x="90" y="65" text-anchor="middle" fill="#3b4c34">Reference</text></svg>')});
           window.naiDesktop = {
             getSettings:async()=>settings,
+            readPresetGallery:async()=>({rows:[]}),
             setSetting:async(key,value)=>{if(failNextSetting){failNextSetting=false;throw new Error('Rating save failed');}settings={...settings,[key]:value};},
             reconcileStylePromptPresetImages:async(_id,images)=>images,
             importStylePromptPresetImages:async(id,count)=>{imageCalls.push(['import',id]);return [image()].slice(0,count);},
@@ -443,6 +444,91 @@ if (!process.versions.electron) {
             check(settings.positivePromptPresets.length===2,'Style deletion modified prompt presets');
             return 'PASS: reference removal and style deletion preserve prompt presets';
           };
+          window.runPresetDragTests=async()=>{
+            flushSync(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));await wait();
+            const makePreset=(id,group)=>({id,name:id,prompt:'prompt '+id,group,createdAt:'2026-10-23T00:00:00Z',previewImages:[]});
+            settings={...settings,stylePromptPresetGroups:['Default','Other'],stylePromptPresets:[makePreset('s-a','Default'),makePreset('s-b','Default'),makePreset('s-c','Default'),makePreset('other','Other')],positivePromptPresets:[makePreset('p-a'),makePreset('hidden'),makePreset('p-b'),makePreset('p-c')]};
+            flushSync(()=>useAppStore.setState({settings}));await wait();
+            click('提示词预设');await wait();
+            const tab=async text=>{flushSync(()=>[...document.querySelectorAll('.preset-manager-tabs [role="tab"]')].find(button=>button.textContent===text).click());await wait();};
+            const item=id=>document.querySelector('[data-preset-drag-id="'+id+'"]');
+            const order=key=>settings[key].map(preset=>preset.id).join(',');
+            const point=(node,edge='after')=>{const rect=node.getBoundingClientRect();return {x:rect.left+rect.width/2,y:edge==='before'?rect.top+5:rect.bottom-5};};
+            const pointer=(node,type,p,extra={})=>flushSync(()=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:1,isPrimary:true,pointerType:'mouse',button:0,clientX:p.x,clientY:p.y,...extra})));
+            const begin=id=>{const node=item(id),p=point(node);pointer(node,'pointerdown',p);return p;};
+            const move=p=>pointer(window,'pointermove',p);
+            const finish=p=>pointer(window,'pointerup',p);
+            const drag=async(id,target,edge='after')=>{begin(id);const p=point(item(target),edge);move(p);check(document.querySelector('.preset-manager-drag-preview'),'Missing drag preview');check(item(target).classList.contains('preset-drop-'+edge),'Missing insertion marker');finish(p);await wait();};
+            const search=()=>document.querySelector('.positive-preset-toolbar input');
+            setInput(search(),'');await wait();
+            const selected=document.querySelector('.preset-manager-list-item.active').dataset.presetDragId;
+            await drag('p-a','p-c');
+            check(order('positivePromptPresets')==='hidden,p-b,p-c,p-a','Prompt drag did not persist order');
+            check(document.querySelector('.preset-manager-list-item.active').dataset.presetDragId===selected,'Drag changed selection');
+            check(!document.querySelector('.preset-manager-drag-preview'),'Preview survived drop');
+            // Native pointer clicks after dragging must not select the drop target.
+            flushSync(()=>item('p-c').dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1})));
+            check(document.querySelector('.preset-manager-list-item.active').dataset.presetDragId===selected,'Drop click selected another preset');
+            await drag('p-a','p-b','before');
+            check(order('positivePromptPresets')==='hidden,p-a,p-b,p-c','Upward prompt drag failed');
+            setInput(search(),'p-');await wait();await drag('p-c','p-a','before');
+            check(order('positivePromptPresets')==='hidden,p-c,p-a,p-b','Filtered drag lost hidden presets');
+            setInput(search(),'');await wait();
+            const before=order('positivePromptPresets');
+            let p=begin('p-c');move({x:p.x+3,y:p.y+2});finish(p);await wait();
+            check(order('positivePromptPresets')===before&&!document.querySelector('.preset-manager-drag-preview'),'Small movement reordered presets');
+            begin('p-c');p=point(item('p-b'));move(p);
+            check(document.querySelector('.preset-manager-drag-preview'),'Escape test did not start dragging');
+            flushSync(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));finish(p);await wait();
+            check(document.querySelector('.preset-manager-modal'),'Escape closed the manager during drag');
+            check(!document.querySelector('.preset-manager-drag-preview'),'Escape left the drag preview');
+            check(order('positivePromptPresets')===before,'Escape committed the drag');
+            begin('p-c');move(p);finish({x:innerWidth-1,y:innerHeight-1});await wait();
+            check(order('positivePromptPresets')===before,'Dropping outside reordered presets');
+            for(const type of ['pointercancel','blur']){
+              begin('p-c');move(p);flushSync(()=>window.dispatchEvent(type==='blur'?new Event(type):new PointerEvent(type,{pointerId:1})));finish(p);await wait();
+              check(order('positivePromptPresets')===before&&!document.querySelector('.preset-manager-drag-preview'),type+' failed to cancel drag');
+            }
+            failNextSetting=true;await drag('p-c','p-b');
+            check(order('positivePromptPresets')===before&&document.querySelector('[role="status"]').textContent.includes('Rating save failed'),'Failed save changed order or hid the error');
+            check(!item('p-c').disabled,'Failed save left presets disabled');
+            await tab('风格预设');
+            const expand=name=>{const node=[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent===name);if(node.getAttribute('aria-expanded')!=='true')flushSync(()=>node.click());};
+            expand('默认分组');expand('Other');await wait();
+            await drag('s-a','s-c');
+            check(order('stylePromptPresets')==='s-b,s-c,s-a,other','Style drag did not persist within the group');
+            check(settings.stylePromptPresets.every(preset=>preset.prompt==='prompt '+preset.id),'Style reorder changed prompt content');
+            begin('s-a');p=point(item('other'));move(p);finish(p);await wait();
+            check(order('stylePromptPresets')==='s-b,s-c,s-a,other'&&settings.stylePromptPresets.find(preset=>preset.id==='s-a').group==='Default','Drag changed group membership');
+            await drag('s-a','s-b','before');
+            check(order('stylePromptPresets')==='s-a,s-b,s-c,other','Upward style drag failed');
+            // A new opening reads the persisted order.
+            window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();click('风格预设');await wait();
+            check([...document.querySelectorAll('[data-preset-drag-group="Default"]')].map(node=>node.dataset.presetDragId).join(',')==='s-a,s-b,s-c','Reopening lost style order');
+            await tab('提示词预设');
+            check([...document.querySelectorAll('[data-preset-drag-id]')].map(node=>node.dataset.presetDragId).join(',')===before,'Switching tabs lost prompt order');
+            settings={...settings,positivePromptPresets:Array.from({length:60},(_,i)=>makePreset('long-'+i))};
+            flushSync(()=>useAppStore.setState({settings}));await wait();
+            const list=document.querySelector('.positive-preset-list');list.scrollTop=0;begin('long-0');
+            const bounds=list.getBoundingClientRect();move({x:bounds.left+30,y:bounds.bottom-8});
+            await new Promise(resolve=>setTimeout(resolve,180));
+            check(list.scrollTop>0,'Dragging at the bottom did not auto-scroll');
+            flushSync(()=>window.dispatchEvent(new Event('blur')));
+            return 'PASS: prompt/style drag in both directions, filtered order, persistence, selection, threshold, Escape, outside drop, blur/cancel, failed saves and auto-scroll';
+          };
+          window.prepareNativePresetDrag=async()=>{
+            settings={...settings,positivePromptPresets:['native-a','native-b','native-c'].map(id=>({id,name:id,prompt:id,createdAt:'2026-10-23T00:00:00Z',previewImages:[]}))};
+            flushSync(()=>useAppStore.setState({settings}));await wait();
+            document.querySelector('.positive-preset-list').scrollTop=0;
+            const point=(id,after)=>{const r=document.querySelector('[data-preset-drag-id="'+id+'"]').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(after?r.bottom-5:r.top+10)};};
+            window.checkNativePresetDrag=()=>{
+              check(settings.positivePromptPresets.map(preset=>preset.id).join(',')==='native-b,native-c,native-a','Native mouse drag did not persist order');
+              check(document.querySelector('.preset-manager-list-item.active').dataset.presetDragId==='native-a','Native drop click changed selection');
+              check(!document.querySelector('.preset-manager-drag-preview'),'Native mouse release left a preview');
+              return 'PASS: native Chromium mouse input reorders presets and suppresses the drop click';
+            };
+            return {from:point('native-a'),to:point('native-c',true)};
+          };
           window.runSelectionRevealTests=async()=>{
             const makePreset=(id,name,group)=>({id,name,prompt:name,group,createdAt:'2026-10-19T00:00:00Z',previewImages:[],rating:0,aestheticRating:0,ratingVersion:2});
             settings={...settings,stylePromptPresetGroups:['Default','画风Nsfw','画风sfw'],stylePromptPresets:[
@@ -496,7 +582,7 @@ if (!process.versions.electron) {
     fs.writeFileSync(html, '<!doctype html><html lang="zh-CN" class="theme-mist"><meta charset="utf-8"><div id="root"></div><script>' + (Array.isArray(result) ? result[0] : result).output[0].code + '</script></html>');
     try {
       const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-      const run = require('node:child_process').spawnSync(require('electron'), [__filename, html, dir], { stdio: 'inherit', env });
+      const run = require('node:child_process').spawnSync(require('electron'), [__filename, html, dir, ...process.argv.slice(2)], { stdio: 'inherit', env });
       process.exitCode = run.status ?? 1;
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   })().catch(error => { console.error(error); process.exitCode = 1; });
@@ -510,6 +596,26 @@ if (!process.versions.electron) {
     try {
       await win.loadFile(process.argv[2]);
       await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
+      if (process.argv.includes('--drag-only')) {
+        console.log(await win.webContents.executeJavaScript('window.runPresetDragTests()'));
+        const {from,to}=await win.webContents.executeJavaScript('window.prepareNativePresetDrag()');
+        win.webContents.sendInputEvent({type:'mouseMove',...from});
+        win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...from});
+        win.webContents.sendInputEvent({type:'mouseMove',...to});
+        await new Promise(resolve=>setTimeout(resolve,100));
+        await win.webContents.executeJavaScript(`{
+          const preview=document.querySelector('.preset-manager-drag-preview'),backdrop=document.querySelector('.positive-preset-backdrop');
+          if(!preview||Number(getComputedStyle(preview).zIndex)<Number(getComputedStyle(backdrop).zIndex)
+            ||!(backdrop.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING))throw new Error('Drag preview is behind the preset manager');
+        }`);
+        const screenshot=path.join(__dirname,'../.tmp/prompt-preset-style/drag.png');
+        fs.mkdirSync(path.dirname(screenshot),{recursive:true});
+        fs.writeFileSync(screenshot,(await win.webContents.capturePage()).toPNG());
+        win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...to});
+        await new Promise(resolve=>setTimeout(resolve,100));
+        console.log(await win.webContents.executeJavaScript('window.checkNativePresetDrag()'));
+        return;
+      }
       console.log(await win.webContents.executeJavaScript('window.runTests()'));
       await new Promise(resolve => setTimeout(resolve, 300));
       const screenshot = path.join(__dirname, '../.tmp/prompt-preset-style/ui.png');
@@ -526,6 +632,7 @@ if (!process.versions.electron) {
       fs.writeFileSync(path.join(__dirname, '../.tmp/prompt-preset-style/manager.png'), (await win.webContents.capturePage()).toPNG());
       console.log(await win.webContents.executeJavaScript('window.runStyleCleanup()'));
       console.log(await win.webContents.executeJavaScript('window.runSelectionRevealTests()'));
+      console.log(await win.webContents.executeJavaScript('window.runPresetDragTests()'));
     } catch (error) { console.error(error); code = 1; }
     finally { clearTimeout(timeout); win.destroy(); app.exit(code); }
   });

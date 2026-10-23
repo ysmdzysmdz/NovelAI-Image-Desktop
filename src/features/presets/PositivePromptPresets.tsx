@@ -31,6 +31,8 @@ import { PresetGalleryCard } from "./PresetGalleryCard";
 import { PresetImageCard } from "./PresetImageCard";
 import { presetGalleryText } from "../../shared/preset-gallery";
 import { normalizeStylePresetRatings } from "../../shared/style-preset-rating";
+import { movePreset as reorderPreset } from "./preset-order";
+import { usePresetListDrag } from "./use-preset-list-drag";
 import type {
   AppLanguage,
   PositivePromptPreset,
@@ -326,6 +328,17 @@ export function PositivePromptPresetControl({
     } else await window.naiDesktop.setSetting("positivePromptPresets", next);
     await refreshSettings();
   }, [isStyle, refreshSettings]);
+  const presetDrag = usePresetListDrag({
+    listRef: presetListRef,
+    enabled: open && editingId === null && !busy && !groupEditor,
+    scope: JSON.stringify([kind, query, ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter, [...expandedGroups], [...filteredGroupExpansion]]),
+    onReorder: (id, target) => {
+      const next = reorderPreset(presets, id, target.id, target.edge);
+      if (next === presets) return;
+      setBusy(true);
+      void persist(next).catch(error => setStatus(String(error))).finally(() => setBusy(false));
+    },
+  });
   const storageId = useCallback((id: string) => isStyle ? id : positivePromptPresetStorageId(id), [isStyle]);
 
   function switchTab(next: PresetKind) {
@@ -372,7 +385,7 @@ export function PositivePromptPresetControl({
   useEffect(() => {
     if (!open) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.defaultPrevented || event.key !== "Escape" || presetDrag.isDragging()) return;
       if (groupEditor) setGroupEditor(null);
       else if (editingId !== null) setEditingId(null);
       else setOpen(false);
@@ -720,14 +733,21 @@ export function PositivePromptPresetControl({
     </section>
   ) : null;
 
-  const renderPreset = (preset: ManagedPreset) => <button type="button" className={clsx("preset-manager-list-item", preset.id === selected?.id && "active")}
+  const renderPreset = (preset: ManagedPreset) => <button type="button" className={clsx("preset-manager-list-item", preset.id === selected?.id && "active",
+    presetDrag.preview?.id === preset.id && "is-dragging",
+    presetDrag.target?.id === preset.id && presetDrag.preview?.id !== preset.id && `preset-drop-${presetDrag.target.edge}`)}
     ref={node => { if (node) listItemRefs.current.set(preset.id, node); else listItemRefs.current.delete(preset.id); }}
-    key={preset.id} disabled={busy} onClick={() => {
+    data-preset-drag-id={preset.id} data-preset-drag-group={isStyle ? preset.group || "Default" : ""}
+    draggable={false}
+    onDragStart={event => event.preventDefault()}
+    onPointerDown={event => presetDrag.begin(event, preset.id, isStyle ? preset.group || "Default" : "", preset.name || text.unnamed)}
+    key={preset.id} disabled={busy} onClick={event => {
+      if (presetDrag.consumeClick(event.detail)) return;
       if (query.trim()) pendingSearchSelectionsRef.current[kind] = preset.id;
       setSelectedId(preset.id);
       setStatus("");
     }}>
-    {!isStyle && <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" /> : <Icon name="template" />}</span>}
+    {!isStyle && <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" draggable={false} /> : <Icon name="template" />}</span>}
     <span className="positive-preset-list-copy"><strong>{preset.name || text.unnamed}</strong><small>{preset.prompt || preset.stylePrompt || preset.negativePrompt}</small></span>
     <span className="positive-preset-list-meta">
       {isStyle && <span className="preset-manager-list-rating" aria-label={`${ratingFilterText.stars}: ${preset.rating ?? 0}, ${ratingFilterText.moons}: ${preset.aestheticRating ?? 0}, ${ratingFilterText.suns}: ${preset.sunRating ?? 0}`}>
@@ -931,5 +951,10 @@ export function PositivePromptPresetControl({
          </section>
        </div>
     </AppPortal>}
+    {presetDrag.preview && <AppPortal><div className="preset-manager-drag-preview" aria-hidden="true" style={{
+      left: presetDrag.preview.x - presetDrag.preview.offsetX,
+      top: presetDrag.preview.y - presetDrag.preview.offsetY,
+      width: presetDrag.preview.width, height: presetDrag.preview.height,
+    }}><Icon name={isStyle ? "palette" : "template"} /><strong>{presetDrag.preview.name}</strong></div></AppPortal>}
   </>;
 }
