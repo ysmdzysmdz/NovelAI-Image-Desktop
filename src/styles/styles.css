@@ -12793,7 +12793,7 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
 .preset-image-reorderable.is-dragging { opacity: .4; }
 .preset-image-reorderable.is-dragging .positive-preset-large-preview { cursor: grabbing; }
 .preset-image-drop-before::before, .preset-image-drop-after::after {
-  content: ""; position: absolute; top: 0; bottom: 0; width: 3px; z-index: 1;
+  content: ""; position: absolute; top: 0; bottom: 0; width: 3px; z-index: var(--z-base);
   border-radius: var(--radius-sm); background: var(--accent); pointer-events: none;
 }
 .preset-image-drop-before::before { left: 0; }
@@ -14422,7 +14422,7 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-folder.preset-group-drop-after::after {
   content: ""; position: absolute; left: 0; right: 0; height: 3px;
   border-radius: var(--radius-sm); background: var(--accent); pointer-events: none;
-  z-index: calc(var(--z-sticky) + 1);
+  z-index: var(--z-dropdown);
 }
 .preset-manager-folder.preset-group-drop-before::before { top: -4px; }
 .preset-manager-folder.preset-group-drop-after::after { bottom: -4px; }
