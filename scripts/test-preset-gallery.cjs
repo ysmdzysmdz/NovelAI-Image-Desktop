@@ -41,7 +41,7 @@ if (!process.versions.electron) {
             await window.ready;click('风格预设');await until(()=>document.querySelector('.positive-preset-large-preview img')?.complete,'reference image');
             check(document.querySelector('.preset-manager-card-switch [aria-selected=true]').textContent==='参考查看图','Wrong default card');
             const key=(key,target=document.activeElement,options={})=>flushSync(()=>target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options})));
-            const activeCard=()=>document.querySelector('.preset-manager-card-switch [aria-selected=true]').textContent;
+            const activeCard=()=>document.querySelector('.preset-manager-card-switch [aria-selected=true]').firstChild.textContent;
             check(document.activeElement===document.querySelector('.positive-preset-toolbar input'),'First open must focus search');
             key('ArrowRight');await wait();check(activeCard()==='风格提示词','Empty focused search blocked first-open card navigation');
             key('ArrowLeft');await wait();check(activeCard()==='参考查看图','Empty focused search blocked switching back');

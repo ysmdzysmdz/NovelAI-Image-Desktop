@@ -7,10 +7,12 @@ type Gesture = {
   offsetX: number; offsetY: number; width: number; height: number; active: boolean;
 };
 
-export function usePresetListDrag({ listRef, enabled, scope, onReorder }: {
+export function usePresetListDrag({ listRef, enabled, scope, onReorder, axis = "vertical", itemSelector = "[data-preset-drag-id]" }: {
   listRef: RefObject<HTMLElement | null>;
   enabled: boolean;
   scope: string;
+  axis?: "vertical" | "horizontal";
+  itemSelector?: string;
   onReorder: (id: string, target: DropTarget) => void;
 }) {
   const gesture = useRef<Gesture | null>(null);
@@ -33,9 +35,11 @@ export function usePresetListDrag({ listRef, enabled, scope, onReorder }: {
       if (!list) return null;
       const bounds = list.getBoundingClientRect();
       if (drag.x < bounds.left || drag.x > bounds.right || drag.y < bounds.top || drag.y > bounds.bottom) return null;
-      const hovered = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>("[data-preset-drag-id]");
+      const hovered = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>(itemSelector);
       if (!hovered || !list.contains(hovered) || hovered.dataset.presetDragGroup !== drag.group) return null;
-      return { id: hovered.dataset.presetDragId!, edge: drag.y < hovered.getBoundingClientRect().top + hovered.offsetHeight / 2 ? "before" : "after" };
+      const rect = hovered.getBoundingClientRect();
+      const before = axis === "horizontal" ? drag.x < rect.left + rect.width / 2 : drag.y < rect.top + rect.height / 2;
+      return { id: hovered.dataset.presetDragId!, edge: before ? "before" : "after" };
     };
     const move = (event: PointerEvent) => {
       const drag = gesture.current;
@@ -68,8 +72,13 @@ export function usePresetListDrag({ listRef, enabled, scope, onReorder }: {
       if (!drag?.active || !list) return;
       const bounds = list.getBoundingClientRect();
       if (drag.x < bounds.left || drag.x > bounds.right || drag.y < bounds.top || drag.y > bounds.bottom) return;
-      if (drag.y < bounds.top + 35) list.scrollTop -= 18;
-      else if (drag.y > bounds.bottom - 35) list.scrollTop += 18;
+      if (axis === "horizontal") {
+        if (drag.x < bounds.left + 35) list.scrollLeft -= 18;
+        else if (drag.x > bounds.right - 35) list.scrollLeft += 18;
+      } else {
+        if (drag.y < bounds.top + 35) list.scrollTop -= 18;
+        else if (drag.y > bounds.bottom - 35) list.scrollTop += 18;
+      }
       setTarget(findTarget(drag));
     }, 40);
     window.addEventListener("pointermove", move, { passive: false });
@@ -86,7 +95,7 @@ export function usePresetListDrag({ listRef, enabled, scope, onReorder }: {
       window.removeEventListener("blur", cancel);
       window.removeEventListener("keydown", escape, true);
     };
-  }, [enabled, scope, listRef]);
+  }, [enabled, scope, listRef, axis, itemSelector]);
 
   function begin(event: ReactPointerEvent<HTMLButtonElement>, id: string, group: string, name: string) {
     if (!enabled || event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return;

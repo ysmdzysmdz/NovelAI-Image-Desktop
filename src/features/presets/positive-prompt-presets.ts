@@ -1,4 +1,4 @@
-import type { PositivePromptPreset } from "../../shared/types";
+import type { CharCaptionItem, PositivePromptPreset } from "../../shared/types";
 
 export const POSITIVE_PROMPT_PRESET_IMAGE_LIMIT = 3;
 const STORAGE_PREFIX = "positive-prompt-";
@@ -10,6 +10,29 @@ export function stripStylePresetCommentLines(prompt: string): string {
 
 export function positivePromptPresetStorageId(id: string): string {
   return `${STORAGE_PREFIX}${String(id ?? "").trim()}`;
+}
+
+/** Store portable character data without renderer IDs or changing prompt text. */
+export function normalizePositivePromptPresetCharCaptions(value: unknown): CharCaptionItem[] {
+  if (!Array.isArray(value)) return [];
+  const coordinate = (v: unknown) => typeof v === "number" && Number.isFinite(v)
+    ? Math.max(0, Math.min(1, v)) : 0.5;
+  return value.filter((item): item is Record<string, unknown> =>
+    item !== null && typeof item === "object" && !Array.isArray(item))
+    .slice(0, 32).map(item => ({
+      prompt: typeof item.prompt === "string" ? item.prompt : "",
+      negativePrompt: typeof item.negativePrompt === "string" ? item.negativePrompt : "",
+      useCoords: item.useCoords === true,
+      x: coordinate(item.x),
+      y: coordinate(item.y),
+    }));
+}
+
+export function samePositivePromptPresetCharCaptions(left: unknown, right: unknown): boolean {
+  // Absence preserves existing characters on apply; [] explicitly clears them.
+  if ((left === undefined) !== (right === undefined)) return false;
+  return JSON.stringify(normalizePositivePromptPresetCharCaptions(left))
+    === JSON.stringify(normalizePositivePromptPresetCharCaptions(right));
 }
 
 /** Use the first readable part of the prompt as the default display name.
@@ -54,10 +77,11 @@ export function uniquePositivePromptPresetName(
 }
 
 export function samePositivePromptPreset(
-  left: Pick<PositivePromptPreset, "name" | "prompt" | "negativePrompt" | "stylePrompt">,
-  right: Pick<PositivePromptPreset, "name" | "prompt" | "negativePrompt" | "stylePrompt">,
+  left: Pick<PositivePromptPreset, "name" | "prompt" | "negativePrompt" | "stylePrompt" | "charCaptions">,
+  right: Pick<PositivePromptPreset, "name" | "prompt" | "negativePrompt" | "stylePrompt" | "charCaptions">,
 ): boolean {
   return left.name.trim() === right.name.trim() && left.prompt === right.prompt
     && (left.negativePrompt ?? "") === (right.negativePrompt ?? "")
-    && (left.stylePrompt ?? "") === (right.stylePrompt ?? "");
+    && (left.stylePrompt ?? "") === (right.stylePrompt ?? "")
+    && samePositivePromptPresetCharCaptions(left.charCaptions, right.charCaptions);
 }

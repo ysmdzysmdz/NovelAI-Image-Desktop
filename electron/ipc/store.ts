@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { normalizeStylePresetRatings } from "../../src/shared/style-preset-rating";
+import { normalizePositivePromptPresetCharCaptions } from "../../src/features/presets/positive-prompt-presets";
 import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey } from "../../src/shared/types";
 import { installedAppDir } from "./app-mode";
 import { defaultPresetImageDirectory, relocatePresetImageDirectory } from "./preset-image-directory";
@@ -269,6 +270,9 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             prompt: typeof preset.prompt === "string" ? preset.prompt : "",
             negativePrompt: typeof preset.negativePrompt === "string" ? preset.negativePrompt : "",
             stylePrompt: typeof preset.stylePrompt === "string" ? preset.stylePrompt : "",
+            ...(preset.charCaptions !== undefined
+              ? { charCaptions: normalizePositivePromptPresetCharCaptions(preset.charCaptions) }
+              : {}),
             createdAt:
               typeof preset.createdAt === "string"
                 ? preset.createdAt
@@ -276,7 +280,8 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             previewImages,
           };
         })
-        .filter((preset) => preset.id && preset.name && (preset.prompt.trim() || preset.negativePrompt.trim() || preset.stylePrompt.trim()))
+        .filter((preset) => preset.id && preset.name && (preset.prompt.trim() || preset.negativePrompt.trim() || preset.stylePrompt.trim()
+          || preset.charCaptions?.some(caption => caption.prompt.trim() || caption.negativePrompt?.trim())))
     : [];
   for (const preset of settings.stylePromptPresets) {
     if (!settings.stylePromptPresetGroups.includes(preset.group)) {

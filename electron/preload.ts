@@ -252,6 +252,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   addPresetGalleryRow: (presetId: string) => ipcRenderer.invoke("presetGallery:addRow", presetId),
   savePresetGalleryRowName: (presetId: string, rowId: string, name: string) => ipcRenderer.invoke("presetGallery:rowName", presetId, rowId, name),
   movePresetGalleryRow: (presetId: string, rowId: string, direction: -1 | 1) => ipcRenderer.invoke("presetGallery:moveRow", presetId, rowId, direction),
+  reorderPresetGalleryImages: (presetId: string, rowId: string, imageIds: string[]) => ipcRenderer.invoke("presetGallery:reorderImages", presetId, rowId, imageIds),
   importPresetGalleryImages: (presetId: string, rowId: string, paths?: string[]) => ipcRenderer.invoke("presetGallery:import", presetId, rowId, paths),
   deletePresetGalleryImage: (presetId: string, rowId: string, imageId: string) => ipcRenderer.invoke("presetGallery:deleteImage", presetId, rowId, imageId),
   deletePresetGalleryRow: (presetId: string, rowId: string) => ipcRenderer.invoke("presetGallery:deleteRow", presetId, rowId),

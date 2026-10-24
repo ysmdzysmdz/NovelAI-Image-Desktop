@@ -19,6 +19,7 @@ import { Icon } from "../../components/icons";
 import { droppedImagePaths, hasDraggedFiles } from "../../shared/images/drag-drop";
 import {
   defaultPositivePromptPresetName,
+  normalizePositivePromptPresetCharCaptions,
   POSITIVE_PROMPT_PRESET_IMAGE_LIMIT,
   positivePromptPresetStorageId,
   samePositivePromptPreset,
@@ -28,13 +29,16 @@ import {
 import { useAppStore } from "../../app/store";
 import { StylePresetRating, type StylePresetRatingDimension } from "./StylePresetRating";
 import { PresetGalleryCard } from "./PresetGalleryCard";
-import { PresetImageCard } from "./PresetImageCard";
+import { PresetImageRow } from "./PresetImageRow";
 import { presetGalleryText } from "../../shared/preset-gallery";
 import { normalizeStylePresetRatings } from "../../shared/style-preset-rating";
 import { movePreset as reorderPreset } from "./preset-order";
 import { usePresetListDrag } from "./use-preset-list-drag";
+import { normalizeCharacterCaptions } from "./character-presets";
+import { PresetCharacterPrompts } from "./PresetCharacterPrompts";
 import type {
   AppLanguage,
+  CharCaption,
   PositivePromptPreset,
   StylePromptPreviewImage,
 } from "../../shared/types";
@@ -56,6 +60,21 @@ const MANAGER_TEXT = {
   "ja-JP": { title: "プリセット管理", style: "スタイルプリセット", prompt: "プロンプトプリセット", saveStyle: "現在のスタイルを保存", applyStyle: "スタイルを適用", applyPrompt: "プロンプトを適用", styleNotice: "メインのスタイルのみ置換", promptNotice: "スタイル・正負プロンプトを置換", replaceStyle: "スタイルを置換", promptOnlyNotice: "正負プロンプトのみ置換し、現在のスタイルを維持", promptOnlyApplied: "正負プロンプトを置換しました。現在のスタイルは維持されます。", group: "グループ", manage: "グループ管理", rename: "名前変更", empty: "スタイルプリセットはありません" },
   "ko-KR": { title: "프리셋 관리", style: "스타일 프리셋", prompt: "프롬프트 프리셋", saveStyle: "현재 스타일 저장", applyStyle: "스타일 적용", applyPrompt: "프롬프트 적용", styleNotice: "메인 스타일 프롬프트만 교체", promptNotice: "스타일 및 긍정·부정 프롬프트 교체", replaceStyle: "스타일 교체", promptOnlyNotice: "긍정·부정 프롬프트만 교체하고 현재 스타일 유지", promptOnlyApplied: "긍정·부정 프롬프트를 교체했습니다. 현재 스타일은 유지됩니다.", group: "그룹", manage: "그룹 관리", rename: "이름 변경", empty: "스타일 프리셋이 없습니다" },
 } satisfies Record<AppLanguage, Record<string, string>>;
+
+const CHARACTER_NOTICE: Record<AppLanguage, string> = {
+  "zh-CN": "同时替换角色提示词及位置（{count} 个角色）",
+  "zh-TW": "同時取代角色提示詞及位置（{count} 個角色）",
+  "en-US": "Also replaces character prompts and positions ({count} characters)",
+  "ja-JP": "キャラクタープロンプトと位置も置換（{count} 人）",
+  "ko-KR": "캐릭터 프롬프트 및 위치도 교체 ({count}명)",
+};
+const LOCAL_CHARACTER_NOTICE: Record<AppLanguage, string> = {
+  "zh-CN": "此处应用基本正负面提示词；请从基本提示词区域应用完整角色预设。",
+  "zh-TW": "此處套用基本正負面提示詞；請從基本提示詞區域套用完整角色預設。",
+  "en-US": "Applies base positive and negative prompts here. Apply the full character preset from the basic prompt section.",
+  "ja-JP": "ここでは基本の正負プロンプトを適用します。キャラクター全体は基本プロンプト欄から適用してください。",
+  "ko-KR": "여기서는 기본 긍정·부정 프롬프트를 적용합니다. 전체 캐릭터 프리셋은 기본 프롬프트 영역에서 적용하세요.",
+};
 
 type PresetText = {
   trigger: string;
@@ -173,12 +192,16 @@ export function PositivePromptPresetControl({
   onApply,
   variant = "toolbar",
   initialTab = "prompt",
+  includeCharacters = false,
 }: {
   value: string;
   negativeValue?: string;
   onApply: (prompt: string, negativePrompt: string) => void;
   variant?: "toolbar" | "field";
   initialTab?: PresetKind;
+  /** Main prompt panels save/apply the whole character list. Local editors
+   * keep their text-only callback and never replace global characters. */
+  includeCharacters?: boolean;
 }) {
   const language = useAppStore((state) => state.settings?.language ?? "zh-CN");
   const settings = useAppStore((state) => state.settings);
@@ -186,6 +209,8 @@ export function PositivePromptPresetControl({
   const setToast = useAppStore((state) => state.setToast);
   const currentStylePrompt = useAppStore((state) => state.params.stylePrompt);
   const setParam = useAppStore((state) => state.setParam);
+  const currentCharCaptions = useAppStore((state) => state.charCaptions);
+  const setCharCaptions = useAppStore((state) => state.setCharCaptions);
   const text = TEXT[language];
   const manager = MANAGER_TEXT[language];
   const imageActions = imageActionText(language);
@@ -206,7 +231,7 @@ export function PositivePromptPresetControl({
   const presets = useMemo<ManagedPreset[]>(() => isStyle
     ? (settings?.stylePromptPresets ?? []).map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), prompt: "", stylePrompt: preset.prompt }))
     : settings?.positivePromptPresets ?? [], [isStyle, settings]);
-  const groups = useMemo(() => [...new Set(["Default", ...(settings?.stylePromptPresetGroups ?? []),
+  const groups = useMemo(() => [...new Set([...(settings?.stylePromptPresetGroups ?? []), "Default",
     ...(settings?.stylePromptPresets ?? []).map(preset => preset.group || "Default")])], [settings]);
   const [open, setOpen] = useState(false);
   const [detailCard, setDetailCard] = useState<"gallery" | "reference" | "prompt">("reference");
@@ -233,6 +258,7 @@ export function PositivePromptPresetControl({
   const [draftPrompt, setDraftPrompt] = useState("");
   const [draftNegativePrompt, setDraftNegativePrompt] = useState("");
   const [draftStylePrompt, setDraftStylePrompt] = useState("");
+  const [draftCharCaptions, setDraftCharCaptions] = useState<CharCaption[] | undefined>(undefined);
   const [draftGroup, setDraftGroup] = useState("Default");
   const [groupEditor, setGroupEditor] = useState<{ original: string; name: string } | null>(null);
   const [manageGroups, setManageGroups] = useState(false);
@@ -253,6 +279,15 @@ export function PositivePromptPresetControl({
   }, [open, kind, editingId]);
 
   const selected = presets.find((preset) => preset.id === selectedId) ?? null;
+  const selectedCharCaptions = useMemo(() => normalizeCharacterCaptions(selected?.charCaptions), [selected?.charCaptions]);
+  const characterNotice = !isStyle && includeCharacters && selected?.charCaptions !== undefined
+    ? formatText(CHARACTER_NOTICE[language], { count: selected.charCaptions.length }) : "";
+  const localCharacterNotice = !isStyle && !includeCharacters && selectedCharCaptions.length > 0
+    ? LOCAL_CHARACTER_NOTICE[language] : "";
+  const localCharacterOnlyPreset = Boolean(localCharacterNotice && !selected?.prompt.trim() && !selected?.negativePrompt?.trim());
+  const hasCurrentCharacters = includeCharacters && currentCharCaptions.some(caption => caption.prompt.trim() || caption.negativePrompt?.trim());
+  const hasDraftContent = Boolean(draftPrompt.trim() || draftNegativePrompt.trim() || draftStylePrompt.trim()
+    || (!isStyle && draftCharCaptions?.some(caption => caption.prompt.trim() || caption.negativePrompt?.trim())));
   const galleryPresetId = isStyle ? selected?.id : undefined;
   const galleryDirectory = settings?.presetGalleryDir;
   const [galleryRowCount, setGalleryRowCount] = useState<{
@@ -284,7 +319,9 @@ export function PositivePromptPresetControl({
       const matchesQuery = !needle || preset.name.toLocaleLowerCase().includes(needle)
         || preset.prompt.toLocaleLowerCase().includes(needle)
         || (preset.negativePrompt ?? "").toLocaleLowerCase().includes(needle)
-        || (preset.stylePrompt ?? "").toLocaleLowerCase().includes(needle);
+        || (preset.stylePrompt ?? "").toLocaleLowerCase().includes(needle)
+        || (preset.charCaptions ?? []).some(caption => caption.prompt.toLocaleLowerCase().includes(needle)
+          || (caption.negativePrompt ?? "").toLocaleLowerCase().includes(needle));
       if (!matchesQuery) return false;
       if (!isStyle) return true;
       const matches = (rating: number, comparison: RatingComparison, target: number) => comparison === "≥" ? rating >= target
@@ -339,6 +376,20 @@ export function PositivePromptPresetControl({
       void persist(next).catch(error => setStatus(String(error))).finally(() => setBusy(false));
     },
   });
+  const groupDrag = usePresetListDrag({
+    listRef: presetListRef,
+    enabled: open && isStyle && editingId === null && !busy && !groupEditor,
+    itemSelector: ".preset-manager-folder",
+    scope: JSON.stringify([kind, groups, query, ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter, [...expandedGroups], [...filteredGroupExpansion]]),
+    onReorder: (id, target) => {
+      const current = groups.map(id => ({ id }));
+      const next = reorderPreset(current, id, target.id, target.edge);
+      if (next === current) return;
+      setBusy(true);
+      void window.naiDesktop.setSetting("stylePromptPresetGroups", next.map(group => group.id))
+        .then(() => refreshSettings()).catch(error => setStatus(String(error))).finally(() => setBusy(false));
+    },
+  });
   const storageId = useCallback((id: string) => isStyle ? id : positivePromptPresetStorageId(id), [isStyle]);
 
   function switchTab(next: PresetKind) {
@@ -385,7 +436,7 @@ export function PositivePromptPresetControl({
   useEffect(() => {
     if (!open) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== "Escape" || presetDrag.isDragging()) return;
+      if (event.defaultPrevented || event.key !== "Escape" || presetDrag.isDragging() || groupDrag.isDragging()) return;
       if (groupEditor) setGroupEditor(null);
       else if (editingId !== null) setEditingId(null);
       else setOpen(false);
@@ -441,8 +492,12 @@ export function PositivePromptPresetControl({
     setDraftPrompt(!isStyle && useCurrent ? value : "");
     setDraftNegativePrompt(!isStyle && useCurrent ? negativeValue : "");
     setDraftStylePrompt(isStyle && !useCurrent ? "" : currentStylePrompt);
+    setDraftCharCaptions(!isStyle && includeCharacters
+      ? normalizeCharacterCaptions(useCurrent ? normalizePositivePromptPresetCharCaptions(currentCharCaptions) : []) : undefined);
     setDraftGroup(selected?.group || "Default");
-    const namingPrompt = isStyle ? currentStylePrompt : value.trim() ? value : currentStylePrompt.trim() ? currentStylePrompt : negativeValue;
+    const characterPrompt = includeCharacters
+      ? currentCharCaptions.flatMap(caption => [caption.prompt, caption.negativePrompt ?? ""]).find(prompt => prompt.trim()) ?? "" : "";
+    const namingPrompt = isStyle ? currentStylePrompt : value.trim() ? value : currentStylePrompt.trim() ? currentStylePrompt : negativeValue.trim() ? negativeValue : characterPrompt;
     setDraftName(useCurrent && namingPrompt.trim()
       ? defaultPositivePromptPresetName(namingPrompt, presets.length + 1)
       : "");
@@ -455,6 +510,7 @@ export function PositivePromptPresetControl({
     setDraftPrompt(preset.prompt);
     setDraftNegativePrompt(preset.negativePrompt ?? "");
     setDraftStylePrompt(preset.stylePrompt ?? "");
+    setDraftCharCaptions(preset.charCaptions === undefined ? undefined : normalizeCharacterCaptions(preset.charCaptions));
     setDraftGroup(preset.group || "Default");
     setStatus("");
   }
@@ -463,18 +519,22 @@ export function PositivePromptPresetControl({
     const prompt = draftPrompt;
     const negativePrompt = draftNegativePrompt;
     const stylePrompt = draftStylePrompt;
-    if (!prompt.trim() && !negativePrompt.trim() && !stylePrompt.trim()) {
+    const characterFields = !isStyle && draftCharCaptions !== undefined
+      ? { charCaptions: normalizePositivePromptPresetCharCaptions(draftCharCaptions) } : {};
+    if (!hasDraftContent) {
       setStatus(text.promptRequired);
       return;
     }
     setBusy(true);
     try {
-      const requestedName = draftName.trim()
-        || defaultPositivePromptPresetName(prompt.trim() ? prompt : stylePrompt.trim() ? stylePrompt : negativePrompt, presets.length + 1);
+      const namingPrompt = [prompt, stylePrompt, negativePrompt,
+        ...(characterFields.charCaptions ?? []).flatMap(caption => [caption.prompt, caption.negativePrompt ?? ""])]
+        .find(value => value.trim()) ?? "";
+      const requestedName = draftName.trim() || defaultPositivePromptPresetName(namingPrompt, presets.length + 1);
       const duplicate = presets.find((preset) =>
         preset.id !== editingId
         && (!isStyle || (preset.group || "Default") === draftGroup)
-        && samePositivePromptPreset(preset, { name: requestedName, prompt, negativePrompt, stylePrompt }));
+        && samePositivePromptPreset(preset, { name: requestedName, prompt, negativePrompt, stylePrompt, ...characterFields }));
       if (duplicate) {
         setSelectedId(duplicate.id);
         setEditingId(null);
@@ -490,7 +550,7 @@ export function PositivePromptPresetControl({
       let id = editingId || randomId();
       if (editingId) {
         next = presets.map((preset) => preset.id === editingId
-          ? { ...preset, name, prompt, negativePrompt, stylePrompt, ...(isStyle ? { group: draftGroup } : {}) }
+          ? { ...preset, name, prompt, negativePrompt, stylePrompt, ...characterFields, ...(isStyle ? { group: draftGroup } : {}) }
           : preset);
       } else {
         next = [{
@@ -499,6 +559,7 @@ export function PositivePromptPresetControl({
           prompt,
           negativePrompt,
           stylePrompt,
+          ...characterFields,
           createdAt: new Date().toISOString(),
           previewImages: [],
           ...(isStyle ? { group: draftGroup, rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 as const } : {}),
@@ -609,11 +670,13 @@ export function PositivePromptPresetControl({
 
   function applyPreset(preset: PositivePromptPreset) {
     if (!isStyle) onApply(preset.prompt, preset.negativePrompt ?? "");
+    if (!isStyle && includeCharacters && preset.charCaptions !== undefined) setCharCaptions(preset.charCaptions);
     if (isStyle || replaceStyle) {
       const stylePrompt = preset.stylePrompt ?? "";
       setParam("stylePrompt", isStyle ? stripStylePresetCommentLines(stylePrompt) : stylePrompt);
     }
-    setToast(isStyle ? f("prompt.stylePresetApplied", { name: preset.name }) : replaceStyle ? text.applyNotice : manager.promptOnlyApplied);
+    const notice = isStyle ? f("prompt.stylePresetApplied", { name: preset.name }) : replaceStyle ? text.applyNotice : manager.promptOnlyApplied;
+    setToast(characterNotice ? `${notice} ${characterNotice}` : notice);
     setOpen(false);
   }
 
@@ -711,13 +774,13 @@ export function PositivePromptPresetControl({
         </div>
       </header>
       {selectedImages.length > 0 ? (
-        <div className="positive-preset-image-row">
-          {selectedImages.map((image, index) => (
-            <PresetImageCard key={image.id} images={selectedImages} index={index} language={language}
-              disabled={busy} alt={`${selected.name} · ${image.name}`} title={text.viewLarge}
-              onDelete={() => removeImage(selected, image)} onError={setStatus} />
-          ))}
-        </div>
+        <PresetImageRow key={storageId(selected.id)} scope={storageId(selected.id)} images={selectedImages}
+          language={language} disabled={busy} alt={image => `${selected.name} · ${image.name}`} title={text.viewLarge}
+          onDelete={image => removeImage(selected, image)} onError={setStatus}
+          onReorder={images => {
+            setBusy(true);
+            void updateImages(selected, images).catch(error => setStatus(String(error))).finally(() => setBusy(false));
+          }} />
       ) : (
         <button
           type="button"
@@ -748,7 +811,7 @@ export function PositivePromptPresetControl({
       setStatus("");
     }}>
     {!isStyle && <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" draggable={false} /> : <Icon name="template" />}</span>}
-    <span className="positive-preset-list-copy"><strong>{preset.name || text.unnamed}</strong><small>{preset.prompt || preset.stylePrompt || preset.negativePrompt}</small></span>
+    <span className="positive-preset-list-copy"><strong>{preset.name || text.unnamed}</strong><small>{preset.prompt || preset.stylePrompt || preset.negativePrompt || preset.charCaptions?.flatMap(caption => [caption.prompt, caption.negativePrompt]).find(value => value?.trim())}</small></span>
     <span className="positive-preset-list-meta">
       {isStyle && <span className="preset-manager-list-rating" aria-label={`${ratingFilterText.stars}: ${preset.rating ?? 0}, ${ratingFilterText.moons}: ${preset.aestheticRating ?? 0}, ${ratingFilterText.suns}: ${preset.sunRating ?? 0}`}>
         <span className="preset-manager-list-rating-stars">{preset.rating ?? 0}</span>
@@ -804,7 +867,7 @@ export function PositivePromptPresetControl({
           <div id={`${titleId}-panel`} role="tabpanel" aria-labelledby={`${titleId}-${kind}`} className="preset-manager-panel">
           {editingId !== null && (
             <div className="positive-preset-editor-actions">
-              <Button type="button" variant="primary" disabled={busy || (!draftPrompt.trim() && !draftNegativePrompt.trim() && !draftStylePrompt.trim())} onClick={() => void saveDraft()}><Icon name="check" />{text.save}</Button>
+              <Button type="button" variant="primary" disabled={busy || !hasDraftContent} onClick={() => void saveDraft()}><Icon name="check" />{text.save}</Button>
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditingId(null)}>{text.cancel}</Button>
             </div>
           )}
@@ -816,12 +879,14 @@ export function PositivePromptPresetControl({
               <div className="positive-preset-prompt-field positive-preset-style-field"><span>{text.stylePrompt}</span><PromptEditor key={`style-${editingId}`} value={draftStylePrompt} placeholder={text.stylePrompt} onChange={setDraftStylePrompt} /></div>
               {!isStyle && <><div className="positive-preset-prompt-field"><span>{text.prompt}</span><PromptEditor key={`positive-${editingId}`} value={draftPrompt} placeholder={text.prompt} onChange={setDraftPrompt} /></div>
               <div className="positive-preset-prompt-field"><span>{text.negativePrompt}</span><PromptEditor key={`negative-${editingId}`} value={draftNegativePrompt} placeholder={text.negativePrompt} onChange={setDraftNegativePrompt} /></div></>}
+              {!isStyle && (includeCharacters || draftCharCaptions !== undefined) && <PresetCharacterPrompts
+                value={draftCharCaptions ?? []} onChange={setDraftCharCaptions} language={language} disabled={busy} />}
             </div>
             {status && <p className="positive-preset-status" role="status">{status}</p>}
           </div> : <>
             <div className="positive-preset-toolbar">
               <div>
-                <Button type="button" variant="primary" disabled={busy || (isStyle ? !currentStylePrompt.trim() : !value.trim() && !negativeValue.trim() && !currentStylePrompt.trim())} onClick={() => startCreate(true)}><Icon name="pin" />{isStyle ? manager.saveStyle : text.saveCurrent}</Button>
+                <Button type="button" variant="primary" disabled={busy || (isStyle ? !currentStylePrompt.trim() : !value.trim() && !negativeValue.trim() && !currentStylePrompt.trim() && !hasCurrentCharacters)} onClick={() => startCreate(true)}><Icon name="pin" />{isStyle ? manager.saveStyle : text.saveCurrent}</Button>
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => startCreate(false)}><Icon name="plus" />{text.createBlank}</Button>
                 {isStyle && <div className="preset-manager-rating-filter">
                   <Icon name="star" />
@@ -868,8 +933,15 @@ export function PositivePromptPresetControl({
                     const items = filtered.filter(preset => (preset.group || "Default") === group);
                     const expanded = filtering ? (filteredGroupExpansion.get(group) ?? items.length > 0) : expandedGroups.has(group);
                     const label = group === "Default" ? t("prompt.styleGroupDefault") : group;
-                    return <section className="preset-manager-folder" key={group}>
-                      <header><button type="button" aria-expanded={expanded} onClick={() => {
+                    return <section className={clsx("preset-manager-folder",
+                      groupDrag.preview?.id === group && "is-dragging",
+                      groupDrag.target?.id === group && groupDrag.preview?.id !== group && `preset-group-drop-${groupDrag.target.edge}`)}
+                      key={group} data-preset-drag-id={group} data-preset-drag-group="">
+                      <header><button type="button" aria-expanded={expanded} disabled={busy} draggable={false}
+                        onDragStart={event => event.preventDefault()}
+                        onPointerDown={event => groupDrag.begin(event, group, "", label)}
+                        onClick={event => {
+                        if (groupDrag.consumeClick(event.detail)) return;
                         if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, !expanded));
                         else setExpandedGroups(previous => { const next = new Set(previous); if (next.has(group)) next.delete(group); else next.add(group); return next; });
                       }}>
@@ -931,16 +1003,17 @@ export function PositivePromptPresetControl({
                         <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptEditor key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>
                         {!isStyle && <><section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptEditor key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
                         <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptEditor key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section></>}
+                        {!isStyle && selected.charCaptions !== undefined && <PresetCharacterPrompts value={selectedCharCaptions} language={language} />}
                       </div>}
                   </div>
                   </div>
                   <footer className="preset-manager-apply-bar">
-                    <span>{isStyle ? manager.styleNotice : replaceStyle ? manager.promptNotice : manager.promptOnlyNotice}</span>
+                    <span>{isStyle ? manager.styleNotice : replaceStyle ? manager.promptNotice : manager.promptOnlyNotice}{characterNotice && <> · {characterNotice}</>}{localCharacterNotice && <> · {localCharacterNotice}</>}</span>
                     {!isStyle && <button type="button" className="preset-manager-replace-style" role="switch"
                       aria-checked={replaceStyle} disabled={busy} onClick={() => setReplaceStyle(previous => !previous)}>
                       {manager.replaceStyle}<span className={clsx("toggle", replaceStyle && "toggle-on")} aria-hidden="true"><span /></span>
                     </button>}
-                    <Button type="button" variant="primary" disabled={busy} className="positive-preset-apply" onClick={() => applyPreset(selected)}><Icon name="swap" />{isStyle ? manager.applyStyle : manager.applyPrompt}</Button>
+                    <Button type="button" variant="primary" disabled={busy || localCharacterOnlyPreset} className="positive-preset-apply" onClick={() => applyPreset(selected)}><Icon name="swap" />{isStyle ? manager.applyStyle : manager.applyPrompt}</Button>
                   </footer>
                   {status && <p className="positive-preset-status" role="status">{status}</p>}
                 </> : <div className="positive-preset-detail-empty"><Icon name={isStyle ? "palette" : "template"} /><strong>{isStyle ? manager.empty : text.empty}</strong><span>{text.emptyHint}</span>{status && <p role="status">{status}</p>}</div>}
@@ -956,5 +1029,10 @@ export function PositivePromptPresetControl({
       top: presetDrag.preview.y - presetDrag.preview.offsetY,
       width: presetDrag.preview.width, height: presetDrag.preview.height,
     }}><Icon name={isStyle ? "palette" : "template"} /><strong>{presetDrag.preview.name}</strong></div></AppPortal>}
+    {groupDrag.preview && <AppPortal><div className="preset-manager-drag-preview preset-manager-group-drag-preview" aria-hidden="true" style={{
+      left: groupDrag.preview.x - groupDrag.preview.offsetX,
+      top: groupDrag.preview.y - groupDrag.preview.offsetY,
+      width: groupDrag.preview.width, height: groupDrag.preview.height,
+    }}><Icon name="folder" /><strong>{groupDrag.preview.name}</strong></div></AppPortal>}
   </>;
 }

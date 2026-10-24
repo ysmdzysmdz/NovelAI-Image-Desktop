@@ -1454,7 +1454,7 @@ function PromptAndParams({
         <div className="field">
           <span className="field-label-row prompt-field-heading">
             <label htmlFor={styleInputId}>{generateText.prompt.stylePrompt}</label>
-            <PositivePromptPresetControl initialTab="style" variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
+            <PositivePromptPresetControl includeCharacters initialTab="style" variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
               onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
           </span>
           <input
@@ -1467,7 +1467,7 @@ function PromptAndParams({
         <div className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
           <span className="prompt-field-heading">
             <label htmlFor={positiveInputId}>{generateText.prompt.positivePrompt}</label>
-          <PositivePromptPresetControl variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
+          <PositivePromptPresetControl includeCharacters variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
             onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
           </span>
           <PromptTextarea id={positiveInputId} value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}

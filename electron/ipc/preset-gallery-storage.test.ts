@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { addPresetGalleryRow, copyPresetGalleryImages, movePresetGalleryRow, presetGalleryDirectory, readPresetGallery, relocatePresetGallery, removePresetGalleryItem, savePresetGalleryLink, savePresetGalleryRowName } from "./preset-gallery-storage";
+import { addPresetGalleryRow, copyPresetGalleryImages, movePresetGalleryRow, presetGalleryDirectory, readPresetGallery, relocatePresetGallery, removePresetGalleryItem, reorderPresetGalleryImages, savePresetGalleryLink, savePresetGalleryRowName } from "./preset-gallery-storage";
 
 let workspace: string;
 beforeEach(() => { workspace = fs.mkdtempSync(path.join(os.tmpdir(), "nai-gallery-storage-")); });
@@ -80,6 +80,25 @@ it("does not wrap boundary rows or change data for invalid row moves", () => {
   expect(() => movePresetGalleryRow(root(), "style", first, 0 as 1)).toThrow("Invalid gallery row direction");
   expect(fs.readFileSync(file, "utf8")).toBe(contents);
   expect(readPresetGallery(root(), "style")).toEqual(original);
+});
+
+it("persists image reordering within one row and rejects duplicates, missing IDs and cross-row moves", () => {
+  const first = addPresetGalleryRow(root(), "style").rows[0].id;
+  const second = addPresetGalleryRow(root(), "style").rows[1].id;
+  copyPresetGalleryImages(root(), "style", first, [source(), source(), source()]);
+  const original = copyPresetGalleryImages(root(), "style", second, [source()]);
+  const [a, b, c] = original.rows[0].images;
+  const reordered = reorderPresetGalleryImages(root(), "style", first, [c.id, a.id, b.id]);
+  expect(reordered.rows[0].images).toEqual([c, a, b]);
+  expect(reordered.rows[1]).toEqual(original.rows[1]);
+  expect(readPresetGallery(root(), "style")).toEqual(reordered);
+  const file = path.join(root(), "style", "gallery.json");
+  const contents = fs.readFileSync(file, "utf8");
+  for (const invalid of [[a.id, a.id, c.id], [a.id, b.id], [original.rows[1].images[0].id, b.id, c.id], ["missing", b.id, c.id]]) {
+    expect(() => reorderPresetGalleryImages(root(), "style", first, invalid)).toThrow("Invalid gallery image order");
+  }
+  expect(fs.readFileSync(file, "utf8")).toBe(contents);
+  expect(reorderPresetGalleryImages(root(), "style", first, [a.id, b.id, c.id])).toEqual(original);
 });
 
 it("recycles only the selected image or row, preserving originals and the other rows", async () => {

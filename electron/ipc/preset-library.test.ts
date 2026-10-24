@@ -96,6 +96,18 @@ it("keeps presets without images and persists later edits only in the library", 
   expect(restarted.getSettings().stylePromptPresetGroups).toContain("Empty group");
 });
 
+it("keeps reordered groups, including the default and empty groups, after a restart", async () => {
+  const store = await import("./store");
+  store.setSetting("stylePromptPresets", [style]);
+  const groups = ["Empty group", "Custom", "Default"];
+  store.setSetting("stylePromptPresetGroups", groups);
+  expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).stylePromptPresetGroups).toEqual(groups);
+  vi.resetModules();
+  const restarted = await import("./store");
+  expect(restarted.getSettings().stylePromptPresetGroups).toEqual(groups);
+  expect(restarted.getSettings().stylePromptPresets[0]).toMatchObject(style);
+});
+
 it("stores portable image names and loads a copied directory on another profile", async () => {
   const store = await import("./store");
   const previews = await import("./style-preset-images");

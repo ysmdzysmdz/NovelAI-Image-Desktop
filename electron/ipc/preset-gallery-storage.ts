@@ -99,6 +99,24 @@ export function movePresetGalleryRow(root: string, presetId: string, rowId: stri
   return readPresetGallery(root, presetId);
 }
 
+export function reorderPresetGalleryImages(root: string, presetId: string, rowId: string, imageIds: string[]) {
+  const data = readStored(root, presetId);
+  const row = data.rows.find(row => row.id === safeId(rowId));
+  if (!row) throw new Error("作品图行不存在，请重新打开卡片。");
+  const directory = path.join(presetGalleryDirectory(root, presetId), row.id);
+  const images = row.images.filter(image => fs.existsSync(path.join(directory, image.fileName)));
+  if (!Array.isArray(imageIds) || imageIds.length !== images.length || new Set(imageIds).size !== images.length
+    || imageIds.some(id => typeof id !== "string" || !images.some(image => image.id === id))) {
+    throw new Error("Invalid gallery image order");
+  }
+  if (row.images.length === imageIds.length && row.images.every((image, index) => image.id === imageIds[index])) {
+    return readPresetGallery(root, presetId);
+  }
+  row.images = imageIds.map(id => images.find(image => image.id === id)!);
+  saveStored(root, presetId, data);
+  return readPresetGallery(root, presetId);
+}
+
 export function copyPresetGalleryImages(root: string, presetId: string, rowId: string, sources: string[]) {
   const data = readStored(root, presetId);
   const row = data.rows.find(row => row.id === safeId(rowId));

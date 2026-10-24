@@ -1,0 +1,61 @@
+.positive-preset-characters,
+.positive-preset-character {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  align-content: start;
+}
+
+.positive-preset-characters-heading,
+.positive-preset-character-heading,
+.positive-preset-character-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.positive-preset-characters-heading small,
+.positive-preset-character-position-summary {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.positive-preset-character {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.positive-preset-character .prompt-cm {
+  height: 140px;
+  min-height: 90px;
+}
+
+.positive-preset-editor-fields .positive-preset-character-position-toggle {
+  display: flex;
+  grid-template-rows: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.positive-preset-editor-fields .positive-preset-character-position-toggle input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.positive-preset-character-coords {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.positive-preset-character-coords input {
+  width: 100%;
+}

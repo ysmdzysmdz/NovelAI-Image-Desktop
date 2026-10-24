@@ -884,7 +884,7 @@ export interface PresetGallery {
   rows: Array<{ id: string; name: string; images: StylePromptPreviewImage[] }>;
 }
 
-/** A reusable style/positive/negative prompt preset. Reference images are visual notes only:
+/** A reusable style/positive/negative and character prompt preset. Reference images are visual notes only:
  * applying the preset replaces the prompt texts and never injects an
  * image into generation, i2i, vibe transfer, or precise reference inputs. */
 export interface PositivePromptPreset {
@@ -894,6 +894,9 @@ export interface PositivePromptPreset {
   negativePrompt?: string;
   /** Legacy presets without this field use an empty style prompt. */
   stylePrompt?: string;
+  /** Ordered character prompts and positions. Missing on legacy presets, which
+   * leave the current characters unchanged; an empty array clears them. */
+  charCaptions?: CharCaptionItem[];
   createdAt: string;
   previewImages?: StylePromptPreviewImage[];
 }
@@ -1229,6 +1232,7 @@ export interface NaiDesktopApi {
   addPresetGalleryRow: (presetId: string) => Promise<PresetGallery>;
   savePresetGalleryRowName: (presetId: string, rowId: string, name: string) => Promise<PresetGallery>;
   movePresetGalleryRow: (presetId: string, rowId: string, direction: -1 | 1) => Promise<PresetGallery>;
+  reorderPresetGalleryImages: (presetId: string, rowId: string, imageIds: string[]) => Promise<PresetGallery>;
   importPresetGalleryImages: (presetId: string, rowId: string, paths?: string[]) => Promise<PresetGallery>;
   deletePresetGalleryImage: (presetId: string, rowId: string, imageId: string) => Promise<PresetGallery>;
   deletePresetGalleryRow: (presetId: string, rowId: string) => Promise<PresetGallery>;

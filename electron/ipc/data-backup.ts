@@ -36,7 +36,11 @@ import {
 } from "./style-preset-images";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { isPresetImageFolder } from "./preset-image-directory";
-import { positivePromptPresetStorageId } from "../../src/features/presets/positive-prompt-presets";
+import {
+  normalizePositivePromptPresetCharCaptions,
+  positivePromptPresetStorageId,
+  samePositivePromptPresetCharCaptions,
+} from "../../src/features/presets/positive-prompt-presets";
 import { normalizeStylePresetRatings } from "../../src/shared/style-preset-rating";
 import { filterPortableWorkspaceData } from "../../src/shared/backup-workspace";
 import { filterConfigurationPreferences, type BackupConfigurationPreferences } from "../../src/shared/backup-configuration";
@@ -651,12 +655,16 @@ async function restorePromptPresets(
     }
     const stylePrompt = typeof raw.stylePrompt === "string" ? raw.stylePrompt : "";
     const negativePrompt = typeof raw.negativePrompt === "string" ? raw.negativePrompt : "";
-    if (!raw.prompt.trim() && !negativePrompt.trim() && !stylePrompt.trim()) continue;
+    const charCaptions = raw.charCaptions !== undefined
+      ? normalizePositivePromptPresetCharCaptions(raw.charCaptions) : undefined;
+    if (!raw.prompt.trim() && !negativePrompt.trim() && !stylePrompt.trim()
+      && !charCaptions?.some(caption => caption.prompt.trim() || caption.negativePrompt?.trim())) continue;
     const baseName = raw.name.trim().slice(0, 120) || "Imported";
     let target = positivePrompts.find((item) =>
       item.prompt === raw.prompt
       && (item.negativePrompt ?? "") === negativePrompt
       && (item.stylePrompt ?? "") === stylePrompt
+      && samePositivePromptPresetCharCaptions(item.charCaptions, charCaptions)
       // A prior import may have renamed both the name and id on collision.
       && (item.name === baseName || (Boolean(raw.id) && item.id === raw.id)
         || (item.name.startsWith(baseName) && /^ \([1-9]\d*\)$/.test(item.name.slice(baseName.length)))));
@@ -671,6 +679,7 @@ async function restorePromptPresets(
         prompt: raw.prompt,
         negativePrompt,
         stylePrompt,
+        ...(charCaptions !== undefined ? { charCaptions } : {}),
         createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
         previewImages: [],
       };

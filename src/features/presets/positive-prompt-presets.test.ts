@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultPositivePromptPresetName,
+  normalizePositivePromptPresetCharCaptions,
   positivePromptPresetStorageId,
   samePositivePromptPreset,
   stripStylePresetCommentLines,
@@ -73,4 +74,41 @@ it("keeps different styles distinct and treats legacy missing styles as empty", 
   expect(samePositivePromptPreset(base, { ...base, stylePrompt: "" })).toBe(true);
   expect(samePositivePromptPreset({ ...base, stylePrompt: "artist:a" }, { ...base, stylePrompt: "artist:b" })).toBe(false);
   expect(samePositivePromptPreset({ ...base, stylePrompt: " artist:a " }, { ...base, stylePrompt: "artist:a" })).toBe(false);
+});
+
+describe("character data in prompt presets", () => {
+  const alice = { prompt: " blue coat, smile ", negativePrompt: "red coat\n", useCoords: true, x: 0, y: 1 };
+  const bob = { prompt: "", negativePrompt: " hat ", useCoords: false, x: 0.5, y: 0.5 };
+  const base = { name: "Pair", prompt: "2girls", charCaptions: [alice, bob] };
+
+  it("stores portable character data with exact text, order and boundary coordinates", () => {
+    expect(normalizePositivePromptPresetCharCaptions([{ ...alice, id: "runtime-id" }, bob])).toEqual([alice, bob]);
+  });
+
+  it("repairs malformed entries and coordinates without discarding negative-only characters", () => {
+    expect(normalizePositivePromptPresetCharCaptions([null, [], "bad", { ...bob, prompt: 7, x: -1, y: NaN }]))
+      .toEqual([{ ...bob, prompt: "", x: 0, y: 0.5 }]);
+    expect(normalizePositivePromptPresetCharCaptions(undefined)).toEqual([]);
+    expect(normalizePositivePromptPresetCharCaptions(Array(40).fill(alice))).toHaveLength(32);
+  });
+
+  it("detects changes in character text, order, placement and count", () => {
+    expect(samePositivePromptPreset(base, { ...base, charCaptions: [bob, alice] })).toBe(false);
+    expect(samePositivePromptPreset(base, { ...base, charCaptions: [{ ...alice, prompt: "blue coat, smile" }, bob] })).toBe(false);
+    expect(samePositivePromptPreset(base, { ...base, charCaptions: [{ ...alice, negativePrompt: "hat" }, bob] })).toBe(false);
+    expect(samePositivePromptPreset(base, { ...base, charCaptions: [{ ...alice, x: 0.25 }, bob] })).toBe(false);
+    expect(samePositivePromptPreset(base, { ...base, charCaptions: [{ ...alice, useCoords: false }, bob] })).toBe(false);
+    expect(samePositivePromptPreset(base, { ...base, charCaptions: [alice] })).toBe(false);
+  });
+
+  it("ignores runtime IDs but distinguishes legacy preservation from explicit character clearing", () => {
+    expect(samePositivePromptPreset(base, { ...base, charCaptions: normalizePositivePromptPresetCharCaptions([
+      { ...alice, id: "another-id" }, bob,
+    ]) })).toBe(true);
+    const legacy = { name: "Scene", prompt: "landscape" };
+    expect(samePositivePromptPreset(legacy, { ...legacy, charCaptions: [] })).toBe(false);
+    expect(samePositivePromptPreset(legacy, { ...legacy })).toBe(true);
+    expect(samePositivePromptPreset({ ...legacy, charCaptions: [] }, { ...legacy, charCaptions: [] })).toBe(true);
+    expect(samePositivePromptPreset(legacy, base)).toBe(false);
+  });
 });

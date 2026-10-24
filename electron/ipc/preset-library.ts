@@ -4,6 +4,7 @@ import type { AppSettings, PositivePromptPreset, StylePromptPreset, StylePromptP
 import { atomicWriteFileSync, rotateBackupsSync } from "./atomic-json-file";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { normalizeStylePresetRatings } from "../../src/shared/style-preset-rating";
+import { normalizePositivePromptPresetCharCaptions } from "../../src/features/presets/positive-prompt-presets";
 
 export const PRESET_LIBRARY_NAME = "presets.json";
 export const PRESET_LIBRARY_KEYS = ["stylePromptPresets", "stylePromptPresetGroups", "positivePromptPresets"] as const;
@@ -44,7 +45,9 @@ function parseLibrary(raw: string, root: string): PresetLibrary {
     stylePromptPresets: library.stylePromptPresets.filter(preset => preset && typeof preset.id === "string")
       .map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), previewImages: hydrate(preset.previewImages, preset.id) })),
     positivePromptPresets: library.positivePromptPresets.filter(preset => preset && typeof preset.id === "string")
-      .map(preset => ({ ...preset, previewImages: hydrate(preset.previewImages, `positive-prompt-${preset.id}`) })),
+      .map(preset => ({ ...preset,
+        ...(preset.charCaptions !== undefined ? { charCaptions: normalizePositivePromptPresetCharCaptions(preset.charCaptions) } : {}),
+        previewImages: hydrate(preset.previewImages, `positive-prompt-${preset.id}`) })),
   };
 }
 
@@ -107,7 +110,9 @@ export function preparePresetLibraryWrite(settings: AppSettings) {
       version: 1,
       stylePromptPresetGroups: settings.stylePromptPresetGroups,
       stylePromptPresets: settings.stylePromptPresets.map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), previewImages: storeImages(preset.previewImages, preset.id) })),
-      positivePromptPresets: settings.positivePromptPresets.map(preset => ({ ...preset, previewImages: storeImages(preset.previewImages, `positive-prompt-${preset.id}`) })),
+      positivePromptPresets: settings.positivePromptPresets.map(preset => ({ ...preset,
+        ...(preset.charCaptions !== undefined ? { charCaptions: normalizePositivePromptPresetCharCaptions(preset.charCaptions) } : {}),
+        previewImages: storeImages(preset.previewImages, `positive-prompt-${preset.id}`) })),
     };
     const raw = JSON.stringify(library, null, 2);
     const data = parseLibrary(raw, root);

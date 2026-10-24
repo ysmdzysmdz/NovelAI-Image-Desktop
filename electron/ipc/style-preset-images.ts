@@ -97,13 +97,16 @@ export function reconcileStylePromptPreviewImages(
     const normalized = normalizeStoredImage(candidate, directory);
     if (normalized && !restored.has(normalized.id)) restored.set(normalized.id, normalized);
   }
+  const orphaned: StylePromptPreviewImage[] = [];
+  const seen = new Set(restored.keys());
   for (const name of fs.readdirSync(directory)) {
     const parsed = path.parse(name);
-    if (!SUPPORTED_EXTENSIONS.has(parsed.ext.toLowerCase()) || restored.has(parsed.name)) continue;
+    if (!SUPPORTED_EXTENSIONS.has(parsed.ext.toLowerCase()) || seen.has(parsed.name)) continue;
     const filePath = path.join(directory, name);
     const stats = fs.lstatSync(filePath);
     if (!stats.isFile()) continue;
-    restored.set(parsed.name, {
+    seen.add(parsed.name);
+    orphaned.push({
       id: parsed.name,
       name,
       filePath,
@@ -111,9 +114,10 @@ export function reconcileStylePromptPreviewImages(
       createdAt: stats.mtime.toISOString(),
     });
   }
-  const images = [...restored.values()]
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
-    .slice(0, MAX_PREVIEW_IMAGES);
+  // Metadata array order is the user's saved order. Only orphaned files need
+  // a time-based fallback, and newly discovered files follow the saved images.
+  orphaned.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  const images = [...restored.values(), ...orphaned].slice(0, MAX_PREVIEW_IMAGES);
   return images;
 }
 

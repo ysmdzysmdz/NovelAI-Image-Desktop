@@ -51,6 +51,93 @@ it("normalizes old/invalid styles to empty, retains style-only presets, and pers
   expect(restarted.getSettings().positivePromptPresets[0].stylePrompt).toBe("artist:b");
 });
 
+it("retains character-only presets, repairs invalid character data, and preserves legacy absence across restart", async () => {
+  const characters = [
+    { prompt: "  1girl, blue hair\n", negativePrompt: " red hair ", useCoords: true, x: 0, y: 1 },
+    { prompt: "1boy", negativePrompt: "", useCoords: false, x: 0.75, y: 0.25 },
+  ];
+  fs.writeFileSync(path.join(env.root, "novelai-image-desktop.json"), JSON.stringify({ settings: {
+    positivePromptPresets: [
+      preset(),
+      preset({ id: "characters", prompt: "", negativePrompt: "", stylePrompt: "", charCaptions: characters }),
+      { ...preset({ id: "invalid" }), charCaptions: [null, { prompt: "keep me", negativePrompt: 42, useCoords: "yes", x: -2, y: 9 }] },
+      preset({ id: "empty", charCaptions: [] }),
+    ],
+  } }));
+  const store = await import("./store");
+  const presets = store.getSettings().positivePromptPresets;
+  expect(presets).toHaveLength(4);
+  expect(presets[0]).not.toHaveProperty("charCaptions");
+  expect(presets[1].charCaptions).toEqual(characters);
+  expect(presets[2].charCaptions).toEqual([
+    { prompt: "keep me", negativePrompt: "", useCoords: false, x: 0, y: 1 },
+  ]);
+  expect(presets[3].charCaptions).toEqual([]);
+  store.setSetting("positivePromptPresets", presets.map(item => item.id === "characters"
+    ? { ...item, charCaptions: [...characters].reverse() } : item));
+  const storedLibrary = JSON.parse(fs.readFileSync(path.join(store.getSettings().presetImageDir, "presets.json"), "utf8"));
+  expect(storedLibrary.positivePromptPresets[1].charCaptions).toEqual([...characters].reverse());
+  vi.resetModules();
+  const restarted = await import("./store");
+  expect(restarted.getSettings().positivePromptPresets[1].charCaptions).toEqual([...characters].reverse());
+  expect(restarted.getSettings().positivePromptPresets[0]).not.toHaveProperty("charCaptions");
+});
+
+it("round-trips character prompts, coordinates, order and character-only presets through backup archives", async () => {
+  const store = await import("./store");
+  const charCaptions = [
+    { prompt: "1girl, blue hair\n", negativePrompt: " red hair ", useCoords: true, x: 0, y: 1 },
+    { prompt: "1boy", negativePrompt: "blur", useCoords: true, x: 1, y: 0 },
+  ];
+  store.setSetting("positivePromptPresets", [
+    preset({ charCaptions }),
+    preset({ id: "characters-only", name: "Characters", prompt: "", negativePrompt: "", stylePrompt: "", charCaptions }),
+    preset({ id: "negative-only", name: "Character negative", prompt: "", negativePrompt: "", stylePrompt: "",
+      charCaptions: [{ prompt: "", negativePrompt: "extra arms", useCoords: false, x: 0.5, y: 0.5 }] }),
+    preset({ id: "legacy", name: "Legacy" }),
+  ]);
+  const { result, zip } = await exported();
+  const payload = JSON.parse(await zip.file("data/prompt-presets.json")!.async("string"));
+  expect(payload.positivePromptPresets[0].charCaptions).toEqual(charCaptions);
+  expect(payload.positivePromptPresets[3]).not.toHaveProperty("charCaptions");
+  store.setSetting("positivePromptPresets", []);
+  await restore(result.path!);
+  const restored = store.getSettings().positivePromptPresets;
+  expect(restored).toHaveLength(4);
+  expect(restored[0]).toMatchObject({ prompt: "blue coat", negativePrompt: "blur", stylePrompt: "artist:a, soft light", charCaptions });
+  expect(restored[1]).toMatchObject({ prompt: "", negativePrompt: "", stylePrompt: "", charCaptions });
+  expect(restored[2].charCaptions?.[0].negativePrompt).toBe("extra arms");
+  expect(restored[3]).not.toHaveProperty("charCaptions");
+});
+
+it("keeps distinct character prompt variants during merge and deduplicates repeated imports", async () => {
+  const store = await import("./store");
+  const first = { prompt: "1girl", negativePrompt: "red hair", useCoords: true, x: 0, y: 1 };
+  const second = { prompt: "1boy", negativePrompt: "blur", useCoords: true, x: 1, y: 0 };
+  store.setSetting("positivePromptPresets", [preset({ charCaptions: [first, second] })]);
+  const { result } = await exported();
+  store.setSetting("positivePromptPresets", [
+    preset({ charCaptions: [second, first] }),
+    preset({ id: "negative", name: "Scene (1)", charCaptions: [{ ...first, negativePrompt: "blue hair" }, second] }),
+    preset({ id: "position", name: "Scene (2)", charCaptions: [{ ...first, x: 0.5 }, second] }),
+  ]);
+  await restore(result.path!);
+  expect(store.getSettings().positivePromptPresets).toHaveLength(4);
+  expect(store.getSettings().positivePromptPresets[3].charCaptions).toEqual([first, second]);
+  await restore(result.path!);
+  expect(store.getSettings().positivePromptPresets).toHaveLength(4);
+
+  store.setSetting("positivePromptPresets", [preset()]);
+  const legacy = await exported();
+  store.setSetting("positivePromptPresets", [preset({ charCaptions: [] })]);
+  await restore(legacy.result.path!);
+  expect(store.getSettings().positivePromptPresets).toHaveLength(2);
+  expect(store.getSettings().positivePromptPresets[0].charCaptions).toEqual([]);
+  expect(store.getSettings().positivePromptPresets[1]).not.toHaveProperty("charCaptions");
+  await restore(legacy.result.path!);
+  expect(store.getSettings().positivePromptPresets).toHaveLength(2);
+});
+
 it("round-trips all three prompts and reference images through the actual backup archive", async () => {
   const store = await import("./store");
   const imagePath = path.join(env.root, "reference.png");

@@ -172,23 +172,23 @@ if (!process.versions.electron) {
             const filledCount=buttons=>buttons().filter(button=>button.classList.contains('is-filled')).length;
             for(const [buttons,saved] of [[stars,3],[moons,2],[suns,3]]){
               hover(buttons()[0]);await wait();
-              check(filledCount(buttons)===1,'Hover must preview a score without saving');
+              check(filledCount(buttons)===saved,'Hover changed the displayed rating');
               flushSync(()=>window.dispatchEvent(new Event('blur')));await wait();
-              check(filledCount(buttons)===saved,'App blur left a stale rating preview');
+              check(filledCount(buttons)===saved,'App blur changed the displayed rating');
               hover(buttons()[0]);await wait();
               flushSync(()=>window.dispatchEvent(new Event('focus')));await wait();
-              check(filledCount(buttons)===saved,'App focus left a stale rating preview');
+              check(filledCount(buttons)===saved,'App focus changed the displayed rating');
               hover(buttons()[0]);await wait();
               flushSync(()=>document.dispatchEvent(new Event('visibilitychange')));await wait();
-              check(filledCount(buttons)===saved,'Visibility change left a stale rating preview');
+              check(filledCount(buttons)===saved,'Visibility change changed the displayed rating');
               flushSync(()=>buttons()[0].dispatchEvent(new FocusEvent('focusin',{bubbles:true})));await wait();
-              check(filledCount(buttons)===saved,'Restored button focus previewed an unsaved score');
+              check(filledCount(buttons)===saved,'Button focus changed the displayed rating');
               flushSync(()=>buttons()[0].dispatchEvent(new MouseEvent('mousemove',{bubbles:true})));await wait();
-              check(filledCount(buttons)===1,'Mouse movement did not restore hover preview after activation');
+              check(filledCount(buttons)===saved,'Mouse movement changed the displayed rating');
               flushSync(()=>window.dispatchEvent(new Event('blur')));await wait();
               check(!buttons().some(button=>button.hasAttribute('title')),'Rating tooltips returned');
             }
-            check(settings.stylePromptPresets[0].rating===3&&settings.stylePromptPresets[0].aestheticRating===2&&settings.stylePromptPresets[0].sunRating===3,'Preview lifecycle changed persisted scores');
+            check(settings.stylePromptPresets[0].rating===3&&settings.stylePromptPresets[0].aestheticRating===2&&settings.stylePromptPresets[0].sunRating===3,'Hover or focus events changed persisted scores');
             failNextSetting=true;await rateSuns(1);checkSuns(3);
             check(document.querySelector('[role="status"]').textContent.includes('Rating save failed'),'Failed sun save was not reported');
             await rateSuns(3);checkSuns(0);
@@ -316,7 +316,7 @@ if (!process.versions.electron) {
             check(getComputedStyle(document.querySelector('.positive-preset-prompt-preview .cm-content')).caretColor==='rgba(0, 0, 0, 0)','Read-only prompts expose caret');
             click('参考查看图');await wait();
             click('管理分组');await wait();
-            return 'PASS: rating previews reset on app blur/focus/visibility changes and do not return on restored button focus; three stars, moons and suns persist independently, clear, isolate presets, survive reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
+            return 'PASS: hover, mouse movement, focus and visibility changes preserve displayed and saved ratings; three stars, moons and suns persist independently, clear, isolate presets, survive reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
           };
           window.runRatingFilterTests=async()=>{
             const choose=async(selector,value,expectedOptions)=>{
@@ -516,6 +516,76 @@ if (!process.versions.electron) {
             flushSync(()=>window.dispatchEvent(new Event('blur')));
             return 'PASS: prompt/style drag in both directions, filtered order, persistence, selection, threshold, Escape, outside drop, blur/cancel, failed saves and auto-scroll';
           };
+          window.runGroupDragTests=async()=>{
+            flushSync(()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));await wait();
+            const makePreset=(id,group)=>({id,name:id,prompt:id,group,createdAt:'2026-10-23T00:00:00Z',previewImages:[]});
+            const members=[makePreset('default-item','Default'),makePreset('custom-a','Custom'),makePreset('custom-b','Custom'),makePreset('other-item','Other')];
+            settings={...settings,stylePromptPresetGroups:['Default','Custom','Empty','Other'],stylePromptPresets:members};
+            flushSync(()=>useAppStore.setState({settings}));await wait();click('风格预设');await wait();
+            const folders=()=>[...document.querySelectorAll('.preset-manager-folder')];
+            const folder=id=>folders().find(node=>node.dataset.presetDragId===id);
+            const header=id=>folder(id).querySelector('header > button');
+            const order=()=>settings.stylePromptPresetGroups.join('|');
+            const domOrder=()=>folders().map(node=>node.dataset.presetDragId).join('|');
+            const point=(node,edge='after')=>{const r=node.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(edge==='before'?r.top+5:r.bottom-5)};};
+            const pointer=(node,type,p)=>flushSync(()=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:1,isPrimary:true,pointerType:'mouse',button:0,clientX:p.x,clientY:p.y})));
+            const begin=id=>pointer(header(id),'pointerdown',point(header(id)));
+            const move=p=>pointer(window,'pointermove',p);
+            const finish=p=>pointer(window,'pointerup',p);
+            const clean=()=>check(!document.querySelector('.preset-manager-group-drag-preview,.preset-manager-folder.is-dragging,.preset-group-drop-before,.preset-group-drop-after'),'Group feedback survived release');
+            const drag=async(id,target,edge='after')=>{
+              begin(id);const p=point(folder(target),edge);move(p);
+              const preview=document.querySelector('.preset-manager-group-drag-preview');
+              check(preview&&getComputedStyle(preview).opacity==='0.8'&&getComputedStyle(folder(id)).opacity==='0.4','Missing group preview or faded source');
+              check(folder(target).classList.contains('preset-group-drop-'+edge),'Missing group insertion marker');
+              check(!document.querySelector('.preset-manager-list-item.is-dragging'),'Group drag started a preset drag');
+              finish(p);await wait();clean();check(domOrder()===order(),'Saved group order differs from UI');
+            };
+            for(const node of folders()){const button=node.querySelector('header > button');if(button.getAttribute('aria-expanded')==='true')flushSync(()=>button.click());}
+            await wait();
+            const selected=document.querySelector('.preset-manager-detail-content > header h3').textContent;
+            await drag('Default','Other');check(order()==='Custom|Empty|Other|Default','Default group remained pinned');
+            flushSync(()=>header('Other').dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1})));
+            check(header('Other').getAttribute('aria-expanded')==='false','Drop click toggled the target group');
+            await drag('Default','Custom','before');check(order()==='Default|Custom|Empty|Other','Upward group move failed');
+            flushSync(()=>header('Custom').click());flushSync(()=>header('Other').click());await wait();
+            await drag('Custom','Other');check(order()==='Default|Empty|Other|Custom','Expanded group did not move as a whole');
+            check(header('Custom').getAttribute('aria-expanded')==='true'&&folder('Custom').querySelectorAll('.preset-manager-list-item').length===2,'Group expansion or children were lost');
+            check(JSON.stringify(settings.stylePromptPresets)===JSON.stringify(members),'Group reorder changed preset contents or membership');
+            const search=document.querySelector('.positive-preset-toolbar input');setInput(search,'custom');await wait();
+            await drag('Empty','Custom');check(order()==='Default|Other|Custom|Empty','Filtered group reorder failed');
+            setInput(search,'');await wait();const before=order();
+            for(const cancel of ['Escape','blur','pointercancel','outside']){
+              begin('Empty');const p=point(folder('Default'),'before');move(p);
+              if(cancel==='Escape')flushSync(()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+              else if(cancel==='outside')finish({x:innerWidth-1,y:innerHeight-1});
+              else flushSync(()=>window.dispatchEvent(cancel==='blur'?new Event('blur'):new PointerEvent('pointercancel',{pointerId:1})));
+              await wait();clean();check(order()===before&&document.querySelector('.preset-manager-modal'),cancel+' did not cancel the group drag');
+            }
+            failNextSetting=true;await drag('Empty','Default','before');
+            check(order()===before&&!header('Empty').disabled&&document.querySelector('[role="status"]').textContent.includes('Rating save failed'),'Failed group save changed order or left controls disabled');
+            document.querySelector('.positive-preset-modal-header > button').click();await wait();click('风格预设');await wait();
+            check(domOrder()===before,'Reopening reset group order');
+            check(document.querySelector('.preset-manager-detail-content > header h3').textContent===selected,'Group drag changed selected preset');
+            settings={...settings,stylePromptPresetGroups:['Default',...Array.from({length:35},(_,i)=>'Group '+i)]};
+            flushSync(()=>useAppStore.setState({settings}));await wait();
+            const list=document.querySelector('.positive-preset-list');list.scrollTop=0;begin('Default');const r=list.getBoundingClientRect();move({x:Math.round(r.left+40),y:Math.round(r.bottom-8)});
+            await new Promise(resolve=>setTimeout(resolve,180));check(list.scrollTop>0,'Group drag did not auto-scroll');
+            flushSync(()=>window.dispatchEvent(new Event('blur')));await wait();clean();
+            settings={...settings,stylePromptPresetGroups:['Default','Custom','Empty','Other']};flushSync(()=>useAppStore.setState({settings}));await wait();list.scrollTop=0;
+            for(const node of folders()){const button=node.querySelector('header > button');if(button.getAttribute('aria-expanded')==='true')flushSync(()=>button.click());}await wait();
+            window.checkNativeGroupFeedback=()=>{
+              check(document.querySelector('.preset-manager-group-drag-preview')&&getComputedStyle(folder('Default')).opacity==='0.4','Native group feedback missing');
+              check(folder('Other').classList.contains('preset-group-drop-after'),'Native group drop marker missing');
+            };
+            window.checkNativeGroupDrop=()=>{
+              clean();check(order()==='Custom|Empty|Other|Default'&&domOrder()===order(),'Native group reorder failed');
+              check(folders().every(node=>node.querySelector('header > button').getAttribute('aria-expanded')==='false'),'Native group drop toggled expansion');
+              return 'PASS: native group drag preview, opacity, saved order and click suppression';
+            };
+            window.nativeGroupPoints={from:point(header('Default')),to:point(folder('Other'))};
+            return 'PASS: group moves in both directions, default and empty groups, expanded children, filtering, persistence, cancellation, failed saves and auto-scroll';
+          };
           window.prepareNativePresetDrag=async()=>{
             settings={...settings,positivePromptPresets:['native-a','native-b','native-c'].map(id=>({id,name:id,prompt:id,createdAt:'2026-10-23T00:00:00Z',previewImages:[]}))};
             flushSync(()=>useAppStore.setState({settings}));await wait();
@@ -614,6 +684,17 @@ if (!process.versions.electron) {
         win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...to});
         await new Promise(resolve=>setTimeout(resolve,100));
         console.log(await win.webContents.executeJavaScript('window.checkNativePresetDrag()'));
+        console.log(await win.webContents.executeJavaScript('window.runGroupDragTests().catch(error=>{throw new Error(error.stack);})'));
+        const groupPoints=await win.webContents.executeJavaScript('window.nativeGroupPoints');
+        win.webContents.sendInputEvent({type:'mouseMove',...groupPoints.from});
+        win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...groupPoints.from});
+        win.webContents.sendInputEvent({type:'mouseMove',...groupPoints.to});
+        await new Promise(resolve=>setTimeout(resolve,100));
+        await win.webContents.executeJavaScript('window.checkNativeGroupFeedback()');
+        fs.writeFileSync(path.join(__dirname,'../.tmp/prompt-preset-style/group-drag.png'),(await win.webContents.capturePage()).toPNG());
+        win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...groupPoints.to});
+        await new Promise(resolve=>setTimeout(resolve,100));
+        console.log(await win.webContents.executeJavaScript('window.checkNativeGroupDrop()'));
         return;
       }
       console.log(await win.webContents.executeJavaScript('window.runTests()'));

@@ -115,6 +115,41 @@ describe("style prompt preview images", () => {
     expect(fs.existsSync(path.join(stylePromptPreviewDirectory("style", root), "manifest.json"))).toBe(false);
   });
 
+  it.each(["style", "prompt"])("keeps manually reordered %s references when reconciling, reopening, adding and deleting", async kind => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "style-preview-order-"));
+    temporary.push(root);
+    const source = path.join(root, "original.png");
+    fs.writeFileSync(source, "original bytes");
+    const presetId = kind === "style" ? "style" : "positive-prompt-prompt";
+    const copied = copyStylePromptPreviewImages([source, source], presetId, 3, root)
+      .map((image, index) => ({ ...image, createdAt: new Date(1000 + index).toISOString() }));
+    const reordered = [copied[1], copied[0]];
+    const save = () => fs.writeFileSync(path.join(root, "style-prompt-previews", "presets.json"), JSON.stringify({
+      version: 1, stylePromptPresetGroups: ["Default"],
+      [kind === "style" ? "positivePromptPresets" : "stylePromptPresets"]: [],
+      [kind === "style" ? "stylePromptPresets" : "positivePromptPresets"]: [{ id: kind, previewImages: reordered.map(({ filePath, fileUrl, ...image }) => ({
+        ...image, fileName: path.basename(filePath),
+      })) }],
+    }));
+    save();
+
+    expect(reconcileStylePromptPreviewImages(presetId, reordered, root)).toEqual(reordered);
+    expect(reconcileStylePromptPreviewImages(presetId, [], root)).toEqual(reordered);
+    // Even an orphan with an earlier mtime must not undo the user's saved order.
+    const orphan = path.join(stylePromptPreviewDirectory(presetId, root), "orphan.png");
+    fs.writeFileSync(orphan, "orphan bytes");
+    fs.utimesSync(orphan, new Date(0), new Date(0));
+    expect(reconcileStylePromptPreviewImages(presetId, [], root).map(image => image.id))
+      .toEqual([...reordered.map(image => image.id), "orphan"]);
+    await deleteStylePromptPresetImage(presetId, "orphan", root);
+    const [added] = copyStylePromptPreviewImages([source], presetId, 1, root);
+    expect(reconcileStylePromptPreviewImages(presetId, [], root).map(image => image.id))
+      .toEqual([...reordered.map(image => image.id), added.id]);
+    await deleteStylePromptPresetImage(presetId, copied[1].id, root);
+    expect(reconcileStylePromptPreviewImages(presetId, [], root).map(image => image.id)).toEqual([copied[0].id, added.id]);
+    expect(fs.readFileSync(source, "utf8")).toBe("original bytes");
+  });
+
   it("keeps the image when recycling fails", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "style-preview-trash-"));
     temporary.push(root);

@@ -5,7 +5,7 @@ import { Icon } from "../../components/icons";
 import { confirmAction } from "../../components/confirm";
 import { defaultPresetGalleryLink, presetGalleryDateLink, presetGalleryText, validatePresetGalleryLink } from "../../shared/preset-gallery";
 import { droppedImagePaths, hasDraggedFiles } from "../../shared/images/drag-drop";
-import { PresetImageCard } from "./PresetImageCard";
+import { PresetImageRow } from "./PresetImageRow";
 import { desktopUiText } from "../../shared/i18n";
 import type { AppLanguage, PresetGallery } from "../../shared/types";
 
@@ -180,11 +180,11 @@ export function PresetGalleryCard({ presetId, prompt, language, addImages, onRow
             })}><Icon name="trash" /></Button>
         </div>
       </header>
-      {row.images.length ? <div className="positive-preset-image-row">
-        {row.images.map((image, index) => <PresetImageCard key={image.id} images={row.images} index={index}
-          language={language} disabled={disabled} onError={setError}
-          onDelete={() => run(() => window.naiDesktop.deletePresetGalleryImage(presetId, row.id, image.id))} />)}
-      </div> : <button type="button" className="positive-preset-image-empty" disabled={disabled}
+      {row.images.length ? <PresetImageRow scope={`${presetId}:${row.id}`} images={row.images}
+        language={language} disabled={disabled} onError={setError}
+        onDelete={image => run(() => window.naiDesktop.deletePresetGalleryImage(presetId, row.id, image.id))}
+        onReorder={images => void run(() => window.naiDesktop.reorderPresetGalleryImages(presetId, row.id, images.map(image => image.id)))}
+      /> : <button type="button" className="positive-preset-image-empty" disabled={disabled}
         onClick={() => void run(() => window.naiDesktop.importPresetGalleryImages(presetId, row.id))}>
         <Icon name="images" /><strong>{text.empty}</strong>
       </button>}
