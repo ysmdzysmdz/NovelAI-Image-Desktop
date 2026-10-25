@@ -35,6 +35,36 @@ describe("main generation queue", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(["not_sent", "unknown"] as const)("retains %s evidence after the request settles and clears it for the next run", async (deliveryFailure) => {
+    const pending = deferred<any>();
+    const generate = vi.fn()
+      .mockResolvedValueOnce({ ok: false, items: [], message: "network failure", deliveryFailure })
+      .mockReturnValueOnce(pending.promise);
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas: vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 }),
+      generate,
+      getHistoryDates: vi.fn().mockResolvedValue([]),
+      getHistoryGroups: vi.fn().mockResolvedValue([]),
+      getHistory: vi.fn().mockResolvedValue([]),
+    } });
+    useAppStore.setState((state) => ({
+      account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, positivePrompt: "1girl" },
+      batchCount: 1,
+    }));
+    await useAppStore.getState().generate();
+    expect(useAppStore.getState().generationDeliveryFailure).toBe(deliveryFailure);
+    expect(useAppStore.getState().generationPhase).toBe("idle");
+    expect(generate).toHaveBeenCalledTimes(1);
+    const next = useAppStore.getState().generate();
+    expect(useAppStore.getState().generationDeliveryFailure).toBeNull();
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+    pending.resolve(generationResult("recovered", 1));
+    await next;
+    expect(useAppStore.getState().generationDeliveryFailure).toBeNull();
+  });
+
   it("normalizes and waits for the configured batch interval without delaying zero", async () => {
     expect(normalizeBatchIntervalSeconds(-2)).toBe(0);
     expect(normalizeBatchIntervalSeconds(2.6)).toBe(3);

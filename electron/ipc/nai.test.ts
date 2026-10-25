@@ -86,6 +86,26 @@ function pngWithGenerationMetadata() {
 }
 
 describe("streaming final image recovery", () => {
+  it.each([false, true])("marks an interrupted stream as unknown (preview received: %s)", async (withPreview) => {
+    const events: unknown[] = [];
+    async function* interrupted() {
+      if (withPreview) yield frameNaiStreamMessage(encode({
+        event_type: "intermediate", samp_ix: 0, step_ix: 2,
+        image: Uint8Array.from([1, 2, 3]),
+      }));
+      throw Object.assign(new Error("aborted"), { code: "ECONNRESET" });
+    }
+    await expect(consumeGenerateImageStream(interrupted(), 28, (event) => events.push(event), "application/x-msgpack"))
+      .rejects.toMatchObject({ generationDeliveryFailure: "unknown" });
+    expect(events.length > 0).toBe(withPreview);
+  });
+
+  it("marks a clean stream close without a final image as unknown", async () => {
+    async function* empty() { yield Buffer.alloc(0); }
+    await expect(consumeGenerateImageStream(empty(), 28, () => undefined, "text/event-stream"))
+      .rejects.toMatchObject({ generationDeliveryFailure: "unknown" });
+  });
+
   it("keeps a completed final frame when the transport reports aborted afterwards", async () => {
     const finalImage = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
     const finalFrame = frameNaiStreamMessage(encode({

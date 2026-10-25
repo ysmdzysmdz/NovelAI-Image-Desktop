@@ -380,4 +380,5 @@ contextBridge.exposeInMainWorld("naiDesktop", {
       message?: string;
     }>,
   readLog: () => ipcRenderer.invoke("log:read") as Promise<string>,
+  readGenerationLogs: () => ipcRenderer.invoke("log:generations") as Promise<import("../src/shared/types").GenerationLogRecord[]>,
 });

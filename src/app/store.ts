@@ -282,6 +282,13 @@ export interface QueuedGenerationJob {
   label: string;
 }
 
+function generationResultError(settings: AppSettings | null, result: GenerateResult): string {
+  const detail = compactStoreError(settings, result.message);
+  if (!result.deliveryFailure) return detail;
+  const key = result.deliveryFailure === "not_sent" ? "canvas.notSentTitle" : "canvas.unknownTitle";
+  return `${storeText(settings, key)}：${detail}`;
+}
+
 export type GenerationPhase = "idle" | "preparing" | "requesting" | "streaming" | "saving";
 
 const EMPTY_GENERATION_SLOT = {
@@ -374,6 +381,7 @@ interface AppState {
   /** Explicit UI phase. Keeping this separate from localized status text avoids
    * rendering the balance/quote preflight as if image sampling had started. */
   generationPhase: GenerationPhase;
+  generationDeliveryFailure: GenerateResult["deliveryFailure"] | null;
   queueAdding: boolean;
   generationQueue: QueuedGenerationJob[];
   queueCollapsed: boolean;
@@ -992,6 +1000,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   generationSlotId: null,
   selectedGenerationSlotId: null,
   generationPhase: "idle",
+  generationDeliveryFailure: null,
   queueAdding: false,
   generationQueue: [],
   queueCollapsed: false,
@@ -1924,7 +1933,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerateQueueRunning: true,
       activeGenerationRunId: runId,
       ...newGenerationSlot(),
-      generationPhase: "preparing",
+      generationPhase: "preparing", generationDeliveryFailure: null,
       statusText: storeText(state.settings, "status.preparing"),
     });
     let freshAccount: AccountSummary;
@@ -2100,7 +2109,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // main-process retry). The main process now retries only pre-charge 429s.
       let result: GenerateResult;
       try {
-        set({ ...(get().generationSlotId ? {} : newGenerationSlot()), generationPreview: null, generationPhase: "requesting" });
+        set({ ...(get().generationSlotId ? {} : newGenerationSlot()), generationPreview: null, generationPhase: "requesting", generationDeliveryFailure: null });
         result = await window.naiDesktop.generate(currentParams, extras, runId);
       } catch (error) {
         // ipcRenderer.invoke can reject before the main handler returns its
@@ -2116,6 +2125,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       if (get().activeGenerationRunId !== runId) return;
 
+      set({ generationDeliveryFailure: result.deliveryFailure ?? null });
       if (result.ok && result.items.length > 0) {
         completed++;
         const current = result.items[0];
@@ -2125,7 +2135,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         // Keep transient failures isolated; deterministic auth/validation
         // failures below stop only the requests known to share that cause.
         failed++;
-        lastError = compactStoreError(get().settings, result.message);
+        lastError = generationResultError(get().settings, result);
         if (result.statusCode === 401 || result.statusCode === 403) {
           // The same credentials back every queued request; continuing would
           // only repeat a deterministic authentication failure.
@@ -2232,7 +2242,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerating: true,
       activeGenerationRunId: runId,
       ...newGenerationSlot(),
-      generationPhase: "preparing",
+      generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2265,7 +2275,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isGenerating: true,
       activeGenerationRunId: runId,
-      generationPhase: "requesting",
+      generationPhase: "requesting", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2305,7 +2315,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         ...(get().generationSlotId ? {} : newGenerationSlot()),
         generationPreview: null,
-        generationPhase: "requesting",
+        generationPhase: "requesting", generationDeliveryFailure: null,
         statusText: storeFormat(get().settings, "i2i.progress", {
           current: index + 1,
           total: initialTotal,
@@ -2331,6 +2341,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       if (get().activeGenerationRunId !== runId) return;
 
+      set({ generationDeliveryFailure: result.deliveryFailure ?? null });
       if (result.ok && result.items.length > 0) {
         completed += 1;
         await refreshAfterImageInBackground(set, get, result.items[0], {
@@ -2341,7 +2352,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       } else {
         failed += 1;
         set({ generationSlotId: null, selectedGenerationSlotId: null, generationPreview: null });
-        lastError = compactStoreError(get().settings, result.message);
+        lastError = generationResultError(get().settings, result);
         if (
           result.statusCode === 400 ||
           result.statusCode === 401 ||
@@ -2444,7 +2455,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isGenerating: true,
       ...newGenerationSlot(),
-      generationPhase: "preparing",
+      generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2474,7 +2485,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const anlasBefore = freshAccount.anlasBalance;
     set({
       isGenerating: true,
-      generationPhase: "requesting",
+      generationPhase: "requesting", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2526,7 +2537,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isGenerating: true,
       ...newGenerationSlot(),
-      generationPhase: "preparing",
+      generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2552,7 +2563,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const anlasBefore = freshAccount.anlasBalance;
     set({
       isGenerating: true,
-      generationPhase: "requesting",
+      generationPhase: "requesting", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2596,7 +2607,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isGenerating: true,
       ...newGenerationSlot(),
-      generationPhase: "preparing",
+      generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",
@@ -2622,7 +2633,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const anlasBefore = freshAccount.anlasBalance;
     set({
       isGenerating: true,
-      generationPhase: "requesting",
+      generationPhase: "requesting", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
       lastError: "",

@@ -1,3 +1,5 @@
+import { trackGenerationDelivery } from "./generation-delivery";
+import { generationAnlasSpent } from "./generation-log";
 import { stripPromptComments } from "../../src/features/prompt-editor/prompt-comments";
 import {normalizeNovelAiEndpoint} from '../../src/features/generation/nai-endpoint';
 import { processableImage } from "./image-codec";
@@ -28,7 +30,7 @@ import {
 import { TAG_DICTIONARY } from "../data/tag-dictionary";
 import { mcpSearch } from "./mcp-client";
 import { searchDanbooru } from "./danbooru-tags";
-import { logError, logInfo, appendLog } from "./logger";
+import { logError, logInfo, appendLog, logGeneration } from "./logger";
 import { proxyConfig } from "./proxy";
 import { beginJob, cancelAllJobs } from "./job-registry";
 import { NaiSseFrameDecoder, NaiStreamFrameDecoder, type NaiStreamFrame } from "./nai-stream";
@@ -2070,7 +2072,7 @@ async function postGenerateImage(
         // custom-endpoint fallback; reusing the consumed stream produces an
         // empty/partial multipart request and misleading server errors.
         const { body, bodyHeaders } = buildGenerateImageHttpBody(payload);
-        return axios.post(`${baseUrl}/ai/generate-image`, body, {
+        return trackGenerationDelivery(() => axios.post(`${baseUrl}/ai/generate-image`, body, {
           headers: {
             Authorization: `Bearer ${token}`,
             ...bodyHeaders,
@@ -2082,7 +2084,7 @@ async function postGenerateImage(
           maxContentLength: Infinity,
           signal,
           ...proxyConfig("nai"),
-        });
+        }));
       },
       // A paid generate POST may have already produced (and charged for) an image
       // even when the gateway reports a 5xx, so we never auto-retry server errors
@@ -2315,10 +2317,10 @@ export async function consumeGenerateImageStream(
       else consumeFrames(msgpackDecoder.push(chunk));
     }
 
-    if (mode === "zip") return extractImages(Buffer.concat(zipChunks));
+    if (mode === "zip") return await extractImages(Buffer.concat(zipChunks));
     if (mode === "sse") consumeFrames(sseDecoder.finish());
     if (finals.size === 0) {
-      throw new Error("流式生成结束，但没有收到最终图片。为避免重复扣费，未自动重发请求。");
+      throw Object.assign(new Error("流式生成结束，但没有收到最终图片。为避免重复扣费，未自动重发请求。"), { generationResponseInterrupted: true });
     }
     return orderedFinalImages(finals);
   } catch (error: any) {
@@ -2352,6 +2354,10 @@ export async function consumeGenerateImageStream(
       }
     }
     if (previewStarted) error.streamPreviewStarted = true;
+    if (!error?.naiStreamFrameError && error?.code !== "ERR_CANCELED") {
+      error.generationResponseInterrupted = true;
+      error.generationDeliveryFailure = "unknown";
+    }
     throw error;
   }
 }
@@ -2376,7 +2382,7 @@ async function postGenerateImageStream(
       response = await requestWithRetry(
         () => {
           const form = buildGenerateImageStreamHttpBody(payload);
-          return axios.post(`${baseUrl}/ai/generate-image-stream`, form, {
+          return trackGenerationDelivery(() => axios.post(`${baseUrl}/ai/generate-image-stream`, form, {
             headers: {
               Authorization: `Bearer ${token}`,
               ...form.getHeaders(),
@@ -2390,7 +2396,7 @@ async function postGenerateImageStream(
             maxContentLength: Infinity,
             signal,
             ...proxyConfig("nai"),
-          });
+          }));
         },
         {
           signal,
@@ -3088,34 +3094,66 @@ export async function generateImage(
     groupOverride?: { groupId: string; folderName: string };
     outputSubdirectory?: "V5 random";
     onPreview?: GenerationPreviewCallback;
-    /** The main generation queue refreshes once when the entire run settles. */
+    /** Skip the extra account refresh when per-attempt Anlas logging is disabled. */
     deferAccountRefresh?: boolean;
   },
 ): Promise<GenerateResult> {
   params = normalizeGenerateParams(params);
+  const startedAt = Date.now();
+  const logId = crypto.randomUUID();
+  const useFixedSeed = params.seedMode !== "random" && params.seed >= 0;
+  const actualSeed = useFixedSeed ? params.seed : crypto.randomInt(1, 2_147_483_647);
+  const measureAnlas = getSettings().loggingEnabled !== false;
+  let anlasBefore: number | undefined;
+  let attemptStarted = false;
+  const readBalance = async (): Promise<number | undefined> => {
+    const account = await refreshStoredAccount();
+    return account.hasToken && !account.stale ? account.anlasBalance : undefined;
+  };
+  const finish = async (result: GenerateResult): Promise<GenerateResult> => {
+    // Settle before returning so the next queued request cannot enter this
+    // balance window. Failed/timeout requests may also have incurred a charge.
+    const anlasAfter = measureAnlas && attemptStarted && getToken() === token ? await readBalance() : undefined;
+    // A disconnected paid request may still finish and charge after this read.
+    const spent = !attemptStarted ? 0 : result.deliveryFailure === "unknown"
+      ? null : generationAnlasSpent(anlasBefore, anlasAfter);
+    logGeneration({
+      id: logId,
+      timestamp: new Date().toISOString(),
+      status: result.ok ? "success" : "failure",
+      seed: actualSeed,
+      stylePrompt: params.stylePrompt,
+      model: params.model,
+      width: params.width,
+      height: params.height,
+      steps: params.steps,
+      durationMs: Date.now() - startedAt,
+      anlasSpent: spent,
+      imagePaths: result.items.map((item) => item.filePath),
+      message: result.message,
+      deliveryFailure: result.deliveryFailure,
+    });
+    return result;
+  };
   const token = getToken();
   if (!token)
-    return {
+    return finish({
       ok: false,
       message: "请先在 设置 > 网络/API 中配置 NovelAI API Token。",
       items: [],
-    };
+    });
   if (!params.positivePrompt.trim())
-    return { ok: false, message: "请输入正面提示词。", items: [] };
+    return finish({ ok: false, message: "请输入正面提示词。", items: [] });
 
   logInfo(
     `generate: model=${params.model} size=${params.width}x${params.height} steps=${params.steps} ` +
-      `cfg=${params.cfgScale} vibe=${extras?.vibeImages?.length ?? 0} precise=${extras?.preciseReferences?.length ?? 0}`,
+      `seed=${actualSeed} style=${JSON.stringify(params.stylePrompt)} cfg=${params.cfgScale} vibe=${extras?.vibeImages?.length ?? 0} precise=${extras?.preciseReferences?.length ?? 0}`,
   );
   const job = beginJob();
 
-  // "fixed" mode honors the chosen seed; "random" (or seed<=0) rolls a new one.
-  const useFixedSeed = params.seedMode !== "random" && params.seed >= 0;
-  const actualSeed = useFixedSeed
-    ? params.seed
-    : crypto.randomInt(1, 2_147_483_647);
-
   try {
+    if (measureAnlas) anlasBefore = await readBalance();
+    attemptStarted = true;
     const preparedExtras = await prepareExtras(
       params,
       extras,
@@ -3148,11 +3186,11 @@ export async function generateImage(
       );
     }
     if (buffers.length === 0)
-      return {
+      return finish({
         ok: false,
         message: "API 返回成功，但压缩包中没有图片。",
         items: [],
-      };
+      });
     const requestedGroup = resolveGenerationSaveGroup(extras?.historyGroupId);
     const ordinarySaveOptions = saveOptions?.groupOverride
       ? saveOptions
@@ -3169,15 +3207,15 @@ export async function generateImage(
       undefined,
       ordinarySaveOptions,
     );
-    if (!saveOptions?.deferAccountRefresh) void refreshStoredAccount();
-    return {
+    if (!measureAnlas && !saveOptions?.deferAccountRefresh) void refreshStoredAccount();
+    return finish({
       ok: true,
       message: `生成完成，已保存 ${items.length} 张图片。`,
       items,
       actualSeed,
-    };
+    });
   } catch (error: any) {
-    return handleGenerateError(error, "图片生成失败");
+    return finish(handleGenerateError(error, "图片生成失败"));
   } finally {
     job.end();
   }
@@ -3667,6 +3705,7 @@ function handleGenerateError(error: any, prefix: string): GenerateResult {
     items: [],
     failureKind,
     statusCode: status,
+    deliveryFailure: error?.generationDeliveryFailure,
   };
 }
 

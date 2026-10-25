@@ -10,6 +10,8 @@ import fsp from "fs/promises";
 import path from "path";
 import { app, dialog, shell } from "electron";
 import { getSettings } from "./store";
+import type { GenerationLogRecord } from "../../src/shared/types";
+import { parseGenerationLogLine } from "./generation-log";
 
 const LOG_FILE = "app.log";
 const MAX_READ_BYTES = 256 * 1024; // tail size for in-app viewing
@@ -55,6 +57,48 @@ export function logError(context: string, error: unknown): void {
 
 export function logInfo(message: string): void {
   appendLog("INFO", message);
+}
+
+export function logGeneration(record: GenerationLogRecord): void {
+  appendLog("GENERATION", JSON.stringify(record));
+}
+
+/** Scan backwards so large prompts or unrelated errors cannot hide the last 10 attempts. */
+export async function readRecentGenerationLogs(): Promise<GenerationLogRecord[]> {
+  let handle: Awaited<ReturnType<typeof fsp.open>>;
+  try {
+    handle = await fsp.open(logFilePath(), "r");
+  } catch (error: any) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
+  }
+  try {
+    let position = (await handle.stat()).size;
+    let remainder = Buffer.alloc(0);
+    const records: GenerationLogRecord[] = [];
+    const add = (line: Buffer) => {
+      const record = parseGenerationLogLine(line.toString("utf8").replace(/\r$/, ""));
+      if (record) records.push(record);
+    };
+    while (position > 0 && records.length < 10) {
+      const length = Math.min(position, 64 * 1024);
+      position -= length;
+      const chunk = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(chunk, 0, length, position);
+      const data = Buffer.concat([chunk.subarray(0, bytesRead), remainder]);
+      let end = data.length;
+      for (let index = data.length - 1; index >= 0 && records.length < 10; index--) {
+        if (data[index] !== 10) continue;
+        add(data.subarray(index + 1, end));
+        end = index;
+      }
+      remainder = data.subarray(0, end);
+    }
+    if (position === 0 && records.length < 10) add(remainder);
+    return records;
+  } finally {
+    await handle.close();
+  }
 }
 
 let installed = false;

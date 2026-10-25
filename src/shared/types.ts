@@ -670,11 +670,32 @@ export interface HistoryGroup {
   createdAt: string;
 }
 
+/** One completed text-to-image attempt, persisted as a structured app.log line. */
+export interface GenerationLogRecord {
+  id: string;
+  timestamp: string;
+  status: "success" | "failure";
+  seed: number;
+  stylePrompt: string;
+  model: string;
+  width: number;
+  height: number;
+  steps: number;
+  durationMs: number;
+  /** Actual balance difference for this attempt; null/absent when unavailable. */
+  anlasSpent?: number | null;
+  imagePaths: string[];
+  message: string;
+  deliveryFailure?: "not_sent" | "unknown";
+}
+
 export interface GenerateResult {
   ok: boolean;
   message: string;
   items: HistoryItem[];
   actualSeed?: number;
+  /** Network evidence from the generation transport; absent for API/local errors. */
+  deliveryFailure?: "not_sent" | "unknown";
   failureKind?: GenerateFailureKind;
   statusCode?: number;
 }
@@ -1510,4 +1531,5 @@ export interface NaiDesktopApi {
   openLogFile: () => Promise<{ ok: boolean; message?: string }>;
   openLogDir: () => Promise<{ ok: boolean; message?: string }>;
   readLog: () => Promise<string>;
+  readGenerationLogs: () => Promise<GenerationLogRecord[]>;
 }

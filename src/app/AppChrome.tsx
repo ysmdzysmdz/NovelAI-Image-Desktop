@@ -4,6 +4,7 @@ import { Icon } from "../components/icons";
 import { IconText } from "../components/ui";
 import { desktopUiText, getChromeText } from "../shared/i18n";
 import { useAppStore } from "./store";
+import { GenerationLogDialog } from "../features/generation/GenerationLogDialog";
 
 const DOCS_URL = "https://docs.novelai.net/en/image/";
 
@@ -66,6 +67,8 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
   const settings = useAppStore((state) => state.settings);
   const refreshSettings = useAppStore((state) => state.refreshSettings);
   const [streamUpdating, setStreamUpdating] = useState(false);
+  const [showGenerationLogs, setShowGenerationLogs] = useState(false);
+  const closeGenerationLogs = useCallback(() => setShowGenerationLogs(false), []);
   const chromeText = getChromeText(settings?.language);
   const streamEnabled = settings?.streamPreviewEnabled ?? true;
 
@@ -81,7 +84,7 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
   };
 
   return (
-    <nav className="title-toolbar">
+    <><nav className="title-toolbar">
       <div className="menu-actions-row">
         <button
           type="button"
@@ -100,9 +103,9 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
         </button>
         <button
           className="menu-action"
-          onClick={() => settings?.outputDir && window.naiDesktop.openInExplorer(settings.outputDir)}
+          onClick={() => setShowGenerationLogs(true)}
         >
-          <IconText icon={<Icon name="folder" />}>{chromeText.outputDir}</IconText>
+          <IconText icon={<Icon name="history" />}>{desktopUiText(settings?.language, "generationLog.title")}</IconText>
         </button>
         <button className="menu-action" onClick={openSettings}>
           <IconText icon={<Icon name="settings" />}>{chromeText.settings}</IconText>
@@ -112,5 +115,6 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
         </button>
       </div>
     </nav>
+    {showGenerationLogs && <GenerationLogDialog onClose={closeGenerationLogs} />}</>
   );
 }

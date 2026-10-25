@@ -3026,6 +3026,7 @@ function ImageCanvas() {
   const isGenerating = useAppStore((state) => state.isGenerating);
   const generationPreview = useAppStore((state) => state.generationPreview);
   const generationPhase = useAppStore((state) => state.generationPhase);
+  const deliveryFailure = useAppStore((state) => state.generationDeliveryFailure);
   const activeTab = useAppStore((state) => state.activeTab);
   const generate = useAppStore((state) => state.generate);
   const settings = useAppStore((state) => state.settings);
@@ -3102,6 +3103,12 @@ function ImageCanvas() {
       {dropOver && (
         <div className="superdrop-overlay">
           <span>{t("canvas.dropToLoad")}</span>
+        </div>
+      )}
+      {!isGenerating && deliveryFailure && (
+        <div className="generation-delivery-notice" role="status">
+          <strong>{t(deliveryFailure === "not_sent" ? "canvas.notSentTitle" : "canvas.unknownTitle")}</strong>
+          <span>{t(deliveryFailure === "not_sent" ? "canvas.notSentHint" : "canvas.unknownHint")}</span>
         </div>
       )}
       {showGeneration && (

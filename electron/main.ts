@@ -152,6 +152,7 @@ import {
   openLogFile,
   openLogDir,
   readRecentLog,
+  readRecentGenerationLogs,
 } from "./ipc/logger";
 // Launching the app while it's already running should focus the existing
 // window, not spawn a second process fighting over the same userData store.
@@ -867,6 +868,7 @@ function registerIpc() {
   ipcMain.handle("log:openFile", () => openLogFile());
   ipcMain.handle("log:openDir", () => openLogDir());
   ipcMain.handle("log:read", () => readRecentLog());
+  ipcMain.handle("log:generations", () => readRecentGenerationLogs());
 
   ipcMain.handle("settings:get", (_event, key) => getSetting(key));
   ipcMain.handle("settings:set", async (_event, key, value) => {
