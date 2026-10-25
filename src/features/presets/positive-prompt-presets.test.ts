@@ -101,7 +101,7 @@ describe("character data in prompt presets", () => {
     expect(samePositivePromptPreset(base, { ...base, charCaptions: [alice] })).toBe(false);
   });
 
-  it("ignores runtime IDs but distinguishes legacy preservation from explicit character clearing", () => {
+  it("ignores runtime IDs but distinguishes legacy absence from explicit empty snapshots", () => {
     expect(samePositivePromptPreset(base, { ...base, charCaptions: normalizePositivePromptPresetCharCaptions([
       { ...alice, id: "another-id" }, bob,
     ]) })).toBe(true);

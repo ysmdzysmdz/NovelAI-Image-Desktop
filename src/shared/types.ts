@@ -894,8 +894,8 @@ export interface PositivePromptPreset {
   negativePrompt?: string;
   /** Legacy presets without this field use an empty style prompt. */
   stylePrompt?: string;
-  /** Ordered character prompts and positions. Missing on legacy presets, which
-   * leave the current characters unchanged; an empty array clears them. */
+  /** Ordered character prompts and positions. Missing on legacy presets;
+   * missing or empty lists clear current characters when applying the full preset. */
   charCaptions?: CharCaptionItem[];
   createdAt: string;
   previewImages?: StylePromptPreviewImage[];

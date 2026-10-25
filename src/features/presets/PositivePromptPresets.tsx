@@ -36,6 +36,7 @@ import { movePreset as reorderPreset } from "./preset-order";
 import { usePresetListDrag } from "./use-preset-list-drag";
 import { normalizeCharacterCaptions } from "./character-presets";
 import { PresetCharacterPrompts } from "./PresetCharacterPrompts";
+import { usePresetManagerNavigation, type PresetKind, type RatingComparison, type StylePresetFilters } from "./preset-manager-navigation";
 import type {
   AppLanguage,
   CharCaption,
@@ -43,8 +44,6 @@ import type {
   StylePromptPreviewImage,
 } from "../../shared/types";
 
-type PresetKind = "style" | "prompt";
-type RatingComparison = "=" | "≥" | "≤";
 type ManagedPreset = PositivePromptPreset & { group?: string; rating?: number; aestheticRating?: number; sunRating?: number; ratingVersion?: 2 };
 const RATING_FILTER_TEXT: Record<AppLanguage, { comparison: string; rating: string; stars: string; moons: string; suns: string }> = {
   "zh-CN": { comparison: "评分条件", rating: "筛选评分", stars: "星星", moons: "月亮", suns: "太阳" },
@@ -74,6 +73,13 @@ const LOCAL_CHARACTER_NOTICE: Record<AppLanguage, string> = {
   "en-US": "Applies base positive and negative prompts here. Apply the full character preset from the basic prompt section.",
   "ja-JP": "ここでは基本の正負プロンプトを適用します。キャラクター全体は基本プロンプト欄から適用してください。",
   "ko-KR": "여기서는 기본 긍정·부정 프롬프트를 적용합니다. 전체 캐릭터 프리셋은 기본 프롬프트 영역에서 적용하세요.",
+};
+const SELECT_PRESET_TEXT: Record<AppLanguage, string> = {
+  "zh-CN": "请在左侧选择预设",
+  "zh-TW": "請在左側選擇預設",
+  "en-US": "Select a preset on the left",
+  "ja-JP": "左側のプリセットを選択してください",
+  "ko-KR": "왼쪽에서 프리셋을 선택하세요",
 };
 
 type PresetText = {
@@ -222,18 +228,25 @@ export function PositivePromptPresetControl({
   const titleId = useId();
   const detailContentRef = useRef<HTMLDivElement>(null);
   const presetListRef = useRef<HTMLElement>(null);
-  const listScrollPositions = useRef<Record<PresetKind, number>>({ style: 0, prompt: 0 });
+  const listContextRef = useRef<{ kind: PresetKind; filterKey: string } | null>(null);
   const managerRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listItemRefs = useRef(new Map<string, HTMLButtonElement>());
-  const pendingKeyboardSelectionRef = useRef<string | null>(null);
-  const pendingSearchSelectionsRef = useRef<Partial<Record<PresetKind, string>>>({});
+  const navigation = usePresetManagerNavigation.getState();
   const presets = useMemo<ManagedPreset[]>(() => isStyle
     ? (settings?.stylePromptPresets ?? []).map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), prompt: "", stylePrompt: preset.prompt }))
     : settings?.positivePromptPresets ?? [], [isStyle, settings]);
   const groups = useMemo(() => [...new Set([...(settings?.stylePromptPresetGroups ?? []), "Default",
     ...(settings?.stylePromptPresets ?? []).map(preset => preset.group || "Default")])], [settings]);
-  const [open, setOpen] = useState(false);
+  const activeManagerId = usePresetManagerNavigation(state => state.activeManagerId);
+  const open = activeManagerId === titleId;
+  const setOpen = (value: boolean) => {
+    if (value) navigation.openManager(titleId);
+    else {
+      rememberListScroll();
+      navigation.closeManager(titleId);
+    }
+  };
   const [detailCard, setDetailCard] = useState<"gallery" | "reference" | "prompt">("reference");
   const [promptDetailCard, setPromptDetailCard] = useState<"reference" | "prompt">("reference");
   const detailCards: Array<"gallery" | "reference" | "prompt"> = isStyle ? ["gallery", "reference", "prompt"] : ["reference", "prompt"];
@@ -245,14 +258,14 @@ export function PositivePromptPresetControl({
   const cardText = presetGalleryText(language);
   const cardSwitchId = useId();
   const [replaceStyle, setReplaceStyle] = useState(false);
-  const [query, setQuery] = useState("");
-  const [ratingComparison, setRatingComparison] = useState<RatingComparison>("≥");
-  const [ratingFilter, setRatingFilter] = useState("0");
-  const [aestheticComparison, setAestheticComparison] = useState<RatingComparison>("≥");
-  const [aestheticFilter, setAestheticFilter] = useState("0");
-  const [sunComparison, setSunComparison] = useState<RatingComparison>("≥");
-  const [sunFilter, setSunFilter] = useState("0");
-  const [selectedId, setSelectedId] = useState("");
+  const query = usePresetManagerNavigation(state => state.tabs[kind].query);
+  const selectedId = usePresetManagerNavigation(state => state.tabs[kind].selectedId);
+  const pendingReveal = usePresetManagerNavigation(state => state.tabs[kind].reveal);
+  const initialized = usePresetManagerNavigation(state => state.tabs[kind].initialized);
+  const { ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter }
+    = usePresetManagerNavigation(state => state.styleFilters);
+  const setQuery = (value: string) => { rememberListScroll(); navigation.setQuery(kind, value); };
+  const setStyleFilters = (patch: Partial<StylePresetFilters>) => { rememberListScroll(); navigation.setStyleFilters(patch); };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
   const [draftPrompt, setDraftPrompt] = useState("");
@@ -262,9 +275,14 @@ export function PositivePromptPresetControl({
   const [draftGroup, setDraftGroup] = useState("Default");
   const [groupEditor, setGroupEditor] = useState<{ original: string; name: string } | null>(null);
   const [manageGroups, setManageGroups] = useState(false);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
-  const [filteredGroupExpansion, setFilteredGroupExpansion] = useState<Map<string, boolean>>(() => new Map());
-  const [tabSelections, setTabSelections] = useState<Partial<Record<PresetKind, string>>>({});
+  const expandedGroupNames = usePresetManagerNavigation(state => state.expandedGroups);
+  const expandedGroups = useMemo(() => new Set(expandedGroupNames), [expandedGroupNames]);
+  const setExpandedGroups = (update: (previous: Set<string>) => Set<string>) =>
+    navigation.setExpandedGroups(previous => [...update(new Set(previous))]);
+  const filteredExpansion = usePresetManagerNavigation(state => state.filteredGroupExpansion);
+  const filteredGroupExpansion = useMemo(() => new Map(Object.entries(filteredExpansion)), [filteredExpansion]);
+  const setFilteredGroupExpansion = (update: (previous: Map<string, boolean>) => Map<string, boolean>) =>
+    navigation.setFilteredGroupExpansion(previous => Object.fromEntries(update(new Map(Object.entries(previous)))));
   const [status, setStatus] = useState("");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -272,16 +290,21 @@ export function PositivePromptPresetControl({
   useEffect(() => {
     if (open) searchInputRef.current?.focus({ preventScroll: true });
   }, [open, kind]);
-  useLayoutEffect(() => {
-    if (open && editingId === null && presetListRef.current) {
-      presetListRef.current.scrollTop = listScrollPositions.current[kind];
-    }
-  }, [open, kind, editingId]);
+  function rememberListScroll() {
+    const list = presetListRef.current;
+    const context = listContextRef.current;
+    if (list && context) navigation.rememberScroll(context.kind, Boolean(context.filterKey), list.scrollTop);
+  }
+  // Capture before the list DOM disappears, including prompt-panel unmounts.
+  useLayoutEffect(() => () => {
+    rememberListScroll();
+    usePresetManagerNavigation.getState().closeManager(titleId);
+  }, []);
 
   const selected = presets.find((preset) => preset.id === selectedId) ?? null;
   const selectedCharCaptions = useMemo(() => normalizeCharacterCaptions(selected?.charCaptions), [selected?.charCaptions]);
-  const characterNotice = !isStyle && includeCharacters && selected?.charCaptions !== undefined
-    ? formatText(CHARACTER_NOTICE[language], { count: selected.charCaptions.length }) : "";
+  const characterNotice = !isStyle && includeCharacters && selected
+    ? formatText(CHARACTER_NOTICE[language], { count: selectedCharCaptions.length }) : "";
   const localCharacterNotice = !isStyle && !includeCharacters && selectedCharCaptions.length > 0
     ? LOCAL_CHARACTER_NOTICE[language] : "";
   const localCharacterOnlyPreset = Boolean(localCharacterNotice && !selected?.prompt.trim() && !selected?.negativePrompt?.trim());
@@ -304,56 +327,68 @@ export function PositivePromptPresetControl({
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [open, galleryPresetId, galleryDirectory]);
-  useEffect(() => {
-    const id = pendingKeyboardSelectionRef.current;
-    if (!id || id !== selectedId) return;
-    pendingKeyboardSelectionRef.current = null;
-    const item = listItemRefs.current.get(id);
-    item?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    item?.focus({ preventScroll: true });
-  }, [selectedId, kind]);
   useEffect(() => { if (detailContentRef.current) detailContentRef.current.scrollTop = 0; }, [selectedId, kind, editingId, activeDetailCard]);
-  const filtered = useMemo(() => {
+  const matchesFilters = useCallback((preset: ManagedPreset) => {
     const needle = query.trim().toLocaleLowerCase();
-    return presets.filter((preset) => {
-      const matchesQuery = !needle || preset.name.toLocaleLowerCase().includes(needle)
-        || preset.prompt.toLocaleLowerCase().includes(needle)
-        || (preset.negativePrompt ?? "").toLocaleLowerCase().includes(needle)
-        || (preset.stylePrompt ?? "").toLocaleLowerCase().includes(needle)
-        || (preset.charCaptions ?? []).some(caption => caption.prompt.toLocaleLowerCase().includes(needle)
-          || (caption.negativePrompt ?? "").toLocaleLowerCase().includes(needle));
-      if (!matchesQuery) return false;
-      if (!isStyle) return true;
-      const matches = (rating: number, comparison: RatingComparison, target: number) => comparison === "≥" ? rating >= target
-        : comparison === "≤" ? rating <= target : rating === target;
-      return matches(preset.rating ?? 0, ratingComparison, Number(ratingFilter))
-        && matches(preset.aestheticRating ?? 0, aestheticComparison, Number(aestheticFilter))
-        && matches(preset.sunRating ?? 0, sunComparison, Number(sunFilter));
-    });
-  }, [presets, query, isStyle, ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter]);
+    const matchesQuery = !needle || preset.name.toLocaleLowerCase().includes(needle)
+      || preset.prompt.toLocaleLowerCase().includes(needle)
+      || (preset.negativePrompt ?? "").toLocaleLowerCase().includes(needle)
+      || (preset.stylePrompt ?? "").toLocaleLowerCase().includes(needle)
+      || (preset.charCaptions ?? []).some(caption => caption.prompt.toLocaleLowerCase().includes(needle)
+        || (caption.negativePrompt ?? "").toLocaleLowerCase().includes(needle));
+    if (!matchesQuery) return false;
+    if (!isStyle) return true;
+    const matches = (rating: number, comparison: RatingComparison, target: number) => comparison === "≥" ? rating >= target
+      : comparison === "≤" ? rating <= target : rating === target;
+    return matches(preset.rating ?? 0, ratingComparison, Number(ratingFilter))
+      && matches(preset.aestheticRating ?? 0, aestheticComparison, Number(aestheticFilter))
+      && matches(preset.sunRating ?? 0, sunComparison, Number(sunFilter));
+  }, [query, isStyle, ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter]);
+  const filtered = useMemo(() => presets.filter(matchesFilters), [presets, matchesFilters]);
   const filtering = Boolean(query.trim()) || (isStyle && (ratingComparison !== "≥" || ratingFilter !== "0"
     || aestheticComparison !== "≥" || aestheticFilter !== "0" || sunComparison !== "≥" || sunFilter !== "0"));
-  // New criteria reveal their matches; manual toggles apply until the criteria change.
-  useEffect(() => {
-    setFilteredGroupExpansion(new Map());
-  }, [query, ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter, kind]);
+  const filterKey = filtering ? JSON.stringify([query.trim(), ...(isStyle
+    ? [ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter] : [])]) : "";
   useLayoutEffect(() => {
-    const id = pendingSearchSelectionsRef.current[kind];
-    if (!open || editingId !== null || query.trim() || !selected || selected.id !== id
-      || !filtered.some(preset => preset.id === id)) return;
-    // A search selection is an anchor in the full list, rather than a scroll
-    // offset in the shorter results list. Reveal it after the list is restored.
-    const group = selected.group || "Default";
-    if (isStyle && !expandedGroups.has(group)) {
-      setExpandedGroups(previous => new Set(previous).add(group));
+    if (!open || editingId !== null || !presetListRef.current) {
+      listContextRef.current = null;
       return;
     }
-    const item = listItemRefs.current.get(id);
+    const list = presetListRef.current;
+    const previous = listContextRef.current;
+    // A shortened result list must never overwrite the full list's offset.
+    navigation.setFilterKey(kind, filterKey);
+    if (!previous || previous.kind !== kind || previous.filterKey !== filterKey) {
+      const tab = usePresetManagerNavigation.getState().tabs[kind];
+      list.scrollTop = filterKey ? tab.filteredScrollTop : tab.scrollTop;
+      listContextRef.current = { kind, filterKey };
+    }
+    const reveal = usePresetManagerNavigation.getState().tabs[kind].reveal;
+    if (!reveal || reveal.id !== selectedId || !filtered.some(preset => preset.id === reveal.id)) return;
+    const group = selected?.group || "Default";
+    if (isStyle && !(filtering ? filteredGroupExpansion.get(group) ?? true : expandedGroups.has(group))) {
+      if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, true));
+      else setExpandedGroups(previous => new Set(previous).add(group));
+      return;
+    }
+    const item = listItemRefs.current.get(reveal.id);
     if (!item) return;
-    item.scrollIntoView({ block: "nearest", inline: "nearest" });
-    listScrollPositions.current[kind] = presetListRef.current?.scrollTop ?? 0;
-    delete pendingSearchSelectionsRef.current[kind];
-  }, [open, kind, editingId, query, selected, filtered, isStyle, expandedGroups, filteredGroupExpansion]);
+    // Scroll only this list, leaving the dialog and page in place. Account for
+    // the group's sticky heading when revealing the first item in a viewport.
+    const outer = list.getBoundingClientRect();
+    const inner = item.getBoundingClientRect();
+    // The opening animation scales the modal. DOM rectangles use that scale,
+    // while scrollTop/clientHeight remain in layout pixels.
+    const scale = list.offsetHeight ? outer.height / list.offsetHeight : 1;
+    const headingHeight = isStyle ? item.closest(".preset-manager-folder")?.querySelector("header")?.offsetHeight ?? 0 : 0;
+    const top = outer.top + (list.clientTop + headingHeight + 4) * scale;
+    const bottom = outer.top + (list.clientTop + list.clientHeight - 4) * scale;
+    if (inner.top < top) list.scrollTop -= (top - inner.top) / scale;
+    else if (inner.bottom > bottom) list.scrollTop += (inner.bottom - bottom) / scale;
+    if (reveal.focus) item.focus({ preventScroll: true });
+    navigation.rememberScroll(kind, filtering, list.scrollTop);
+    navigation.finishReveal(kind, reveal.version);
+  }, [open, kind, editingId, filterKey, selectedId, selected?.group, filtered, isStyle, expandedGroups, filteredGroupExpansion, pendingReveal]);
   const selectedImages = selected?.previewImages ?? [];
   const persist = useCallback(async (next: ManagedPreset[]) => {
     if (isStyle) {
@@ -394,29 +429,23 @@ export function PositivePromptPresetControl({
 
   function switchTab(next: PresetKind) {
     if (busy || next === kind) return;
-    setTabSelections(previous => ({ ...previous, [kind]: selectedId }));
+    rememberListScroll();
     setKind(next);
-    setSelectedId(tabSelections[next] ?? "");
     setEditingId(null);
-    setQuery("");
     setStatus("");
     setDragging(false);
     setGroupEditor(null);
   }
 
-  useEffect(() => {
-    if (!open) return;
-    if (!selectedId || !presets.some((preset) => preset.id === selectedId)) {
+  useLayoutEffect(() => {
+    if (!open || !settings || busy) return;
+    if (!initialized) {
       const first = presets[0];
-      setSelectedId(first?.id ?? "");
-      // Reveal a newly selected fallback, without reopening a group the user
-      // collapsed when the dialog reopens or its settings refresh.
-      if (isStyle && first) {
-        const group = first.group || "Default";
-        setExpandedGroups(previous => previous.has(group) ? previous : new Set(previous).add(group));
-      }
+      navigation.initialize(kind, first?.id ?? null, isStyle && first ? first.group || "Default" : undefined);
+    } else if (selectedId !== null && !presets.some(preset => preset.id === selectedId)) {
+      navigation.clearSelection(kind);
     }
-  }, [isStyle, open, presets, selectedId]);
+  }, [open, settings, busy, initialized, kind, isStyle, presets, selectedId]);
 
   useEffect(() => {
     if (!open || !selected || editingId !== null) return;
@@ -470,9 +499,7 @@ export function PositivePromptPresetControl({
           if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, true));
           else setExpandedGroups(previous => new Set(previous).add(group));
         }
-        pendingKeyboardSelectionRef.current = next.id;
-        if (query.trim()) pendingSearchSelectionsRef.current[kind] = next.id;
-        setSelectedId(next.id);
+        navigation.select(kind, next.id, { reveal: true, focus: true });
         setStatus("");
         return;
       }
@@ -488,6 +515,7 @@ export function PositivePromptPresetControl({
   }, [open, selected, editingId, groupEditor, busy, isStyle, activeDetailCard, filtered, filtering, kind, query]);
 
   function startCreate(useCurrent: boolean) {
+    rememberListScroll();
     setEditingId("");
     setDraftPrompt(!isStyle && useCurrent ? value : "");
     setDraftNegativePrompt(!isStyle && useCurrent ? negativeValue : "");
@@ -505,6 +533,7 @@ export function PositivePromptPresetControl({
   }
 
   function startEdit(preset: ManagedPreset) {
+    rememberListScroll();
     setEditingId(preset.id);
     setDraftName(preset.name);
     setDraftPrompt(preset.prompt);
@@ -513,6 +542,31 @@ export function PositivePromptPresetControl({
     setDraftCharCaptions(preset.charCaptions === undefined ? undefined : normalizeCharacterCaptions(preset.charCaptions));
     setDraftGroup(preset.group || "Default");
     setStatus("");
+  }
+
+  function ownsNavigation(expectedId = selectedId) {
+    const current = usePresetManagerNavigation.getState();
+    return current.activeManagerId === titleId && current.tabs[kind].selectedId === expectedId;
+  }
+
+  function revealGroupMove(source: string, target: string) {
+    setExpandedGroups(previous => {
+      const next = new Set(previous);
+      next.delete(source);
+      next.add(target);
+      return next;
+    });
+    setFilteredGroupExpansion(previous => new Map(previous).set(source, false).set(target, true));
+  }
+
+  function selectSavedPreset(preset: ManagedPreset) {
+    // A successful save should show its result even if a rename or a new
+    // unrated preset no longer matches the criteria used before editing.
+    if (!matchesFilters(preset)) {
+      navigation.setQuery(kind, "");
+      if (isStyle) navigation.setStyleFilters(usePresetManagerNavigation.getInitialState().styleFilters);
+    }
+    navigation.select(kind, preset.id, { reveal: true });
   }
 
   async function saveDraft() {
@@ -536,7 +590,7 @@ export function PositivePromptPresetControl({
         && (!isStyle || (preset.group || "Default") === draftGroup)
         && samePositivePromptPreset(preset, { name: requestedName, prompt, negativePrompt, stylePrompt, ...characterFields }));
       if (duplicate) {
-        setSelectedId(duplicate.id);
+        selectSavedPreset(duplicate);
         setEditingId(null);
         setStatus(text.duplicate);
         return;
@@ -566,10 +620,20 @@ export function PositivePromptPresetControl({
         }, ...presets];
       }
       await persist(next);
-      setSelectedId(id);
+      if (ownsNavigation()) {
+        const saved = next.find(preset => preset.id === id)!;
+        if (isStyle) {
+          const source = selected?.group || "Default";
+          if (editingId && source !== draftGroup) revealGroupMove(source, draftGroup);
+          else {
+            setExpandedGroups(previous => new Set(previous).add(draftGroup));
+            setFilteredGroupExpansion(previous => new Map(previous).set(draftGroup, true));
+          }
+        }
+        selectSavedPreset(saved);
+      }
       setEditingId(null);
       setStatus("");
-      if (isStyle) setExpandedGroups(previous => new Set(previous).add(draftGroup));
     } catch (error) {
       setStatus(String(error));
     } finally {
@@ -587,7 +651,7 @@ export function PositivePromptPresetControl({
       if (isStyle) await window.naiDesktop.deletePresetGallery(storageId(preset.id));
       const next = presets.filter((item) => item.id !== preset.id);
       await persist(next);
-      setSelectedId(next[0]?.id ?? "");
+      if (usePresetManagerNavigation.getState().tabs[kind].selectedId === preset.id) navigation.clearSelection(kind);
       setEditingId(null);
       setStatus(text.deleted);
       setToast(text.deleted);
@@ -670,7 +734,7 @@ export function PositivePromptPresetControl({
 
   function applyPreset(preset: PositivePromptPreset) {
     if (!isStyle) onApply(preset.prompt, preset.negativePrompt ?? "");
-    if (!isStyle && includeCharacters && preset.charCaptions !== undefined) setCharCaptions(preset.charCaptions);
+    if (!isStyle && includeCharacters) setCharCaptions(preset.charCaptions ?? []);
     if (isStyle || replaceStyle) {
       const stylePrompt = preset.stylePrompt ?? "";
       setParam("stylePrompt", isStyle ? stripStylePresetCommentLines(stylePrompt) : stylePrompt);
@@ -696,12 +760,25 @@ export function PositivePromptPresetControl({
         await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.map(group => group === original ? name : group));
       }
       await refreshSettings();
-      setExpandedGroups(previous => {
-        const next = new Set(previous);
-        if (original) next.delete(original);
-        next.add(name);
-        return next;
-      });
+      if (ownsNavigation()) {
+        setExpandedGroups(previous => {
+          const next = new Set(previous);
+          if (original) {
+            const expanded = next.delete(original);
+            if (expanded) next.add(name);
+          } else next.add(name);
+          return next;
+        });
+        setFilteredGroupExpansion(previous => {
+          const next = new Map(previous);
+          if (original) {
+            const expanded = next.get(original);
+            next.delete(original);
+            if (expanded !== undefined) next.set(name, expanded);
+          } else next.set(name, true);
+          return next;
+        });
+      }
       setGroupEditor(null); setStatus("");
     } catch (error) { setStatus(String(error)); }
     finally { setBusy(false); }
@@ -714,22 +791,38 @@ export function PositivePromptPresetControl({
       await persist(presets.map(preset => preset.group === group ? { ...preset, group: "Default" } : preset));
       await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.filter(item => item !== group));
       await refreshSettings();
-      setExpandedGroups(previous => {
-        const next = new Set(previous);
-        next.delete(group);
-        next.add("Default");
-        return next;
-      });
+      if (ownsNavigation()) {
+        setExpandedGroups(previous => {
+          const next = new Set(previous);
+          next.delete(group);
+          next.add("Default");
+          return next;
+        });
+        setFilteredGroupExpansion(previous => {
+          const next = new Map(previous);
+          next.delete(group);
+          next.set("Default", true);
+          return next;
+        });
+        if (selected?.group === group) navigation.requestReveal(kind, selected.id);
+      }
     } catch (error) { setStatus(String(error)); }
     finally { setBusy(false); }
   }
 
   async function movePreset(preset: ManagedPreset, group: string) {
+    if (group === (preset.group || "Default")) return;
     setBusy(true);
-    try { await persist(presets.map(item => item.id === preset.id ? { ...item, group } : item)); }
+    try {
+      await persist(presets.map(item => item.id === preset.id ? { ...item, group } : item));
+      if (ownsNavigation(preset.id)) {
+        revealGroupMove(preset.group || "Default", group);
+        navigation.requestReveal(kind, preset.id);
+      }
+      setStatus("");
+    }
     catch (error) { setStatus(String(error)); }
     finally { setBusy(false); }
-    setExpandedGroups(previous => new Set(previous).add(group));
   }
 
   async function updateRating(preset: ManagedPreset, dimension: StylePresetRatingDimension, rating: number) {
@@ -806,8 +899,7 @@ export function PositivePromptPresetControl({
     onPointerDown={event => presetDrag.begin(event, preset.id, isStyle ? preset.group || "Default" : "", preset.name || text.unnamed)}
     key={preset.id} disabled={busy} onClick={event => {
       if (presetDrag.consumeClick(event.detail)) return;
-      if (query.trim()) pendingSearchSelectionsRef.current[kind] = preset.id;
-      setSelectedId(preset.id);
+      navigation.select(kind, preset.id);
       setStatus("");
     }}>
     {!isStyle && <span className="positive-preset-list-image">{preset.previewImages?.[0] ? <img src={preset.previewImages[0].fileUrl} alt="" loading="lazy" draggable={false} /> : <Icon name="template" />}</span>}
@@ -830,12 +922,12 @@ export function PositivePromptPresetControl({
       className={variant === "toolbar" ? "prompt-tool-btn" : "btn btn-secondary positive-preset-field-trigger"}
       aria-haspopup="dialog"
       onClick={() => {
+        rememberListScroll();
         setOpen(true);
         setReplaceStyle(false);
         setKind(initialTab);
-        setSelectedId(kind === initialTab ? selectedId : tabSelections[initialTab] ?? "");
         setEditingId(null);
-        setQuery("");
+        navigation.setQuery(initialTab, "");
         setGroupEditor(null);
         setStatus("");
       }}
@@ -891,29 +983,29 @@ export function PositivePromptPresetControl({
                 {isStyle && <div className="preset-manager-rating-filter">
                   <Icon name="star" />
                   <SelectMenuCompat className="preset-manager-rating-comparison" aria-label={`${ratingFilterText.stars} · ${ratingFilterText.comparison}`}
-                    value={ratingComparison} onChange={event => setRatingComparison(event.target.value as RatingComparison)}>
+                    value={ratingComparison} onChange={event => setStyleFilters({ ratingComparison: event.target.value as RatingComparison })}>
                     {(["=", "≥", "≤"] as const).map(comparison => <option key={comparison} value={comparison}>{comparison}</option>)}
                   </SelectMenuCompat>
                   <SelectMenuCompat className="preset-manager-rating-value" aria-label={`${ratingFilterText.stars} · ${ratingFilterText.rating}`}
-                    value={ratingFilter} onChange={event => setRatingFilter(event.target.value)}>
+                    value={ratingFilter} onChange={event => setStyleFilters({ ratingFilter: event.target.value })}>
                     {["3", "2", "1", "0"].map(rating => <option key={rating} value={rating}>{rating}</option>)}
                   </SelectMenuCompat>
                   <MdOutlineDarkMode className="ui-icon" aria-hidden="true" />
                   <SelectMenuCompat className="preset-manager-aesthetic-comparison" aria-label={`${ratingFilterText.moons} · ${ratingFilterText.comparison}`}
-                    value={aestheticComparison} onChange={event => setAestheticComparison(event.target.value as RatingComparison)}>
+                    value={aestheticComparison} onChange={event => setStyleFilters({ aestheticComparison: event.target.value as RatingComparison })}>
                     {(["=", "≥", "≤"] as const).map(comparison => <option key={comparison} value={comparison}>{comparison}</option>)}
                   </SelectMenuCompat>
                   <SelectMenuCompat className="preset-manager-aesthetic-value" aria-label={`${ratingFilterText.moons} · ${ratingFilterText.rating}`}
-                    value={aestheticFilter} onChange={event => setAestheticFilter(event.target.value)}>
+                    value={aestheticFilter} onChange={event => setStyleFilters({ aestheticFilter: event.target.value })}>
                     {["3", "2", "1", "0"].map(rating => <option key={rating} value={rating}>{rating}</option>)}
                   </SelectMenuCompat>
                   <MdOutlineWbSunny className="ui-icon" aria-hidden="true" />
                   <SelectMenuCompat className="preset-manager-sun-comparison" aria-label={`${ratingFilterText.suns} · ${ratingFilterText.comparison}`}
-                    value={sunComparison} onChange={event => setSunComparison(event.target.value as RatingComparison)}>
+                    value={sunComparison} onChange={event => setStyleFilters({ sunComparison: event.target.value as RatingComparison })}>
                     {(["=", "≥", "≤"] as const).map(comparison => <option key={comparison} value={comparison}>{comparison}</option>)}
                   </SelectMenuCompat>
                   <SelectMenuCompat className="preset-manager-sun-value" aria-label={`${ratingFilterText.suns} · ${ratingFilterText.rating}`}
-                    value={sunFilter} onChange={event => setSunFilter(event.target.value)}>
+                    value={sunFilter} onChange={event => setStyleFilters({ sunFilter: event.target.value })}>
                     {["3", "2", "1", "0"].map(rating => <option key={rating} value={rating}>{rating}</option>)}
                   </SelectMenuCompat>
                 </div>}
@@ -925,7 +1017,7 @@ export function PositivePromptPresetControl({
                 key={kind}
                 ref={presetListRef}
                 className="positive-preset-list"
-                onScroll={event => { listScrollPositions.current[kind] = event.currentTarget.scrollTop; }}
+                onScroll={() => rememberListScroll()}
                 aria-label={isStyle ? manager.style : manager.prompt}
               >
                 {isStyle ? <>
@@ -1016,7 +1108,7 @@ export function PositivePromptPresetControl({
                     <Button type="button" variant="primary" disabled={busy || localCharacterOnlyPreset} className="positive-preset-apply" onClick={() => applyPreset(selected)}><Icon name="swap" />{isStyle ? manager.applyStyle : manager.applyPrompt}</Button>
                   </footer>
                   {status && <p className="positive-preset-status" role="status">{status}</p>}
-                </> : <div className="positive-preset-detail-empty"><Icon name={isStyle ? "palette" : "template"} /><strong>{isStyle ? manager.empty : text.empty}</strong><span>{text.emptyHint}</span>{status && <p role="status">{status}</p>}</div>}
+                </> : <div className="positive-preset-detail-empty"><Icon name={isStyle ? "palette" : "template"} /><strong>{presets.length ? SELECT_PRESET_TEXT[language] : isStyle ? manager.empty : text.empty}</strong>{presets.length === 0 && <span>{text.emptyHint}</span>}{status && <p role="status">{status}</p>}</div>}
               </article>
             </div>
           </>}

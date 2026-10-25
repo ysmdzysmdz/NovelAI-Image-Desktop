@@ -29,7 +29,7 @@ export function normalizePositivePromptPresetCharCaptions(value: unknown): CharC
 }
 
 export function samePositivePromptPresetCharCaptions(left: unknown, right: unknown): boolean {
-  // Absence preserves existing characters on apply; [] explicitly clears them.
+  // Keep legacy absence distinct from an explicit empty snapshot in storage.
   if ((left === undefined) !== (right === undefined)) return false;
   return JSON.stringify(normalizePositivePromptPresetCharCaptions(left))
     === JSON.stringify(normalizePositivePromptPresetCharCaptions(right));

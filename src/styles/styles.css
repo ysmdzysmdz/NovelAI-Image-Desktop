@@ -12595,7 +12595,8 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
   gap: 6px;
   padding: 12px;
   overflow: auto;
-  overscroll-behavior: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
 }

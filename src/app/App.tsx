@@ -2124,7 +2124,7 @@ function AccountAndRunButton({
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
   return (
     <div className="left-footer">
-      {showSeedControl && <SeedModeControl />}
+      {showSeedControl && !isGenerating && <SeedModeControl />}
       {!account.hasToken ? (
         <Button variant="primary" className="full" onClick={openSettings}>
           <IconText icon={<Icon name="key" />}>{t("account.setupFirst")}</IconText>

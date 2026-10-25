@@ -25,6 +25,7 @@ if (!process.versions.electron) {
             import { EditorView } from '@codemirror/view';
             import { PositivePromptPresetControl } from '${projectRoot}/src/features/presets/PositivePromptPresets.tsx';
             import { useAppStore } from '${projectRoot}/src/app/store.ts';
+            import { usePresetManagerNavigation } from '${projectRoot}/src/features/presets/preset-manager-navigation.ts';
             import { DEFAULT_PARAMS } from '${projectRoot}/src/shared/types.ts';
 
             let settings;
@@ -65,6 +66,7 @@ if (!process.versions.electron) {
               mode=nextMode;
               localApplied=undefined;
               flushSync(()=>{
+                usePresetManagerNavigation.setState(usePresetManagerNavigation.getInitialState(),true);
                 useAppStore.setState({settings,params:{...DEFAULT_PARAMS,positivePrompt:'main positive',negativePrompt:'main negative',stylePrompt:'main style',...params},charCaptions:characters.map((item,index)=>({...item,id:'current-'+index}))});
                 root.render(React.createElement(Fixture));
               });
@@ -91,6 +93,11 @@ if (!process.versions.electron) {
             const name = value => setInput(document.querySelector('.positive-preset-editor-fields > label input'),value);
             const characters = () => serializeCharacters(useAppStore.getState().charCaptions);
             const preset = (patch={}) => ({id:'saved',name:'角色预设',prompt:'saved positive',negativePrompt:'saved negative',stylePrompt:'saved style',createdAt:'2026-10-24T00:00:00Z',previewImages:[],...patch});
+            const selectPreset = async id => {
+              const button=[...document.querySelectorAll('.preset-manager-list-item')].find(item=>item.dataset.presetDragId===id);
+              check(button&&!button.disabled,'Missing enabled preset: '+id);
+              flushSync(()=>button.click());await wait();
+            };
 
             window.runCaptureTest = async () => {
               await reset();await open();click('保存当前提示词');await wait();
@@ -123,11 +130,27 @@ if (!process.versions.electron) {
               check(useAppStore.getState().params.stylePrompt==='main style','Default apply unexpectedly changed style');
               const ids=useAppStore.getState().charCaptions.map(item=>item.id);
               check(ids.every(Boolean)&&new Set(ids).size===ids.length,'Applied characters require unique renderer ids');
-              await reset([preset({charCaptions:[]})]);await open();click('应用提示词预设');await wait();
-              check(useAppStore.getState().charCaptions.length===0,'Explicitly empty character list did not clear current characters');
-              await reset([preset()]);await open();click('应用提示词预设');await wait();
-              same(characters(),originalCharacters,'Legacy preset without characters changed existing characters');
-              return 'PASS: preset application replaces characters and creates unique ids; explicit empty list clears characters; legacy preset preserves existing characters';
+              for(const replaceStyle of [false,true]){
+                for(const characterFields of [{},{charCaptions:[]}]){
+                  const empty=preset(characterFields);
+                  await reset([window.capturedPreset,empty],[]);await open();click('应用提示词预设');await wait();
+                  same(characters(),originalCharacters,'Character preset did not restore characters before switching presets');
+                  await open();await selectPreset(empty.id);
+                  if(replaceStyle){
+                    flushSync(()=>document.querySelector('.preset-manager-replace-style').click());await wait();
+                  }
+                  click('应用提示词预设');await wait();
+                  same(characters(),[],'Switching to a preset without characters did not clear current characters; replaceStyle='+replaceStyle+'; fields='+JSON.stringify(characterFields));
+                  const state=useAppStore.getState();
+                  check(state.params.positivePrompt===empty.prompt&&state.params.negativePrompt===empty.negativePrompt,'Empty-character preset did not replace base prompts');
+                  check(state.params.stylePrompt===(replaceStyle?empty.stylePrompt:'main style'),'Empty-character preset ignored replace-style setting');
+                  check(state.toast.includes('0 个角色'),'Application notice did not report the empty character list');
+                  await open();await selectPreset(window.capturedPreset.id);
+                  click('应用提示词预设');await wait();
+                  same(characters(),originalCharacters,'Switching back to a character preset did not restore character prompts');
+                }
+              }
+              return 'PASS: switching presets replaces characters with unique ids; missing and empty character lists clear old characters with replace-style on or off; switching back restores characters';
             };
 
             window.runEditingTest = async () => {
@@ -153,7 +176,7 @@ if (!process.versions.electron) {
               check(settings.positivePromptPresets.length===2,'New empty character snapshot was incorrectly deduplicated with a legacy preset');
               const snapshot=settings.positivePromptPresets.find(item=>Array.isArray(item.charCaptions));
               check(snapshot&&snapshot.charCaptions.length===0,'New whole preset did not store an explicit empty character list');
-              check(settings.positivePromptPresets.find(item=>item.id===legacy.id).charCaptions===undefined,'Saving a new whole preset changed legacy semantics');
+              check(settings.positivePromptPresets.find(item=>item.id===legacy.id).charCaptions===undefined,'Saving a new whole preset changed the stored legacy preset');
               flushSync(()=>useAppStore.setState({charCaptions:originalCharacters.map((item,index)=>({...item,id:'replacement-'+index}))}));
               click('应用提示词预设');await wait();
               check(useAppStore.getState().charCaptions.length===0,'New empty character snapshot did not clear existing characters when applied');
@@ -206,6 +229,12 @@ if (!process.versions.electron) {
               same(characters(),originalCharacters,'Local control changed global characters');
               await open();click('保存当前提示词');await wait();name('局部预设');click('保存');await wait();
               check(!settings.positivePromptPresets[0].charCaptions?.length,'Local control captured unrelated global characters');
+              for(const characterFields of [{},{charCaptions:[]}]){
+                await reset([preset(characterFields)],originalCharacters,{},'local');await open();
+                click('应用提示词预设');await wait();
+                check(localApplied?.positive==='saved positive'&&localApplied?.negative==='saved negative','Local control failed to apply preset without characters');
+                same(characters(),originalCharacters,'Local preset without characters cleared global characters');
+              }
               await reset([preset({prompt:'',negativePrompt:'',charCaptions:originalCharacters})],originalCharacters,{},'local');await open();
               const apply=document.querySelector('.positive-preset-apply');
               check(apply&&apply.disabled,'Local character-only preset must disable application to avoid clearing local text');
@@ -214,6 +243,17 @@ if (!process.versions.electron) {
               check(localApplied===undefined,'Disabled local character-only preset unexpectedly applied empty text');
               same(characters(),originalCharacters,'Disabled local character-only preset changed global characters');
               return 'PASS: local prompt control applies its texts, excludes global character data and disables character-only preset application';
+            };
+
+            window.runStyleIsolationTest = async () => {
+              await reset();
+              settings={...settings,stylePromptPresets:[{id:'style',name:'风格测试',prompt:'new style',group:'Default',createdAt:'2026-10-24T00:00:00Z'}]};
+              flushSync(()=>useAppStore.setState({settings}));await open();
+              click('风格预设',document.querySelector('.preset-manager-tabs'));await wait();click('应用风格');await wait();
+              same(characters(),originalCharacters,'Applying a style preset cleared global characters');
+              const params=useAppStore.getState().params;
+              check(params.positivePrompt==='main positive'&&params.negativePrompt==='main negative'&&params.stylePrompt==='new style','Style preset application changed unrelated base prompts');
+              return 'PASS: style preset application preserves character and base prompts';
             };
 
             window.showCharactersForScreenshot = async (editing) => {
@@ -250,7 +290,7 @@ if (!process.versions.electron) {
       await window.loadFile(process.argv[2]);
       await window.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
       await window.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/features/presets/preset-character-prompts.css'), 'utf8'));
-      for (const test of ['runCaptureTest', 'runApplyTest', 'runEditingTest', 'runEmptySnapshotDuplicateTest', 'runCharacterOnlyTest', 'runManualCharacterTest', 'runLocalIsolationTest']) {
+      for (const test of ['runCaptureTest', 'runApplyTest', 'runEditingTest', 'runEmptySnapshotDuplicateTest', 'runCharacterOnlyTest', 'runManualCharacterTest', 'runLocalIsolationTest', 'runStyleIsolationTest']) {
         console.log(await window.webContents.executeJavaScript('window.' + test + '().catch(error=>{throw new Error(error.stack);})'));
       }
       if (process.argv.includes('--screenshots')) {

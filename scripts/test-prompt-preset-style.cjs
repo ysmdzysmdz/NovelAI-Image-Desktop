@@ -20,6 +20,7 @@ if (!process.versions.electron) {
           import { EditorView } from '@codemirror/view';
           import { PositivePromptPresetControl } from '${root}/src/features/presets/PositivePromptPresets.tsx';
           import { useAppStore } from '${root}/src/app/store.ts';
+          import { usePresetManagerNavigation } from '${root}/src/features/presets/preset-manager-navigation.ts';
           import { DEFAULT_PARAMS } from '${root}/src/shared/types.ts';
           let settings = {language:'zh-CN',positivePromptPresets:[],stylePromptPresetGroups:['Default','画师风格','特殊词'],stylePromptPresets:[
             {id:'style-1',name:'柔和插画',prompt:'// style note\\n// another note\\nsoft lighting, pastel colors',group:'画师风格',createdAt:'2026-09-30T00:00:00Z',previewImages:[]},
@@ -54,8 +55,12 @@ if (!process.versions.electron) {
           flushSync(()=>root.render(React.createElement(Fixture)));
           const wait=()=>new Promise(resolve=>setTimeout(resolve,30));
           const check=(ok,message)=>{if(!ok)throw new Error(message);};
+          // Replacing a whole fixture library starts fresh navigation without closing its mounted manager.
+          const resetNavigation=()=>usePresetManagerNavigation.setState({...usePresetManagerNavigation.getInitialState(),activeManagerId:usePresetManagerNavigation.getState().activeManagerId},true);
           const click=text=>{
-            const button=[...document.querySelectorAll('button')].find(button=>button.textContent.trim()===text);
+            const dialog=document.querySelector('.preset-manager-modal');
+            const button=[...(dialog??document).querySelectorAll('button')].find(button=>button.textContent.trim()===text)
+              ?? [...document.querySelectorAll('button')].find(button=>button.textContent.trim()===text);
             check(button&&!button.disabled,'Missing/enabled button: '+text);
             flushSync(()=>button.click());
           };
@@ -113,7 +118,7 @@ if (!process.versions.electron) {
           window.runLegacyTest=async()=>{
             window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
             settings={...settings,positivePromptPresets:[{id:'legacy',name:'Legacy',prompt:'old positive',negativePrompt:'old negative',createdAt:'2026-09-30T00:00:00Z',previewImages:[]}]};
-            flushSync(()=>useAppStore.setState({settings}));click('提示词预设');await wait();
+            flushSync(()=>{resetNavigation();useAppStore.setState({settings});});click('提示词预设');await wait();
             check(document.querySelector('[role="switch"]').getAttribute('aria-checked')==='false','Reopening must default replace-style off');
             click('应用提示词预设');await wait();
             check(useAppStore.getState().params.stylePrompt==='manual style','Unchecked legacy preset cleared style');
@@ -319,6 +324,8 @@ if (!process.versions.electron) {
             return 'PASS: hover, mouse movement, focus and visibility changes preserve displayed and saved ratings; three stars, moons and suns persist independently, clear, isolate presets, survive reopen, and report save failures; group state and CRUD; style apply; reference images; prompt tab isolation';
           };
           window.runRatingFilterTests=async()=>{
+            // Isolate the rating matrix from source folders intentionally collapsed by earlier move tests.
+            flushSync(()=>usePresetManagerNavigation.getState().setExpandedGroups(settings.stylePromptPresetGroups));
             const choose=async(selector,value,expectedOptions)=>{
               const trigger=document.querySelector(selector);
               check(trigger,'Missing rating filter: '+selector);
@@ -337,7 +344,7 @@ if (!process.versions.electron) {
             const names=()=>[...document.querySelectorAll('.preset-manager-list-item .positive-preset-list-copy strong')].map(item=>item.textContent).sort();
             const expectedNames=presets=>presets.map(preset=>preset.name).sort();
             const expectResults=presets=>{
-              check(JSON.stringify(names())===JSON.stringify(expectedNames(presets)),'Rating filter returned incorrect presets: '+JSON.stringify(names()));
+              check(JSON.stringify(names())===JSON.stringify(expectedNames(presets)),'Rating filter returned incorrect presets: '+JSON.stringify(names())+'; expected='+JSON.stringify(expectedNames(presets))+'; criteria='+JSON.stringify(usePresetManagerNavigation.getState().styleFilters));
               for(const folder of document.querySelectorAll('.preset-manager-folder')){
                 const label=folder.querySelector('header strong').textContent;
                 const group=label==='默认分组'?'Default':label;
@@ -448,7 +455,7 @@ if (!process.versions.electron) {
             flushSync(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));await wait();
             const makePreset=(id,group)=>({id,name:id,prompt:'prompt '+id,group,createdAt:'2026-10-23T00:00:00Z',previewImages:[]});
             settings={...settings,stylePromptPresetGroups:['Default','Other'],stylePromptPresets:[makePreset('s-a','Default'),makePreset('s-b','Default'),makePreset('s-c','Default'),makePreset('other','Other')],positivePromptPresets:[makePreset('p-a'),makePreset('hidden'),makePreset('p-b'),makePreset('p-c')]};
-            flushSync(()=>useAppStore.setState({settings}));await wait();
+            flushSync(()=>{resetNavigation();useAppStore.setState({settings});});await wait();
             click('提示词预设');await wait();
             const tab=async text=>{flushSync(()=>[...document.querySelectorAll('.preset-manager-tabs [role="tab"]')].find(button=>button.textContent===text).click());await wait();};
             const item=id=>document.querySelector('[data-preset-drag-id="'+id+'"]');
@@ -521,7 +528,7 @@ if (!process.versions.electron) {
             const makePreset=(id,group)=>({id,name:id,prompt:id,group,createdAt:'2026-10-23T00:00:00Z',previewImages:[]});
             const members=[makePreset('default-item','Default'),makePreset('custom-a','Custom'),makePreset('custom-b','Custom'),makePreset('other-item','Other')];
             settings={...settings,stylePromptPresetGroups:['Default','Custom','Empty','Other'],stylePromptPresets:members};
-            flushSync(()=>useAppStore.setState({settings}));await wait();click('风格预设');await wait();
+            flushSync(()=>{resetNavigation();useAppStore.setState({settings});});await wait();click('风格预设');await wait();
             const folders=()=>[...document.querySelectorAll('.preset-manager-folder')];
             const folder=id=>folders().find(node=>node.dataset.presetDragId===id);
             const header=id=>folder(id).querySelector('header > button');
@@ -588,7 +595,7 @@ if (!process.versions.electron) {
           };
           window.prepareNativePresetDrag=async()=>{
             settings={...settings,positivePromptPresets:['native-a','native-b','native-c'].map(id=>({id,name:id,prompt:id,createdAt:'2026-10-23T00:00:00Z',previewImages:[]}))};
-            flushSync(()=>useAppStore.setState({settings}));await wait();
+            flushSync(()=>{resetNavigation();useAppStore.setState({settings});});await wait();
             document.querySelector('.positive-preset-list').scrollTop=0;
             const point=(id,after)=>{const r=document.querySelector('[data-preset-drag-id="'+id+'"]').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(after?r.bottom-5:r.top+10)};};
             window.checkNativePresetDrag=()=>{
@@ -605,7 +612,7 @@ if (!process.versions.electron) {
               ...Array.from({length:40},(_,index)=>makePreset('nsfw-'+index,'Other artist '+index,'画风Nsfw')),
               ...Array.from({length:90},(_,index)=>makePreset('sfw-'+index,index===75?'artist:j.k.':index===76?'artist:j.k.next':'SFW artist '+index,'画风sfw'))
             ],positivePromptPresets:Array.from({length:80},(_,index)=>makePreset('prompt-'+index,index===70?'Search prompt target':'Prompt '+index))};
-            flushSync(()=>useAppStore.setState({settings}));await wait();
+            flushSync(()=>{resetNavigation();useAppStore.setState({settings});});await wait();
             const search=()=>document.querySelector('.positive-preset-toolbar input');
             const groupHeader=name=>[...document.querySelectorAll('.preset-manager-folder > header > button')].find(button=>button.querySelector('strong').textContent===name);
             const groupExpanded=name=>groupHeader(name).getAttribute('aria-expanded')==='true';
@@ -615,7 +622,7 @@ if (!process.versions.electron) {
               const item=list.querySelector('.preset-manager-list-item.active');
               check(item&&item.querySelector('strong').textContent===name,'Selected search result is missing after restoring the full list');
               const outer=list.getBoundingClientRect(),inner=item.getBoundingClientRect();
-              check(inner.top>=outer.top-1&&inner.bottom<=outer.bottom+1,'Selected search result is outside the list viewport: '+name);
+              check(inner.top>=outer.top-1&&inner.bottom<=outer.bottom+1,'Selected search result is outside the list viewport: '+name+'; scroll='+list.scrollTop+'; item='+JSON.stringify({top:inner.top,bottom:inner.bottom})+'; viewport='+JSON.stringify({top:outer.top,bottom:outer.bottom})+'; navigation='+JSON.stringify(usePresetManagerNavigation.getState().tabs.style));
               check(list.scrollTop>0,'Long preset list did not scroll to the selected result');
               check(search().value==='','Search was not cleared');
             };
