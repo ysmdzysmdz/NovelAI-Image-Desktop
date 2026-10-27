@@ -59,7 +59,12 @@ if (!process.versions.electron) {
             );}
             flushSync(()=>root.render(React.createElement(Fixture)));
             const modal=()=>document.querySelector('.preset-manager-modal');
-            const click=(text,scope=modal()||document)=>{const button=[...scope.querySelectorAll('button')].find(button=>button.textContent.trim()===text);check(button&&!button.disabled,'Missing enabled button: '+text);flushSync(()=>button.click());};
+            const click=(text,scope=modal()||document)=>{
+              if(['编辑','删除'].includes(text)) {
+                flushSync(()=>document.querySelector('.preset-manager-list-item.active').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:250})));
+                scope=document.querySelector('.preset-context-menu');
+              }
+              const button=[...scope.querySelectorAll('button')].find(button=>button.textContent.trim()===text);check(button&&!button.disabled,'Missing enabled button: '+text);flushSync(()=>button.click());};
             const open=async kind=>{click(kind==='style'?'风格预设':'提示词预设',document.querySelector('#'+kind+'-entry'));await wait();};
             const close=async()=>{flushSync(()=>modal().querySelector('button[aria-label="关闭"]').click());await wait();};
             const tab=async kind=>{click(kind==='style'?'风格预设':'提示词预设',modal().querySelector('.preset-manager-tabs'));await wait();};

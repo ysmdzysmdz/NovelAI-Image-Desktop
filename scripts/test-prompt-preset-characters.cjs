@@ -73,6 +73,10 @@ if (!process.versions.electron) {
               await wait();
             };
             const click = (text, scope=document) => {
+              if(text==='编辑') {
+                flushSync(()=>document.querySelector('.preset-manager-list-item.active').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:250})));
+                scope=document.querySelector('.preset-context-menu');
+              }
               const button=[...scope.querySelectorAll('button')].find(item=>item.textContent.trim()===text);
               check(button&&!button.disabled,'Missing enabled button: '+text);
               flushSync(()=>button.click());

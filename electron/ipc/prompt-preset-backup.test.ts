@@ -38,6 +38,27 @@ async function restore(file: string) {
   return result;
 }
 
+it("keeps name-only copies and their insertion order across restart", async () => {
+  const store = await import("./store");
+  const copy = preset({ id: "copy", prompt: "", negativePrompt: "", stylePrompt: "" });
+  store.setSetting("positivePromptPresets", [preset(), copy, preset({ id: "next", name: "Next" })]);
+  vi.resetModules();
+  const restarted = await import("./store");
+  expect(restarted.getSettings().positivePromptPresets.map(item => item.id)).toEqual(["scene", "copy", "next"]);
+  expect(restarted.getSettings().positivePromptPresets[1]).toMatchObject(copy);
+});
+
+it("restores name-only copies from a backup", async () => {
+  const store = await import("./store");
+  const copy = preset({ id: "copy", prompt: "", negativePrompt: "", stylePrompt: "" });
+  store.setSetting("positivePromptPresets", [copy]);
+  const { result } = await exported();
+  store.setSetting("positivePromptPresets", []);
+  await restore(result.path!);
+  expect(store.getSettings().positivePromptPresets).toHaveLength(1);
+  expect(store.getSettings().positivePromptPresets[0]).toMatchObject(copy);
+});
+
 it("normalizes old/invalid styles to empty, retains style-only presets, and persists edits across restart", async () => {
   fs.writeFileSync(path.join(env.root, "novelai-image-desktop.json"), JSON.stringify({ settings: {
     positivePromptPresets: [preset({ stylePrompt: undefined }), preset({ id: "style-only", prompt: "", negativePrompt: "" }),

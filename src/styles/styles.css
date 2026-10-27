@@ -13682,6 +13682,7 @@ details > summary:hover > svg { color: var(--accent); }
 .output-image-menu button:hover:not(:disabled),
 .output-image-menu button:focus-visible { background: var(--bg-hover); outline: none; }
 .output-image-menu button:disabled { color: var(--text-muted); cursor: default; opacity: .55; }
+.preset-context-menu { z-index: calc(var(--z-overlay-top) + 1); }
 .output-rename-backdrop { position: fixed; inset: 0; z-index: var(--z-overlay); background: #0008; display: grid; place-items: center; }
 .output-rename-dialog { width: min(420px, 90vw); display: grid; gap: 16px; padding: 24px; background: var(--bg-panel); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .output-rename-dialog input { width: 100%; padding: 10px; }

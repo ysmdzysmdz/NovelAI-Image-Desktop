@@ -30,6 +30,7 @@ import { useAppStore } from "../../app/store";
 import { StylePresetRating, type StylePresetRatingDimension } from "./StylePresetRating";
 import { PresetGalleryCard } from "./PresetGalleryCard";
 import { PresetImageRow } from "./PresetImageRow";
+import { PresetContextMenu } from "./PresetContextMenu";
 import { presetGalleryText } from "../../shared/preset-gallery";
 import { normalizeStylePresetRatings } from "../../shared/style-preset-rating";
 import { movePreset as reorderPreset } from "./preset-order";
@@ -80,6 +81,15 @@ const SELECT_PRESET_TEXT: Record<AppLanguage, string> = {
   "en-US": "Select a preset on the left",
   "ja-JP": "左側のプリセットを選択してください",
   "ko-KR": "왼쪽에서 프리셋을 선택하세요",
+};
+
+const COPY_PRESET_TEXT: Record<AppLanguage, string> = {
+  "zh-CN": "复制预设", "zh-TW": "複製預設", "en-US": "Copy preset",
+  "ja-JP": "プリセットを複製", "ko-KR": "프리셋 복제",
+};
+const USE_CURRENT_STYLE_TEXT: Record<AppLanguage, string> = {
+  "zh-CN": "使用当前风格", "zh-TW": "使用目前風格", "en-US": "Use current style",
+  "ja-JP": "現在のスタイルを使用", "ko-KR": "현재 스타일 사용",
 };
 
 type PresetText = {
@@ -267,6 +277,9 @@ export function PositivePromptPresetControl({
   const setQuery = (value: string) => { rememberListScroll(); navigation.setQuery(kind, value); };
   const setStyleFilters = (patch: Partial<StylePresetFilters>) => { rememberListScroll(); navigation.setStyleFilters(patch); };
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ id: string; kind: PresetKind; x: number; y: number } | null>(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+  useEffect(closeContextMenu, [open, kind, editingId, closeContextMenu]);
   const [draftName, setDraftName] = useState("");
   const [draftPrompt, setDraftPrompt] = useState("");
   const [draftNegativePrompt, setDraftNegativePrompt] = useState("");
@@ -533,6 +546,7 @@ export function PositivePromptPresetControl({
   }
 
   function startEdit(preset: ManagedPreset) {
+    navigation.select(kind, preset.id);
     rememberListScroll();
     setEditingId(preset.id);
     setDraftName(preset.name);
@@ -595,7 +609,8 @@ export function PositivePromptPresetControl({
         setStatus(text.duplicate);
         return;
       }
-      const name = uniquePositivePromptPresetName(
+      const name = editingId && presets.find(preset => preset.id === editingId)?.name === requestedName
+        ? requestedName : uniquePositivePromptPresetName(
         presets,
         requestedName,
         editingId || "",
@@ -639,6 +654,27 @@ export function PositivePromptPresetControl({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function copyPreset(id: string) {
+    if (busy) return;
+    const index = presets.findIndex(preset => preset.id === id);
+    if (index < 0) return;
+    const source = presets[index];
+    const copy: ManagedPreset = {
+      id: randomId(), name: source.name, prompt: "", negativePrompt: "", stylePrompt: "",
+      createdAt: new Date().toISOString(), previewImages: [],
+      ...(isStyle ? { group: source.group || "Default", rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 as const } : {}),
+    };
+    const next = [...presets];
+    next.splice(index + 1, 0, copy);
+    setBusy(true);
+    setStatus("");
+    try {
+      await persist(next);
+      if (ownsNavigation()) selectSavedPreset(copy);
+    } catch (error) { setStatus(String(error)); }
+    finally { setBusy(false); }
   }
 
   async function deletePreset(preset: PositivePromptPreset) {
@@ -896,6 +932,10 @@ export function PositivePromptPresetControl({
     data-preset-drag-id={preset.id} data-preset-drag-group={isStyle ? preset.group || "Default" : ""}
     draggable={false}
     onDragStart={event => event.preventDefault()}
+    onContextMenu={event => {
+      event.preventDefault(); event.stopPropagation();
+      if (!busy) setContextMenu({ id: preset.id, kind, x: event.clientX, y: event.clientY });
+    }}
     onPointerDown={event => presetDrag.begin(event, preset.id, isStyle ? preset.group || "Default" : "", preset.name || text.unnamed)}
     key={preset.id} disabled={busy} onClick={event => {
       if (presetDrag.consumeClick(event.detail)) return;
@@ -917,6 +957,18 @@ export function PositivePromptPresetControl({
   </button>;
 
   return <>
+    {open && editingId === null && contextMenu?.kind === kind && presets.some(preset => preset.id === contextMenu.id) && <PresetContextMenu
+      key={`${kind}:${contextMenu.id}`} x={contextMenu.x} y={contextMenu.y}
+      name={presets.find(preset => preset.id === contextMenu.id)!.name}
+      onClose={closeContextMenu} items={[
+        { label: text.edit, onClick: () => startEdit(presets.find(preset => preset.id === contextMenu.id)!) },
+        { label: text.remove, onClick: () => void deletePreset(presets.find(preset => preset.id === contextMenu.id)!) },
+        { label: COPY_PRESET_TEXT[language], onClick: () => void copyPreset(contextMenu.id) },
+        { label: USE_CURRENT_STYLE_TEXT[language], onClick: () => {
+          startEdit(presets.find(preset => preset.id === contextMenu.id)!);
+          setDraftStylePrompt(currentStylePrompt);
+        } },
+      ]} />}
     <button
       type="button"
       className={variant === "toolbar" ? "prompt-tool-btn" : "btn btn-secondary positive-preset-field-trigger"}
@@ -1081,8 +1133,6 @@ export function PositivePromptPresetControl({
                     </div>
                     <div>
                       {isStyle && <label className="preset-manager-move"><span>{manager.group}</span><SelectMenuCompat value={selected.group || "Default"} disabled={busy} onChange={event => void movePreset(selected, event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>}
-                      <Button type="button" variant="secondary" disabled={busy} onClick={() => startEdit(selected)}><Icon name="draw" />{text.edit}</Button>
-                      <Button type="button" variant="ghost" disabled={busy} onClick={() => void deletePreset(selected)}><Icon name="trash" />{text.remove}</Button>
                     </div>
                   </header>
                   <div id={`${cardSwitchId}-panel`} role="tabpanel" aria-labelledby={`${cardSwitchId}-${activeDetailCard}`}

@@ -280,8 +280,8 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
             previewImages,
           };
         })
-        .filter((preset) => preset.id && preset.name && (preset.prompt.trim() || preset.negativePrompt.trim() || preset.stylePrompt.trim()
-          || preset.charCaptions?.some(caption => caption.prompt.trim() || caption.negativePrompt?.trim())))
+        // Name-only copies are valid placeholders in the preset manager.
+        .filter((preset) => preset.id && preset.name)
     : [];
   for (const preset of settings.stylePromptPresets) {
     if (!settings.stylePromptPresetGroups.includes(preset.group)) {

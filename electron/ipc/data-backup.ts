@@ -657,8 +657,8 @@ async function restorePromptPresets(
     const negativePrompt = typeof raw.negativePrompt === "string" ? raw.negativePrompt : "";
     const charCaptions = raw.charCaptions !== undefined
       ? normalizePositivePromptPresetCharCaptions(raw.charCaptions) : undefined;
-    if (!raw.prompt.trim() && !negativePrompt.trim() && !stylePrompt.trim()
-      && !charCaptions?.some(caption => caption.prompt.trim() || caption.negativePrompt?.trim())) continue;
+    // Named placeholders created by Copy preset must survive backup imports.
+    if (!raw.name.trim()) continue;
     const baseName = raw.name.trim().slice(0, 120) || "Imported";
     let target = positivePrompts.find((item) =>
       item.prompt === raw.prompt

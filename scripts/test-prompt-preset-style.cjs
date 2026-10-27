@@ -58,6 +58,9 @@ if (!process.versions.electron) {
           // Replacing a whole fixture library starts fresh navigation without closing its mounted manager.
           const resetNavigation=()=>usePresetManagerNavigation.setState({...usePresetManagerNavigation.getInitialState(),activeManagerId:usePresetManagerNavigation.getState().activeManagerId},true);
           const click=text=>{
+            if(['编辑','删除'].includes(text)&&!document.querySelector('.output-image-menu')) {
+              flushSync(()=>document.querySelector('.preset-manager-list-item.active').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:250})));
+            }
             const dialog=document.querySelector('.preset-manager-modal');
             const button=[...(dialog??document).querySelectorAll('button')].find(button=>button.textContent.trim()===text)
               ?? [...document.querySelectorAll('button')].find(button=>button.textContent.trim()===text);
@@ -70,6 +73,60 @@ if (!process.versions.electron) {
           const setInput=(input,value)=>flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
           const openImageMenu=()=>flushSync(()=>document.querySelector('.positive-preset-large-preview').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:innerWidth-2,clientY:innerHeight-2})));
           const imageAction=async label=>{const button=[...document.querySelectorAll('.output-image-menu button')].find(button=>button.textContent===label);check(button,'Missing image action: '+label);flushSync(()=>button.click());await wait();};
+          window.runCopyTests=async()=>{
+            const original={id:'copy-source',name:'同名预设',prompt:'source prompt',negativePrompt:'negative',stylePrompt:'style',charCaptions:[{prompt:'character',negativePrompt:'bad',x:0,y:1,useCoords:true}],createdAt:'2026-09-30T00:00:00Z',previewImages:[image()]};
+            settings={...settings,positivePromptPresets:[original,{...original,id:'copy-next',name:'Next'}],stylePromptPresets:[{...original,group:'画师风格',rating:3,aestheticRating:2,sunRating:1,ratingVersion:2},{...original,id:'style-next',name:'Next',group:'画师风格'}]};
+            flushSync(()=>useAppStore.setState({settings}));resetNavigation();await wait();
+            click('风格预设');await wait();
+            for(const kind of ['style','prompt']) {
+              if(kind==='prompt'){click('提示词预设');await wait();}
+              const openMenu=()=>flushSync(()=>document.querySelector('[data-preset-drag-id="copy-source"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:window.innerWidth-2,clientY:window.innerHeight-2})));
+              openMenu();await wait();
+              let menu=document.querySelector('.preset-context-menu');check(menu,'Context menu missing');
+              check([...menu.querySelectorAll('button')].map(button=>button.textContent).join('|')==='编辑|删除|复制预设|使用当前风格','Wrong preset menu order');
+              check(![...document.querySelectorAll('.preset-manager-detail-content > header button')].some(button=>['编辑','删除'].includes(button.textContent.trim())),'Old detail actions still visible');
+              flushSync(()=>menu.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true})));
+              check(document.activeElement.textContent==='使用当前风格','End did not focus last action');
+              const bounds=menu.getBoundingClientRect();check(bounds.right<=window.innerWidth&&bounds.bottom<=window.innerHeight,'Menu exceeds viewport');
+              check(Number(getComputedStyle(menu).zIndex)>Number(getComputedStyle(document.querySelector('.positive-preset-backdrop')).zIndex),'Menu behind modal');
+              flushSync(()=>menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));await wait();
+              check(!document.querySelector('.preset-context-menu')&&document.querySelector('.preset-manager-modal'),'Escape must only close menu');
+              openMenu();await wait();
+              if(kind==='prompt') failNextSetting=true;
+              click('复制预设');await wait();await wait();
+              const key=kind==='style'?'stylePromptPresets':'positivePromptPresets';
+              if(kind==='prompt'){
+                check(settings[key].length===2,'Failed copy modified library');
+                openMenu();await wait();click('复制预设');await wait();await wait();
+              }
+              const list=settings[key],copy=list[1];
+              check(list.length===3&&list[0].id==='copy-source'&&list[2].name==='Next','Copy not inserted immediately after source');
+              check(copy.id!==original.id&&copy.name===original.name,'Copy needs a new ID and identical name');
+              check(!copy.prompt&&!copy.negativePrompt&&!copy.stylePrompt&&!copy.charCaptions?.length&&!copy.previewImages.length,'Copy retained prompts or images');
+              if(kind==='style')check(copy.group==='画师风格'&&copy.rating===0,'Copy group or rating incorrect');
+              check(document.querySelector('.preset-manager-list-item.active').dataset.presetDragId===copy.id,'Copy not selected');
+              const currentStyle='replacement style '+kind;
+              flushSync(()=>useAppStore.getState().setParam('stylePrompt',currentStyle));await wait();
+              openMenu();await wait();click('使用当前风格');await wait();
+              check(read('风格提示词')===currentStyle,'Current style was not loaded');
+              check(document.querySelector('.positive-preset-editor input').value===original.name,'Replacing style lost target name');
+              check(settings[key][0].prompt===original.prompt,'Current style saved before confirmation');
+              if(kind==='prompt')check(read('正面提示词')===original.prompt&&read('负面提示词')===original.negativePrompt,'Style replacement changed other prompts');
+              click('取消');await wait();
+              openMenu();await wait();click('编辑');await wait();
+              check(read('风格提示词')===(kind==='style'?original.prompt:original.stylePrompt),'Edit did not load right-clicked preset');
+              click('取消');await wait();
+              openMenu();await wait();click('使用当前风格');await wait();click('保存');await wait();await wait();
+              check(settings[key].length===3&&settings[key][0].id===original.id,'Use current style created another preset');
+              check(settings[key][0].name===original.name,'Style replacement renamed the preset');
+              check((kind==='style'?settings[key][0].prompt:settings[key][0].stylePrompt)===currentStyle,'Replacement was not saved to target');
+              check(settings[key][0].previewImages.length===1,'Replacement removed reference images');
+              openMenu();await wait();click('删除');await wait();
+              document.querySelector('.app-confirm-backdrop:not(.is-leaving) [data-result="confirm"]').click();await wait();await wait();
+              check(settings[key].length===2&&!settings[key].some(preset=>preset.id===original.id),'Menu delete did not remove right-clicked preset');
+            }
+            return 'PASS: both preset menus support ordered actions, keyboard focus, editing, deleting, name-only copies, current-style replacement, cancel/save, save failure, Escape and viewport edges';
+          };
           window.runTests=async()=>{
             click('提示词预设');await wait();click('手动新建');await wait();
             check(read('风格提示词')==='main style','Manual creation did not prefill main style');
@@ -673,6 +730,10 @@ if (!process.versions.electron) {
     try {
       await win.loadFile(process.argv[2]);
       await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
+      if (process.argv.includes('--menu-only')) {
+        console.log(await win.webContents.executeJavaScript('window.runCopyTests()'));
+        return;
+      }
       if (process.argv.includes('--drag-only')) {
         console.log(await win.webContents.executeJavaScript('window.runPresetDragTests()'));
         const {from,to}=await win.webContents.executeJavaScript('window.prepareNativePresetDrag()');
@@ -721,6 +782,7 @@ if (!process.versions.electron) {
       console.log(await win.webContents.executeJavaScript('window.runStyleCleanup()'));
       console.log(await win.webContents.executeJavaScript('window.runSelectionRevealTests()'));
       console.log(await win.webContents.executeJavaScript('window.runPresetDragTests()'));
+      console.log(await win.webContents.executeJavaScript('window.runCopyTests()'));
     } catch (error) { console.error(error); code = 1; }
     finally { clearTimeout(timeout); win.destroy(); app.exit(code); }
   });

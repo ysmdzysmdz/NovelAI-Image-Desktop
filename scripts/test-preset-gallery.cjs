@@ -23,7 +23,11 @@ if (!process.versions.electron) {
           const wait=()=>new Promise(resolve=>setTimeout(resolve,25));
           const check=(ok,message)=>{if(!ok)throw new Error(message);};
           const until=async(fn,label)=>{for(let i=0;i<160;i++){if(fn())return;await wait();}throw new Error('Timeout: '+label);};
-          const click=text=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);check(b&&!b.disabled,'Missing enabled button: '+text);flushSync(()=>b.click());};
+          const click=text=>{
+            if(['编辑','删除'].includes(text)&&!document.querySelector('.output-image-menu')) {
+              flushSync(()=>document.querySelector('.preset-manager-list-item.active').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:250})));
+            }
+            const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);check(b&&!b.disabled,'Missing enabled button: '+text);flushSync(()=>b.click());};
           const input=(el,value)=>flushSync(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));});
           const tab=name=>flushSync(()=>document.querySelector('.preset-manager-card-switch [id$="-'+name+'"]').click());
           const galleryReady=async()=>{await wait();await until(()=>document.querySelector('.preset-gallery-card')?.getAttribute('aria-busy')==='false','gallery loaded');};
