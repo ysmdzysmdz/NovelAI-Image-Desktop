@@ -14332,6 +14332,8 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .preset-manager-modal:focus { outline: none; }
 .preset-manager-modal .positive-preset-modal-header { justify-content: flex-start; flex-wrap: wrap; gap: 14px; }
 .preset-manager-modal .positive-preset-modal-header > button { margin-left: auto; }
+.positive-preset-modal-header > .preset-manager-header-actions { display: flex; align-items: center; gap: 12px; }
+.preset-manager-header-actions > .btn { flex-shrink: 0; white-space: nowrap; }
 .preset-manager-tabs { display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-md); background: var(--bg-panel); }
 .preset-manager-tabs button { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
 .preset-manager-tabs button:hover { background: var(--bg-hover); }
@@ -14482,6 +14484,8 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
   .preset-manager-modal .positive-preset-toolbar { grid-template-columns: auto minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
+  .positive-preset-modal-header > .preset-manager-header-actions { order: 3; width: 100%; gap: 8px; }
+  .preset-manager-header-actions .preset-manager-tabs { order: 0; width: auto; flex: 1; }
   .preset-manager-tabs { order: 3; width: 100%; }
   .preset-manager-tabs button { flex: 1; justify-content: center; padding-inline: 8px; }
   .preset-manager-modal .positive-preset-toolbar { grid-template-columns: minmax(0, 1fr); }

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>预设 · 离线浏览</title>
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;color:#e9edf5;background:#10141d;color-scheme:dark;--panel:#1a2130;--border:#354157;--muted:#a7b4c9;--accent:#b2caff}*{box-sizing:border-box}body{margin:0}header,main{max-width:1100px;margin:auto;padding:24px}h1{font-size:26px;margin:0 0 8px}h2{font-size:20px;overflow-wrap:anywhere}h3{font-size:15px;color:var(--accent)}p{line-height:1.6}.muted,small{color:var(--muted)}.tools,.filters,.ratings{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.tools{margin:18px 0}button,select,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--border);border-radius:10px;min-height:44px;padding:10px}button{cursor:pointer}button:hover,button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}input[type=search]{width:100%;margin:12px 0}label{display:flex;align-items:center;gap:6px}select{max-width:100%}.ratings{margin-top:10px}.filters{padding:16px;background:var(--panel);border-radius:14px}.filters>label{flex-wrap:wrap}#group{max-width:240px}main{padding-top:0}.card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:20px;margin-bottom:16px}.badge{color:var(--muted);font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.7 system-ui;margin:0;user-select:text}details{border-top:1px solid var(--border);margin-top:16px;padding-top:14px}summary{cursor:pointer;min-height:32px}.images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}figure{margin:8px 0;min-width:0}figure img{width:100%;height:210px;object-fit:contain;border-radius:8px;background:#10141d;cursor:zoom-in}figcaption{font-size:12px;overflow-wrap:anywhere;color:var(--muted)}.missing{display:grid;place-items:center;min-height:80px;padding:10px;border:1px dashed var(--border);border-radius:8px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}#more{display:block;margin:20px auto}dialog{padding:12px;max-width:96vw;max-height:95vh;border:1px solid var(--border);border-radius:14px;background:var(--panel);color:inherit}dialog::backdrop{background:#000c}dialog img{display:block;max-width:88vw;max-height:78vh;object-fit:contain}dialog button{display:block;margin:8px 0 0 auto}[hidden]{display:none!important}@media(max-width:600px){header,main{padding:16px}.card{padding:14px}.images{grid-template-columns:repeat(2,minmax(0,1fr))}figure img{height:170px}.tools button{flex:1;min-width:140px}}@media(prefers-color-scheme:light){:root{color:#24334b;background:#f1f4f9;color-scheme:light;--panel:#fff;--border:#d4ddea;--muted:#566880;--accent:#245abe}}
+#settings-drawer{inset:0 auto 0 0;margin:0;width:min(380px,90vw);max-width:90vw;height:100%;height:100dvh;max-height:100dvh;padding:24px;border:0;border-right:1px solid var(--border);border-radius:0;overflow-y:auto;overscroll-behavior:contain}#settings-drawer .tools{align-items:stretch;flex-direction:column}#settings-drawer .tools button{margin:0;width:100%;flex:none}#close-drawer{margin:0 0 24px auto}body.drawer-open{overflow:hidden}#settings-drawer[open]{animation:drawer-in .2s ease-out}@keyframes drawer-in{from{transform:translateX(-100%)}to{transform:translateX(0)}}@media(prefers-reduced-motion:reduce){#settings-drawer[open]{animation:none}}
+</style>
+</head>
+<body>
+<dialog id="settings-drawer" aria-labelledby="drawer-title">
+<button id="close-drawer" type="button" aria-label="关闭侧边抽屉" autofocus>关闭 ×</button>
+<h1 id="drawer-title">预设 · 离线浏览</h1>
+<p class="muted">风格与提示词的随身收藏</p>
+<div class="tools"><button id="choose-gallery">选择作品图文件夹</button><button id="choose-reference">选择参考查看图文件夹</button></div>
+<input id="gallery-files" type="file" webkitdirectory multiple hidden><input id="reference-files" type="file" webkitdirectory multiple hidden>
+<p class="muted"><small>HTML 不包含图片。请选择从电脑复制的对应图片根目录，并保留子文件夹结构。图片仅在本机读取；刷新或重新打开后需要重新选择。若浏览器不支持文件夹选择，可多选图片；同名文件无法唯一匹配时请使用支持文件夹选择的浏览器。</small></p>
+<p id="folders" role="status" class="muted">尚未选择图片文件夹</p>
+</dialog>
+<header>
+<button id="open-drawer" type="button" aria-haspopup="dialog" aria-controls="settings-drawer" aria-expanded="false">☰ 图片与说明</button>
+<div class="tools"><button data-kind="style" aria-pressed="true">风格预设</button><button data-kind="prompt" aria-pressed="false">提示词预设</button></div>
+<input id="search" type="search" placeholder="搜索名称或提示词（含角色提示词）" aria-label="搜索名称或提示词">
+<div id="style-filters" class="filters"><label>分组 <select id="group"><option value="">全部分组</option></select></label><div id="ratings" class="ratings"></div><button id="reset">重置筛选</button></div>
+<p id="count" role="status" class="muted"></p>
+</header>
+<main><noscript>请使用支持 JavaScript 的浏览器打开此文件。</noscript><div id="results"></div><button id="more" hidden>加载更多</button></main>
+<dialog id="viewer"><img alt="图片预览"><button id="close-viewer">关闭预览</button></dialog>
+<script id="preset-data" type="application/json">/*PRESET_DATA*/[]</script>
+<script>
+"use strict";
+const presets=JSON.parse(document.getElementById('preset-data').textContent);
+const $=id=>document.getElementById(id);
+const drawer=$('settings-drawer');
+$('open-drawer').onclick=()=>{drawer.showModal();document.body.classList.add('drawer-open');$('open-drawer').setAttribute('aria-expanded','true');};
+$('close-drawer').onclick=()=>drawer.close();
+drawer.onclose=()=>{document.body.classList.remove('drawer-open');$('open-drawer').setAttribute('aria-expanded','false');$('open-drawer').focus();};
+drawer.onclick=event=>{const rect=drawer.getBoundingClientRect();if(event.target===drawer&&(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom))drawer.close();};
+const dimensions=[['rating','★ 星星'],['aestheticRating','☾ 月亮'],['sunRating','☀ 太阳']];
+let kind='style',limit=30;
+const sources={gallery:{paths:new Map(),names:new Map(),urls:new Map(),count:0},reference:{paths:new Map(),names:new Map(),urls:new Map(),count:0}};
+function element(tag,text,className){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;}
+for(const group of new Set(presets.filter(p=>p.kind==='style').map(p=>p.group))){const option=element('option',group);option.value=group;$('group').append(option);}
+for(const [key,title] of dimensions){const label=element('label',title+' ');const comparison=element('select');comparison.id=key+'-comparison';comparison.setAttribute('aria-label',title+'评分条件');for(const value of ['≥','=','≤'])comparison.append(element('option',value));const rating=element('select');rating.id=key;rating.setAttribute('aria-label',title+'评分');for(let i=0;i<=3;i++){const option=element('option',i===0?'0 · 未评分':String(i));option.value=String(i);rating.append(option);}label.append(comparison,rating);$('ratings').append(label);}
+function matches(p){const query=$('search').value.trim().toLocaleLowerCase();if(p.kind!==kind)return false;if(query&&![p.name,p.stylePrompt,p.prompt,p.negativePrompt,...p.charCaptions.flatMap(c=>[c.prompt,c.negativePrompt])].some(text=>(text||'').toLocaleLowerCase().includes(query)))return false;if(kind!=='style')return true;if($('group').value&&p.group!==$('group').value)return false;return dimensions.every(([key])=>{const value=p[key]||0,target=Number($(key).value),op=$(key+'-comparison').value;return op==='≥'?value>=target:op==='≤'?value<=target:value===target;});}
+function resolveImage(source,path){const file=source.paths.get(path)||source.names.get(path.split('/').pop());if(!file)return null;if(!source.urls.has(file))source.urls.set(file,URL.createObjectURL(file));return source.urls.get(file);}
+function images(items,source){const grid=element('div',undefined,'images');for(const item of items){const figure=element('figure');const url=resolveImage(source,item.path);if(url){const img=element('img');img.src=url;img.alt=item.name;img.loading='lazy';img.tabIndex=0;img.setAttribute('role','button');const open=()=>{$('viewer').querySelector('img').src=url;$('viewer').showModal();};img.onclick=open;img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}};img.onerror=()=>img.replaceWith(element('div','图片无法读取：'+item.path,'missing'));figure.append(img);}else figure.append(element('div','未匹配：'+item.path,'missing'));figure.append(element('figcaption',item.name));grid.append(figure);}return grid;}
+function prompt(parent,title,text){if(!text)return;parent.append(element('h3',title),element('pre',text));}
+function card(p){const article=element('article',undefined,'card');article.append(element('h2',p.name));if(p.kind==='style')article.append(element('p',p.group+' · '+dimensions.map(([key,title])=>title+' '+p[key]).join(' / '),'badge'));const text=element('details');text.open=true;text.append(element('summary','提示词'));prompt(text,'风格提示词',p.stylePrompt);prompt(text,'正面提示词',p.prompt);prompt(text,'负面提示词',p.negativePrompt);p.charCaptions.forEach((c,i)=>{prompt(text,'角色 '+(i+1)+' · 正面',c.prompt);prompt(text,'角色 '+(i+1)+' · 负面',c.negativePrompt);text.append(element('p',c.useCoords?'位置：('+c.x+', '+c.y+')':'位置：自动','badge'));});article.append(text);if(p.references.length){const section=element('details');section.open=true;section.append(element('summary','参考查看图 · '+p.references.length),images(p.references,sources.reference));article.append(section);}if(p.rows.length){const section=element('details');section.append(element('summary','作品图 · '+p.rows.length+' 组'));for(const row of p.rows){section.append(element('h3',row.name||'作品图'),images(row.images,sources.gallery));}article.append(section);}return article;}
+function render(){const filtered=presets.filter(matches);$('results').replaceChildren(...filtered.slice(0,limit).map(card));if(!filtered.length)$('results').append(element('p','没有符合条件的预设。','muted'));$('count').textContent='共 '+filtered.length+' / '+presets.filter(p=>p.kind===kind).length+' 个预设';$('more').hidden=filtered.length<=limit;}
+function refresh(){limit=30;render();}
+document.querySelectorAll('[data-kind]').forEach(button=>button.onclick=()=>{kind=button.dataset.kind;document.querySelectorAll('[data-kind]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab===button)));$('style-filters').hidden=kind!=='style';refresh();});
+$('search').oninput=refresh;$('style-filters').onchange=refresh;$('reset').onclick=()=>{$('group').value='';for(const [key] of dimensions){$(key).value='0';$(key+'-comparison').value='≥';}$('search').value='';refresh();};$('more').onclick=()=>{limit+=30;render();};$('close-viewer').onclick=()=>$('viewer').close();
+for(const type of ['gallery','reference']){const input=$(type+'-files');if(!('webkitdirectory' in input)){input.removeAttribute('webkitdirectory');input.accept='image/*';}$('choose-'+type).onclick=()=>input.click();input.onchange=()=>{if(!input.files.length)return;const source=sources[type];for(const url of source.urls.values())URL.revokeObjectURL(url);source.urls.clear();source.paths.clear();source.names.clear();source.count=0;for(const file of input.files){if(!/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name))continue;source.count++;const relative=file.webkitRelativePath||file.name;const path=relative.includes('/')?relative.slice(relative.indexOf('/')+1):relative;source.paths.set(path,file);source.names.set(file.name,source.names.has(file.name)?null:file);} $('folders').textContent='作品图：'+sources.gallery.count+' 张 · 参考查看图：'+sources.reference.count+' 张';render();input.value='';};}
+render();
+</script>
+</body>
+</html>

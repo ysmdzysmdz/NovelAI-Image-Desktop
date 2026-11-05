@@ -37,6 +37,7 @@ import { movePreset as reorderPreset } from "./preset-order";
 import { usePresetListDrag } from "./use-preset-list-drag";
 import { normalizeCharacterCaptions } from "./character-presets";
 import { PresetCharacterPrompts } from "./PresetCharacterPrompts";
+import { downloadPresetHtml } from "./preset-html-export";
 import { usePresetManagerNavigation, type PresetKind, type RatingComparison, type StylePresetFilters } from "./preset-manager-navigation";
 import type {
   AppLanguage,
@@ -299,6 +300,20 @@ export function PositivePromptPresetControl({
   const [status, setStatus] = useState("");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [exportingHtml, setExportingHtml] = useState(false);
+
+  async function exportHtml() {
+    if (!settings || exportingHtml) return;
+    setExportingHtml(true);
+    setStatus("");
+    try {
+      await downloadPresetHtml(settings);
+    } catch (error) {
+      setStatus(String(error));
+    } finally {
+      setExportingHtml(false);
+    }
+  }
 
   useEffect(() => {
     if (open) searchInputRef.current?.focus({ preventScroll: true });
@@ -1000,11 +1015,14 @@ export function PositivePromptPresetControl({
               <span><Icon name="template" /></span>
               <div><h2 id={titleId}>{manager.title}</h2></div>
             </div>
+            <div className="preset-manager-header-actions">
             <nav className="preset-manager-tabs" role="tablist" aria-label={manager.title}>
               {(["style", "prompt"] as const).map(tab => <button key={tab} id={`${titleId}-${tab}`} type="button" role="tab"
                 aria-selected={kind === tab} aria-controls={`${titleId}-panel`} disabled={busy} onClick={() => switchTab(tab)}>
                 <Icon name={tab === "style" ? "palette" : "template"} />{manager[tab]}</button>)}
             </nav>
+            <Button type="button" variant="secondary" disabled={busy || exportingHtml || !settings} onClick={() => void exportHtml()}>{exportingHtml ? "正在导出…" : "下载为html"}</Button>
+            </div>
             <button type="button" aria-label={text.close} onClick={() => setOpen(false)}><Icon name="close" /></button>
           </header>
 
