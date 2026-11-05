@@ -1,0 +1,62 @@
+// Actual SDK client -> stdio MCP -> protected loopback application bridge.
+// No NovelAI requests or real user profile are involved.
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+const { startMcpControlServer } = require('../dist-electron/electron/mcp/control-server.js');
+const { mcpResult } = require('../dist-electron/src/shared/mcp.js');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+
+(async () => {
+  const root = path.resolve(__dirname, '../.tmp');
+  await fs.mkdir(root, { recursive: true });
+  const directory = await fs.mkdtemp(path.join(root, 'mcp-stdio-'));
+  const connectionFile = path.join(directory, 'connection.json');
+  const calls = [];
+  const app = await startMcpControlServer({ connectionFile, call: async (name, args) => {
+    calls.push({ name, args });
+    return mcpResult({ ready: true, received: name, arguments: args });
+  } });
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: [path.resolve(__dirname, 'mcp-server.cjs')],
+    env: { ...process.env, NAI_DESKTOP_MCP_CONNECTION: connectionFile }, stderr: 'pipe',
+  });
+  const client = new Client({ name: 'novelai-mcp-smoke', version: '1.0.0' });
+  let stderr = '';
+  transport.stderr?.on('data', data => { stderr += data; });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    assert.equal(tools.length, 9);
+    for (const name of ['list_presets', 'apply_preset']) {
+      assert(!tools.some(tool => tool.name === name));
+      const removed = await client.callTool({ name, arguments: {} });
+      assert.equal(removed.isError, true);
+    }
+    assert.equal(calls.length, 0);
+    assert(tools.some(tool => tool.name === 'enqueue_generation'));
+    assert(tools.find(tool => tool.name === 'enqueue_generation').inputSchema.required.includes('requestId'));
+    const state = await client.callTool({ name: 'get_state', arguments: {} });
+    assert(!state.isError, JSON.stringify(state));
+    assert.equal(state.structuredContent.ready, true);
+    const submit = await client.callTool({ name: 'enqueue_generation', arguments: { requestId: 'smoke-1', count: 2 } });
+    assert.equal(submit.structuredContent.received, 'enqueue_generation');
+    assert.equal(calls.length, 2);
+    const invalid = await client.callTool({ name: 'enqueue_generation', arguments: { count: 999 } });
+    assert.equal(invalid.isError, true);
+    assert.equal(calls.length, 2);
+    await app.close();
+    const disconnected = await client.callTool({ name: 'get_state', arguments: {} });
+    assert.equal(disconnected.isError, true);
+    assert.match(disconnected.content[0].text, /connection not found/i);
+    assert.equal(stderr, '');
+    console.log('PASS: MCP initialize, tools/list, tools/call, JSON/image-ready results, schema rejection and disconnected-app errors over real stdio.');
+  } finally {
+    await client.close();
+    await app.close();
+    const relative = path.relative(root, directory);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Unexpected MCP test directory.');
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

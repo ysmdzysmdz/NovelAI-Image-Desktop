@@ -3153,7 +3153,7 @@ function ImageCanvas() {
         </div>
       )}
       {!currentImage && !showGeneration && (
-        <button className="empty-canvas" disabled={isGenerating} onClick={generate}>
+        <button className="empty-canvas" disabled={isGenerating} onClick={() => void generate()}>
           <span className="empty-illustration" aria-hidden="true">
             <span className="empty-orb empty-orb-a" />
             <span className="empty-orb empty-orb-b" />

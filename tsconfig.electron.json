@@ -24,6 +24,7 @@
     "electron/preload.ts",
     "electron/preset-image-preview-preload.ts",
     "electron/ipc/**/*.ts",
+    "electron/mcp/**/*.ts",
     "src/shared/types.ts",
     "src/features/metadata/png-meta.ts",
     "src/features/generation/anlas.ts",

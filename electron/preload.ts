@@ -6,6 +6,13 @@ import type { PromptCodexSnapshot } from "../src/features/prompt-codex/prompt-co
 const imageSaves = createImageSaveTracker();
 
 contextBridge.exposeInMainWorld("naiDesktop", {
+  onMcpRequest: (callback: (request: import("../src/shared/mcp").McpRequest) => void) => {
+    const listener = (_event: unknown, request: import("../src/shared/mcp").McpRequest) => callback(request);
+    ipcRenderer.on("mcp:request", listener);
+    return () => ipcRenderer.removeListener("mcp:request", listener);
+  },
+  replyMcpRequest: (response: import("../src/shared/mcp").McpResponse) => ipcRenderer.send("mcp:reply", response),
+  mcpReady: () => ipcRenderer.send("mcp:ready"),
   onImageSaveFeedback: (callback: (notices: ImageSaveNotice[]) => void) => imageSaves.subscribe(callback),
   dismissImageSaveFeedback: (id: number) => imageSaves.dismiss(id),
   platform: process.platform,

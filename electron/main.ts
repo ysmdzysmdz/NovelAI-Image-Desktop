@@ -15,6 +15,9 @@ import {
 } from "electron";
 import path from "path";
 import fs from "fs";
+import { startMcpControlServer } from "./mcp/control-server";
+import { createMcpRendererBridge } from "./mcp/renderer-bridge";
+import { callMcpOutputTool } from "./mcp/output-tools";
 import { fileURLToPath } from "url";
 import { openImage } from "./ipc/open-image";
 import { resolveComicProjectMedia } from "./ipc/comic-project-backup";
@@ -117,6 +120,7 @@ import {
   clearToken,
   completeSetup,
   getAccountSummary,
+  getHistory,
   getSetting,
   getSettings,
   getToken,
@@ -171,6 +175,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let mcpBridge: ReturnType<typeof createMcpRendererBridge> | undefined;
 let syncTranslationProxy: ReturnType<typeof createTranslationProxySync>;
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
@@ -263,6 +268,9 @@ function createWindow() {
   });
 
   attachEditContextMenu(mainWindow);
+  mainWindow.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) mcpBridge?.reset(); });
+  mainWindow.webContents.on("render-process-gone", () => mcpBridge?.reset());
+  mainWindow.webContents.on("destroyed", () => mcpBridge?.reset());
 
   const isTranslationUrl = (value: string) => {
     try { const url = new URL(value); return url.protocol === "https:" && url.hostname === "translate.google.com"; }
@@ -1053,6 +1061,22 @@ app.whenReady().then(async () => {
   }, 30_000);
   proxyRefreshTimer.unref();
   registerIpc();
+  if (process.env.NAI_DESKTOP_MCP_DISABLED !== "1") {
+    mcpBridge = createMcpRendererBridge(() => mainWindow);
+    try {
+      const control = await startMcpControlServer({
+        connectionFile: path.join(app.getPath("userData"), "mcp-connection.json"),
+        call: (name, args) => name === "list_outputs" || name === "get_output_preview"
+          ? callMcpOutputTool(name, args, getHistory)
+          : mcpBridge!.request(name, args),
+      });
+      app.once("before-quit", () => { mcpBridge?.dispose(); void control.close(); });
+    } catch {
+      mcpBridge.dispose();
+      mcpBridge = undefined;
+      console.warn("[mcp] Local control could not start. Desktop features remain available.");
+    }
+  }
   createWindow();
 
   app.on("activate", () => {

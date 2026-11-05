@@ -6,6 +6,11 @@ import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles/styles.css";
 import "./features/settings/settings-layout.css";
 
+import { installMcpControl } from "./app/mcp-control";
+
+const disposeMcp = installMcpControl();
+if (import.meta.hot) import.meta.hot.dispose(disposeMcp);
+
 window.addEventListener("unhandledrejection", (event) => {
   console.error("[unhandledrejection]", event.reason);
 });
