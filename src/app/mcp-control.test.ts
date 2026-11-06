@@ -42,6 +42,21 @@ describe("desktop MCP generation control", () => {
     vi.unstubAllGlobals();
   });
 
+  it("accepts Medium through MCP and normalizes settings, quotes and queued generation", async () => {
+    const parameters = { model: "nai-diffusion-5-full-medium", steps: 50,
+      sampler: "k_dpmpp_2m", cfgRescale: 1, ucPreset: 3, negativePrompt: "keep locally" };
+    const expected = { model: parameters.model, steps: 14, sampler: "k_euler_ancestral",
+      cfgRescale: 0, ucPreset: 0, negativePrompt: "keep locally" };
+    await controller.call("set_parameters", { parameters });
+    expect(useAppStore.getState().params).toMatchObject(expected);
+    await controller.call("quote_generation", { parameters });
+    expect((api.quoteAnlas.mock.calls as unknown[][]).at(-1)?.[0]).toMatchObject({ params: expected });
+    const job = await submit({ requestId: "medium-mcp", parameters });
+    expect(job.params).toMatchObject(expected);
+    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("completed"));
+    expect(api.generate.mock.calls[0][0]).toMatchObject(expected);
+  });
+
   it("returns immediately, deduplicates reconnects, executes exactly the requested images and records their outputs", async () => {
     const quote = deferred<any>();
     api.quoteAnlas.mockReturnValue(quote.promise);

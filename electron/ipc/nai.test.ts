@@ -802,3 +802,22 @@ describe("prompt comments in generation payloads", () => {
     expect(params.stylePrompt).toBe("soft light// style note");
   });
 });
+
+
+describe("V5 Medium request constraints", () => {
+  it.each(["nai-diffusion-5-full-medium", "nai-diffusion-5-full-medium-inpainting"])("normalizes %s and excludes custom negatives", (model) => {
+    const payload = buildPayload({ ...DEFAULT_PARAMS, model, steps: 50, cfgScale: 99,
+      cfgRescale: 0.8, sampler: "k_dpmpp_2m", ucPreset: 3,
+      positivePrompt: "1girl", negativePrompt: "custom_negative" }, 123, {
+      charCaptions: [{ id: "test", prompt: "girl", negativePrompt: "character_negative", x: 0.5, y: 0.5, useCoords: false }],
+    });
+    expect(payload.model).toBe(model);
+    expect(payload.parameters).toMatchObject({steps: 14, sampler: "k_euler_ancestral", scale: 10, cfg_rescale: 0, ucPreset: 0});
+    expect(payload.input).toContain("very aesthetic");
+    expect(payload.parameters.negative_prompt).toContain("lowres");
+    expect(JSON.stringify(payload)).not.toContain("custom_negative");
+    expect(JSON.stringify(payload)).not.toContain("character_negative");
+    expect(payload.parameters.v4_negative_prompt.caption.char_captions).toEqual([]);
+    expect(payload.parameters.v4_prompt.caption.char_captions).toHaveLength(1);
+  });
+});

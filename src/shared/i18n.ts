@@ -4587,6 +4587,20 @@ const DESKTOP_OPTION_LABELS: Record<
   string,
   Partial<Record<AppLanguage, string>>
 > = {
+  "nai-diffusion-5-full-medium": {
+    "zh-CN": "NAI Diffusion V5 Full Medium（蒸馏加速模型）",
+    "zh-TW": "NAI Diffusion V5 Full Medium（蒸餾加速模型）",
+    "en-US": "NAI Diffusion V5 Full Medium (Distilled)",
+    "ja-JP": "NAI Diffusion V5 Full Medium（蒸留モデル）",
+    "ko-KR": "NAI Diffusion V5 Full Medium (증류 모델)",
+  },
+  "nai-diffusion-5-full-medium-inpainting": {
+    "zh-CN": "NAI Diffusion V5 Full Medium 局部重绘",
+    "zh-TW": "NAI Diffusion V5 Full Medium 局部重繪",
+    "en-US": "NAI Diffusion V5 Full Medium Inpaint",
+    "ja-JP": "NAI Diffusion V5 Full Medium インペイント",
+    "ko-KR": "NAI Diffusion V5 Full Medium 인페인트",
+  },
   "nai-diffusion-5-full": {
     "zh-CN": "NAI Diffusion V5 Full（最新完整模型）",
     "zh-TW": "NAI Diffusion V5 Full（最新完整模型）",

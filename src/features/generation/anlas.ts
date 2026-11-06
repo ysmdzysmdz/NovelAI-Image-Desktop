@@ -1,3 +1,4 @@
+import { isNAIMediumModel } from "../../shared/types";
 import {
   MAX_NAI_UPSCALE_INPUT_PIXELS,
   isNAIV4PlusModel,
@@ -94,7 +95,7 @@ export function calculateImageGenerationAnlas({
   const width = positiveInt(params.width, 512);
   const height = positiveInt(params.height, 512);
   const pixels = Math.max(width * height, 65_536);
-  const steps = positiveInt(params.steps, 28);
+  const steps = isNAIMediumModel(params.model) ? 14 : positiveInt(params.steps, 28);
   const normalizedStrength = action === "generate" ? 1 : clamp01(strength, 1);
   const v4Plus = isNAIV4PlusModel(params.model);
   const vibeCount = supportsNAIVibeTransfer(params.model)

@@ -1213,7 +1213,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         next.qualityToggle = next.qualityPreset !== "none";
         next.transparentBackground = false;
       }
-      return { params: next };
+      return { params: normalizeGenerateParams(next) };
     });
     persistGenerationState(get);
   },

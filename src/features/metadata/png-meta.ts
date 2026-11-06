@@ -46,7 +46,7 @@ function modelToNai(value: unknown): NAIModel | undefined {
   const name = value.toLowerCase();
   if (name.includes("furry") && name.includes("v3")) return "nai-diffusion-furry-3";
   if (name.includes("v5")) {
-    return name.includes("curated") ? "nai-diffusion-5-curated" : "nai-diffusion-5-full";
+    return name.includes("medium") ? "nai-diffusion-5-full-medium" : name.includes("curated") ? "nai-diffusion-5-curated" : "nai-diffusion-5-full";
   }
   if (name.includes("v4.5") || name.includes("v4 5")) {
     return name.includes("curated") ? "nai-diffusion-4-5-curated" : "nai-diffusion-4-5-full";

@@ -1,3 +1,4 @@
+import { isNAIMediumModel } from "../../src/shared/types";
 import { trackGenerationDelivery } from "./generation-delivery";
 import { generationAnlasSpent } from "./generation-log";
 import { stripPromptComments } from "../../src/features/prompt-editor/prompt-comments";
@@ -349,6 +350,7 @@ function qualityTags(
 
 function switchQualityTags(model: string) {
   switch (normalizeModel(model)) {
+    case "nai-diffusion-5-full-medium":
     case "nai-diffusion-5-full":
     case "nai-diffusion-5-curated":
       return "very aesthetic, masterpiece, no text";
@@ -372,7 +374,7 @@ function ucPresetText(model: string, preset: number) {
   const normalized = normalizeModel(model);
   // NovelAI's V5 frontend intentionally reuses the corresponding V4.5 Full /
   // Curated undesired-content presets.
-  const key = normalized === "nai-diffusion-5-full"
+  const key = (normalized === "nai-diffusion-5-full" || isNAIMediumModel(model))
     ? "nai-diffusion-4-5-full"
     : normalized === "nai-diffusion-5-curated"
       ? "nai-diffusion-4-5-curated"
@@ -496,7 +498,7 @@ export function buildPayload(
     ? params.model
     : null;
   params = {
-    ...normalizeGenerateParams(params as GenerateParams),
+    ...normalizeGenerateParams({ ...params, model: inpaintModel ? normalizeModel(inpaintModel) : params.model } as GenerateParams),
     ...(inpaintModel ? { model: inpaintModel } : {}),
   } as PayloadParams;
   actualSeed = Math.min(MAX_NAI_SEED, Math.max(0, Math.round(Number.isFinite(Number(actualSeed)) && Number(actualSeed) >= 0 ? Number(actualSeed) : 1)));
@@ -523,7 +525,7 @@ export function buildPayload(
     ? merge(qualityPrompt, "transparent background")
     : qualityPrompt;
   const effectiveNegative = merge(
-    stripPromptComments(params.negativePrompt),
+    isNAIMediumModel(params.model) ? "" : stripPromptComments(params.negativePrompt),
     ucPresetText(params.model, params.ucPreset),
   );
   const v4Plus = isV4Plus(params.model);
@@ -598,7 +600,7 @@ export function buildPayload(
       // use_coords is false. (0.5, 0.5) is the protocol's AI-choice sentinel.
       centers: [{ x: c.useCoords ? c.x : 0.5, y: c.useCoords ? c.y : 0.5 }],
     }));
-    const negativeCharCaptionsPayload = (replay?.keepEmptyNegativeCharacters || cleanedCharCaptions.some((c) => c.negativePrompt))
+    const negativeCharCaptionsPayload = !isNAIMediumModel(params.model) && (replay?.keepEmptyNegativeCharacters || cleanedCharCaptions.some((c) => c.negativePrompt))
       ? cleanedCharCaptions.map((c) => ({
           char_caption: c.negativePrompt,
           centers: [{ x: c.useCoords ? c.x : 0.5, y: c.useCoords ? c.y : 0.5 }],

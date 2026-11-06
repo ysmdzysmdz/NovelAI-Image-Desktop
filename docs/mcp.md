@@ -100,3 +100,16 @@ node scripts/test-mcp-desktop.cjs
 ```
 
 `test:mcp` 使用真实 SDK 客户端执行 MCP 握手、工具发现、调用与错误处理。最后一项需要先完成 `npm run build`，启动隐藏的 Electron 实例检查真实主进程/预加载/React 状态同步。所有验证均使用模拟生图和隔离测试数据，不消耗 NovelAI Anlas。
+
+
+## V5 Full Medium
+
+`set_parameters`、`quote_generation` 和 `enqueue_generation` 的 `parameters.model` 均支持 `nai-diffusion-5-full-medium`。
+
+```json
+{ "parameters": { "model": "nai-diffusion-5-full-medium", "cfgScale": 6 } }
+```
+
+Medium 固定 14 步、`k_euler_ancestral`、Heavy 负面预设（`ucPreset: 0`）和 `cfgRescale: 0`；在通用参数范围内传入其他值会自动归一化。`cfgScale` 范围为 0–10。自定义全局和角色负面提示词保留在本地，但不会发送到 Medium 模型；可在正面提示词使用负权重。MCP 只提交文生图，不接受 Medium Inpaint 模型。
+
+升级后重启新构建的桌面应用，并刷新 MCP 连接以重新加载工具 schema；无需重新添加服务器。

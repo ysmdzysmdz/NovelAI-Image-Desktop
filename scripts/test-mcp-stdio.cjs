@@ -29,6 +29,11 @@ const assert = require('node:assert/strict');
     await client.connect(transport);
     const { tools } = await client.listTools();
     assert.equal(tools.length, 9);
+    for (const name of ['set_parameters', 'quote_generation', 'enqueue_generation']) {
+      const model = tools.find(tool => tool.name === name).inputSchema.properties.parameters.properties.model;
+      assert(model.enum.includes('nai-diffusion-5-full-medium'));
+      assert.match(model.description, /fixed 14 steps/);
+    }
     for (const name of ['list_presets', 'apply_preset']) {
       assert(!tools.some(tool => tool.name === name));
       const removed = await client.callTool({ name, arguments: {} });

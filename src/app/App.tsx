@@ -1,3 +1,4 @@
+import { isNAIMediumModel } from "../shared/types";
 import { WeightStepButton } from "../features/prompt-editor/WeightStepButton";
 import { PromptColorSettings } from "../features/settings/PromptColorSettings";
 import { applyPromptColors } from "../features/prompt-editor/prompt-colors";
@@ -550,13 +551,14 @@ function GenerationParameters() {
 
   return (
     <div className="generation-parameters">
+        {isNAIMediumModel(params.model) && <p className="muted">Medium · 14 steps · Euler Ancestral · CFG ≤ 10 · 固定 Heavy 负面预设；不使用自定义负面提示词。可在正面使用 -3::hat:: 排除元素。</p>}
         <div className="generation-parameters-grid">
-          <NumberInput label={t("advanced.steps")} value={params.steps} min={1} max={50} onChange={(v) => setParam("steps", v)} />
+          <NumberInput disabled={isNAIMediumModel(params.model)} label={t("advanced.steps")} value={params.steps} min={isNAIMediumModel(params.model) ? 14 : 1} max={isNAIMediumModel(params.model) ? 14 : 50} onChange={(v) => setParam("steps", v)} />
           <NumberInput label={t("advanced.cfgScale")} value={params.cfgScale} min={1} max={10} step={0.1} onChange={(v) => setParam("cfgScale", Math.min(10, Math.max(1, v)))} />
-          <NumberInput label={t("advanced.cfgRescale")} value={params.cfgRescale} min={0} max={1} step={0.01} onChange={(v) => setParam("cfgRescale", v)} />
+          {!isNAIMediumModel(params.model) && <NumberInput label={t("advanced.cfgRescale")} value={params.cfgRescale} min={0} max={1} step={0.01} onChange={(v) => setParam("cfgRescale", v)} />}
           <label className="field">
             <span>{t("advanced.sampler")}</span>
-            <SelectMenuCompat value={params.sampler} onChange={(e) => setParam("sampler", e.target.value as GenerateParams["sampler"])}>
+            <SelectMenuCompat disabled={isNAIMediumModel(params.model)} value={params.sampler} onChange={(e) => setParam("sampler", e.target.value as GenerateParams["sampler"])}>
               {NAI_SAMPLERS.map((s) => (
                 <option value={s.value} key={s.value}>{localizedDesktopOptionLabel(settings?.language, s.value, s.label)}</option>
               ))}
@@ -575,7 +577,7 @@ function GenerationParameters() {
           </label>
           <label className="field">
             <span>{t("advanced.ucPreset")}</span>
-            <SelectMenuCompat value={params.ucPreset} onChange={(e) => setParam("ucPreset", Number(e.target.value) as GenerateParams["ucPreset"])}>
+            <SelectMenuCompat disabled={isNAIMediumModel(params.model)} value={params.ucPreset} onChange={(e) => setParam("ucPreset", Number(e.target.value) as GenerateParams["ucPreset"])}>
               {NAI_UC_PRESETS.map((p) => (
                 <option value={p.value} key={p.value}>{localizedDesktopOptionLabel(settings?.language, p.value, p.label)}</option>
               ))}
@@ -1155,7 +1157,7 @@ function CharCaptionsPanel() {
                   negativeValue={cc.negativePrompt ?? ""}
                   onApplyPreset={(prompt, negativePrompt) => updateCharCaption(cc.id, { prompt, negativePrompt })}
                 />
-                <label className="field basic-prompt-field">
+                {!isNAIMediumModel(params.model) && <><label className="field basic-prompt-field">
                   <span>{t("character.negative")}</span>
                   <PromptTextarea
                     value={cc.negativePrompt ?? ""}
@@ -1174,6 +1176,7 @@ function CharCaptionsPanel() {
                   negativeValue={cc.negativePrompt ?? ""}
                   onApplyPreset={(prompt, negativePrompt) => updateCharCaption(cc.id, { prompt, negativePrompt })}
                 />
+                </>}
                 {cc.useCoords && (
                   <div className="char-coords" aria-label={t("character.exactPosition")}>
                     <NumberInput
@@ -1477,7 +1480,7 @@ function PromptAndParams({
         <PromptTools showPreset={false} promptValue={effectivePositivePrompt} setPromptValue={(value) => { setPositivePromptValue(value); }}
           positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
           onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
-        <label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("negative")} >
+        {!isNAIMediumModel(params.model) && <><label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("negative")} >
           <span>{generateText.prompt.negativePrompt}</span>
           <PromptTextarea value={params.negativePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:negativePrompt`}
             onChange={(value) => { setParam("negativePrompt", value); }} model={params.model} enabled={settings?.autoComplete ?? true}
@@ -1485,7 +1488,7 @@ function PromptAndParams({
         </label>
         <PromptTools showPreset={false} promptValue={params.negativePrompt} setPromptValue={(value) => { setParam("negativePrompt", value); }}
           positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
-          onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+          onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} /></>}
       </>}
       {promptSection === "settings" && <>
       <section className="prompt-settings-group">
@@ -2343,6 +2346,7 @@ function InpaintPanel({ openSettings }: { openSettings: () => void }) {
             ))}
           </SelectMenuCompat>
         </label>
+        {isNAIMediumModel(inpaintModel) && <small className="field-hint">Medium · 14 steps · Euler Ancestral · CFG ≤ 10 · 固定 Heavy 负面预设，CFG Rescale 关闭。</small>}
         <Button
           className="full"
           variant="ghost"

@@ -1,6 +1,7 @@
 import { MAX_NAI_SEED, NAI_MODELS, NAI_SAMPLERS, type GenerateParams } from "./types";
 
 type Schema = {
+  description?: string;
   type: "object" | "string" | "integer" | "number" | "boolean";
   properties?: Record<string, Schema>;
   required?: string[];
@@ -22,7 +23,7 @@ const object = (properties: Record<string, Schema>, required: string[] = []): Sc
 });
 
 export const MCP_PARAMETER_SCHEMA = object({
-  model: choice(NAI_MODELS.map(item => item.value)),
+  model: { ...choice(NAI_MODELS.map(item => item.value)), description: "nai-diffusion-5-full-medium uses fixed 14 steps, k_euler_ancestral, ucPreset 0 (Heavy), and cfgRescale 0. Conflicting values within the schema ranges are normalized. cfgScale supports 0-10. Custom global and character negative prompts are not sent; local text is retained." },
   positivePrompt: text(), negativePrompt: text(), stylePrompt: text(),
   width: integer(64, 49_152), height: integer(64, 49_152), steps: integer(1, 50),
   cfgScale: number(0, 10), cfgRescale: number(0, 1),

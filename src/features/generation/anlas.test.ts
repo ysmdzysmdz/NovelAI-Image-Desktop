@@ -158,3 +158,12 @@ describe("official Anlas pricing", () => {
     expect(quote.amount).toBe(65);
   });
 });
+
+
+it("quotes Medium at 14 steps even when imported parameters request 50", () => {
+  const quote = (model: typeof DEFAULT_PARAMS.model, steps: number) => calculateImageGenerationAnlas({
+    params: { ...DEFAULT_PARAMS, model, steps }, account: paidAccount,
+  });
+  expect(quote("nai-diffusion-5-full-medium", 50).amount).toBe(quote("nai-diffusion-5-full", 14).amount);
+  expect(quote("nai-diffusion-5-full-medium", 50).amount).toBeLessThan(quote("nai-diffusion-5-full", 50).amount!);
+});

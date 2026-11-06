@@ -20,6 +20,7 @@ export const NAI_MODELS = [
     value: "nai-diffusion-5-full",
     mode: "anime",
   },
+  { label: "NAI Diffusion V5 Full Medium（蒸馏加速模型）", value: "nai-diffusion-5-full-medium", mode: "anime" },
   {
     label: "NAI Diffusion V5 Curated（最新精选模型）",
     value: "nai-diffusion-5-curated",
@@ -60,6 +61,10 @@ export const NAI_MODELS = [
 export type NAIModel = (typeof NAI_MODELS)[number]["value"];
 
 /** Model capability helpers mirrored from NovelAI's current Image frontend. */
+export function isNAIMediumModel(model: string): boolean {
+  return normalizeNAIBaseModel(model) === "nai-diffusion-5-full-medium";
+}
+
 export function isNAIV5Model(model: string): boolean {
   return normalizeNAIBaseModel(model).startsWith("nai-diffusion-5-");
 }
@@ -257,14 +262,14 @@ export function normalizeGenerateParams(value?: Partial<GenerateParams> | null):
     negativePrompt: typeof source.negativePrompt === "string" ? source.negativePrompt : "",
     width: dimensions.width,
     height: dimensions.height,
-    steps: Math.min(50, Math.max(1, steps)),
+    steps: isNAIMediumModel(normalizedModel) ? 14 : Math.min(50, Math.max(1, steps)),
     cfgScale: Math.min(10, Math.max(0, cfgScale)),
-    cfgRescale: Math.min(1, Math.max(0, cfgRescale)),
-    sampler: (SUPPORTED_SAMPLER_VALUES.has(sampler) ? sampler : DEFAULT_PARAMS.sampler) as NAISampler,
+    cfgRescale: isNAIMediumModel(normalizedModel) ? 0 : Math.min(1, Math.max(0, cfgRescale)),
+    sampler: isNAIMediumModel(normalizedModel) ? "k_euler_ancestral" : (SUPPORTED_SAMPLER_VALUES.has(sampler) ? sampler : DEFAULT_PARAMS.sampler) as NAISampler,
     noiseSchedule: SUPPORTED_NOISE_SCHEDULES.has(noiseSchedule) ? noiseSchedule : DEFAULT_PARAMS.noiseSchedule,
     seed: Math.min(MAX_NAI_SEED, Math.max(0, seed)),
     seedMode: source.seedMode === "fixed" ? "fixed" : "random",
-    ucPreset: Math.min(3, Math.max(0, ucPreset)) as UcPreset,
+    ucPreset: isNAIMediumModel(normalizedModel) ? 0 : Math.min(3, Math.max(0, ucPreset)) as UcPreset,
     qualityPreset,
     qualityToggle: qualityPreset !== "none",
     transparentBackground:
@@ -503,6 +508,7 @@ export const NAI_INPAINT_MODELS = [
     label: "NAI Diffusion V5 Full Inpaint（推荐）",
     value: "nai-diffusion-5-full-inpainting",
   },
+  { label: "NAI Diffusion V5 Full Medium Inpaint", value: "nai-diffusion-5-full-medium-inpainting" },
   {
     label: "NAI Diffusion V5 Curated Inpaint",
     value: "nai-diffusion-5-curated-inpainting",

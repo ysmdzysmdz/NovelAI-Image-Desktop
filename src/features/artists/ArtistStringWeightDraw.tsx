@@ -1,3 +1,4 @@
+import { isNAIMediumModel, normalizeGenerateParams } from "../../shared/types";
 import {PreviewImageViewer} from '../../components/PreviewImageViewer';
 import {
   useEffect,
@@ -322,7 +323,7 @@ function normalizeDrawGenerationParams(
   const qualityPreset = !model.startsWith("nai-diffusion-5") && source.qualityPreset === "light"
     ? "standard"
     : source.qualityPreset;
-  return {
+  return normalizeGenerateParams({
     ...DEFAULT_PARAMS,
     ...source,
     model,
@@ -338,7 +339,7 @@ function normalizeDrawGenerationParams(
     transparentBackground: model.startsWith("nai-diffusion-5")
       ? source.transparentBackground
       : false,
-  };
+  });
 }
 
 type ArtistDrawCandidate = GeneratedArtistRecipe & {
@@ -576,7 +577,7 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
     }
     if (key === "smea" && value === false) next.smeaDyn = false;
     next.qualityToggle = next.qualityPreset !== "none";
-    return next;
+    return normalizeGenerateParams(next);
   });
 
   const clearCandidateResults = () => {
@@ -850,13 +851,13 @@ export default function ArtistStringWeightDraw({ onBack }: { onBack: () => void 
                 <label><span>{paramText.width}</span><NumericDraftInput min={64} max={maxNAIDimensionFor(generationParams.height)} step={64} value={generationParams.width} normalize={(value) => snapNAIDimensionWithinArea(value, generationParams.height, generationParams.width)} onCommit={(value) => patchGeneration("width", value)} /></label>
                 <label><span>{paramText.height}</span><NumericDraftInput min={64} max={maxNAIDimensionFor(generationParams.width)} step={64} value={generationParams.height} normalize={(value) => snapNAIDimensionWithinArea(value, generationParams.width, generationParams.height)} onCommit={(value) => patchGeneration("height", value)} /></label>
               </fieldset>
-              <label><span>{paramText.steps}</span><NumericDraftInput min={1} max={50} step={1} value={generationParams.steps} normalize={(value) => Math.floor(value)} onCommit={(value) => patchGeneration("steps", value)} /></label>
+              <label><span>{paramText.steps}</span><NumericDraftInput disabled={isNAIMediumModel(generationParams.model)} min={isNAIMediumModel(generationParams.model) ? 14 : 1} max={isNAIMediumModel(generationParams.model) ? 14 : 50} step={1} value={generationParams.steps} normalize={(value) => Math.floor(value)} onCommit={(value) => patchGeneration("steps", value)} /></label>
               <label><span>{paramText.cfg}</span><NumericDraftInput min={1} max={10} step={0.1} value={generationParams.cfgScale} onCommit={(value) => patchGeneration("cfgScale", value)} /></label>
-              <label><span>{paramText.rescale}</span><NumericDraftInput min={0} max={1} step={0.01} value={generationParams.cfgRescale} onCommit={(value) => patchGeneration("cfgRescale", value)} /></label>
-              <label><span>{paramText.sampler}</span><SelectMenuCompat value={generationParams.sampler} onChange={(event) => patchGeneration("sampler", event.target.value as GenerateParams["sampler"])}>{NAI_SAMPLERS.map((sampler) => <option key={sampler.value} value={sampler.value}>{sampler.value}</option>)}</SelectMenuCompat></label>
+              <label><span>{paramText.rescale}</span><NumericDraftInput disabled={isNAIMediumModel(generationParams.model)} min={0} max={isNAIMediumModel(generationParams.model) ? 0 : 1} step={0.01} value={generationParams.cfgRescale} onCommit={(value) => patchGeneration("cfgRescale", value)} /></label>
+              <label><span>{paramText.sampler}</span><SelectMenuCompat disabled={isNAIMediumModel(generationParams.model)} value={generationParams.sampler} onChange={(event) => patchGeneration("sampler", event.target.value as GenerateParams["sampler"])}>{NAI_SAMPLERS.map((sampler) => <option key={sampler.value} value={sampler.value}>{sampler.value}</option>)}</SelectMenuCompat></label>
               {supportsNAINoiseScheduleControl(generationParams.model) ? <label><span>{paramText.noise}</span><SelectMenuCompat value={generationParams.noiseSchedule} onChange={(event) => patchGeneration("noiseSchedule", event.target.value)}><option value="native">native</option><option value="karras">karras</option><option value="exponential">exponential</option></SelectMenuCompat></label> : null}
-              <label><span>{paramText.uc}</span><SelectMenuCompat value={generationParams.ucPreset} onChange={(event) => patchGeneration("ucPreset", Number(event.target.value) as GenerateParams["ucPreset"])}>{NAI_UC_PRESETS.map((preset, index) => <option key={preset.value} value={preset.value}>{preset.value} · {ucLabels[index]}</option>)}</SelectMenuCompat></label>
-              <label className="wide"><span>{paramText.negative}</span><textarea value={generationParams.negativePrompt} onChange={(event) => patchGeneration("negativePrompt", event.target.value)} /></label>
+              <label><span>{paramText.uc}</span><SelectMenuCompat disabled={isNAIMediumModel(generationParams.model)} value={generationParams.ucPreset} onChange={(event) => patchGeneration("ucPreset", Number(event.target.value) as GenerateParams["ucPreset"])}>{NAI_UC_PRESETS.map((preset, index) => <option key={preset.value} value={preset.value}>{preset.value} · {ucLabels[index]}</option>)}</SelectMenuCompat></label>
+              <label className="wide"><span>{paramText.negative}</span><textarea disabled={isNAIMediumModel(generationParams.model)} value={generationParams.negativePrompt} onChange={(event) => patchGeneration("negativePrompt", event.target.value)} /></label>
               <QualityPresetControl className="wide" language={language} model={generationParams.model} value={generationParams.qualityPreset} transparentBackground={generationParams.transparentBackground} onChange={(value) => patchGeneration("qualityPreset", value)} onTransparentChange={(value) => patchGeneration("transparentBackground", value)} />
               <div className="random-generation-toggles wide">
                 {supportsNAIVariety(generationParams.model) ? <label><input type="checkbox" checked={generationParams.variety} onChange={(event) => patchGeneration("variety", event.target.checked)} /><span>{paramText.variety}</span></label> : null}
