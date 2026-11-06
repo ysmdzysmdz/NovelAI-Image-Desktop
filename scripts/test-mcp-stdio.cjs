@@ -33,6 +33,10 @@ const assert = require('node:assert/strict');
       const model = tools.find(tool => tool.name === name).inputSchema.properties.parameters.properties.model;
       assert(model.enum.includes('nai-diffusion-5-full-medium'));
       assert.match(model.description, /fixed 14 steps/);
+      const characters = tools.find(tool => tool.name === name).inputSchema.properties.charCaptions;
+      assert.equal(characters.type, 'array');
+      assert.equal(characters.maxItems, 32);
+      assert(characters.items.required.includes('prompt'));
     }
     for (const name of ['list_presets', 'apply_preset']) {
       assert(!tools.some(tool => tool.name === name));
@@ -51,6 +55,13 @@ const assert = require('node:assert/strict');
     const invalid = await client.callTool({ name: 'enqueue_generation', arguments: { count: 999 } });
     assert.equal(invalid.isError, true);
     assert.equal(calls.length, 2);
+    const charCaptions = [{ prompt: 'red hair', useCoords: true, x: 0, y: 0.5 }, { prompt: 'blue hair' }];
+    const characterCall = await client.callTool({ name: 'quote_generation', arguments: { charCaptions } });
+    assert(!characterCall.isError, JSON.stringify(characterCall));
+    assert.deepEqual(characterCall.structuredContent.arguments.charCaptions, charCaptions);
+    const badCharacter = await client.callTool({ name: 'quote_generation', arguments: { charCaptions: [{ prompt: 'a', x: 2 }] } });
+    assert.equal(badCharacter.isError, true);
+    assert.equal(calls.length, 3);
     await app.close();
     const disconnected = await client.callTool({ name: 'get_state', arguments: {} });
     assert.equal(disconnected.isError, true);

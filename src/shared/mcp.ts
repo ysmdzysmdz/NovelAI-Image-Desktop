@@ -1,8 +1,10 @@
-import { MAX_NAI_SEED, NAI_MODELS, NAI_SAMPLERS, type GenerateParams } from "./types";
+import { MAX_NAI_SEED, NAI_MODELS, NAI_SAMPLERS, type GenerateParams, type CharCaptionItem } from "./types";
 
 type Schema = {
   description?: string;
-  type: "object" | "string" | "integer" | "number" | "boolean";
+  type: "object" | "array" | "string" | "integer" | "number" | "boolean";
+  items?: Schema;
+  maxItems?: number;
   properties?: Record<string, Schema>;
   required?: string[];
   additionalProperties?: false;
@@ -36,14 +38,20 @@ export const MCP_PARAMETER_SCHEMA = object({
   smeaDyn: { type: "boolean" }, variety: { type: "boolean" }, fileNamePrefix: text(120),
 });
 
+const characterCaptions: Schema = {
+  type: "array", maxItems: 32,
+  description: "Replace the complete character prompt list. Omit to keep desktop characters; [] clears them. V4/V4.5 allow 6, V5 allows 32, older models allow none. Each item is a separate character, not part of the global prompt. negativePrompt defaults to empty (ignored by Medium); useCoords defaults to false, x/y to 0.5. Coordinates range from 0 (left/top) to 1 (right/bottom). When useCoords is true, both x and y are required. Quotes do not modify the desktop; set/enqueue update it.",
+  items: object({ prompt: { ...text(), minLength: 1 }, negativePrompt: text(), useCoords: { type: "boolean" }, x: number(0, 1), y: number(0, 1) }, ["prompt"]),
+};
+
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 export const MCP_TOOLS = [
   { name: "get_state", description: "Read the desktop's live parameters, account summary (never credentials), shared queue, and MCP jobs. The app must be running.", inputSchema: object({}), annotations: readOnly },
-  { name: "set_parameters", description: "Update the visible desktop generation parameters. Dimensions must be multiples of 64 with total area <= 3145728. Does not generate images.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, batchCount: integer(1, 20) }, ["parameters"]), annotations: write },
-  { name: "quote_generation", description: "Quote a text-to-image batch with the current references and optional parameter overrides, without generating. Quotes can be estimates; actual charges may differ.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, count: integer(1, 20) }), annotations: readOnly },
-  { name: "enqueue_generation", description: "Submit 1-20 text-to-image images to the desktop's shared queue. Returns a job ID immediately while pricing runs. REQUIRED requestId is an idempotency key: reuse it with identical arguments after timeout/reconnect; never automatically resubmit failures with a new key. maxAnlas limits the upfront quote, not actual final charges. Does not retry paid image requests.", inputSchema: object({ requestId: identifier, parameters: MCP_PARAMETER_SCHEMA, count: integer(1, 20), maxAnlas: number(0, 100_000) }, ["requestId"]), annotations: write },
+  { name: "set_parameters", description: "Update the visible desktop generation parameters. Dimensions must be multiples of 64 with total area <= 3145728. Does not generate images.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, batchCount: integer(1, 20) }, ["parameters"]), annotations: write },
+  { name: "quote_generation", description: "Quote a text-to-image batch with the current references and optional parameter overrides, without generating. Quotes can be estimates; actual charges may differ.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1, 20) }), annotations: readOnly },
+  { name: "enqueue_generation", description: "Submit 1-20 text-to-image images to the desktop's shared queue. Returns a job ID immediately while pricing runs. REQUIRED requestId is an idempotency key: reuse it with identical arguments after timeout/reconnect; never automatically resubmit failures with a new key. maxAnlas limits the upfront quote, not actual final charges. Does not retry paid image requests.", inputSchema: object({ requestId: identifier, parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1, 20), maxAnlas: number(0, 100_000) }, ["requestId"]), annotations: write },
   { name: "get_job", description: "Read an MCP job's status, quoted cost, completed/failed/cancelled counts and output IDs. Job records last until the app closes or reloads.", inputSchema: object({ jobId: identifier }, ["jobId"]), annotations: readOnly },
   { name: "cancel_job", description: "Cancel an MCP job. A waiting job is removed individually. Cancelling a running job stops the entire shared generation run and clears all its waiting jobs, including desktop jobs. Cancelling during pricing sends no images.", inputSchema: object({ jobId: identifier }, ["jobId"]), annotations: write },
   { name: "set_queue_paused", description: "Pause/resume the shared desktop queue between images. An image already in flight finishes normally.", inputSchema: object({ paused: { type: "boolean" } }, ["paused"]), annotations: write },
@@ -75,6 +83,7 @@ export interface McpJob {
   cancelled: number;
   outputIds: string[];
   params: GenerateParams;
+  charCaptions: CharCaptionItem[];
   quotedAnlas?: number;
   quoteSource?: string;
   maxAnlas?: number;
@@ -88,6 +97,12 @@ export function mcpResult(data: Record<string, unknown>): McpToolResult {
 }
 
 function validate(schema: Schema, value: unknown, path: string): void {
+  if (schema.type === "array") {
+    if (!Array.isArray(value)) throw new Error(`${path} must be an array.`);
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) throw new Error(`${path} exceeds the supported item count (${schema.maxItems}).`);
+    value.forEach((item, index) => validate(schema.items!, item, `${path}[${index}]`));
+    return;
+  }
   if (schema.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${path} must be an object.`);
     const fields = value as Record<string, unknown>;

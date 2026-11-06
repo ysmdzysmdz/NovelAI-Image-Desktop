@@ -39,13 +39,22 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
     }
     assert.equal(state?.structuredContent?.ready, true, JSON.stringify(state) + diagnostics.slice(-1200));
     assert.equal(state.structuredContent.account.hasToken, false);
-    const changed = await client.callTool({ name: 'set_parameters', arguments: { parameters: { positivePrompt: 'MCP desktop integration landscape', seed: 123, seedMode: 'fixed' }, batchCount: 2 } });
+    const changed = await client.callTool({ name: 'set_parameters', arguments: { parameters: { model: 'nai-diffusion-4-5-full', positivePrompt: 'MCP desktop integration landscape', seed: 123, seedMode: 'fixed' }, batchCount: 2, charCaptions: [{ prompt: 'red hair', negativePrompt: 'hat', useCoords: true, x: 0, y: 0.5 }, { prompt: 'blue hair' }] } });
     assert(!changed.isError, JSON.stringify(changed));
     const live = await client.callTool({ name: 'get_state', arguments: {} });
     assert.equal(live.structuredContent.parameters.positivePrompt, 'MCP desktop integration landscape');
     assert.equal(live.structuredContent.parameters.seed, 123);
     assert.equal(live.structuredContent.batchCount, 2);
     assert.equal(live.structuredContent.isGenerating, false);
+    assert.deepEqual(live.structuredContent.charCaptions, [
+      { prompt: 'red hair', negativePrompt: 'hat', useCoords: true, x: 0, y: 0.5 },
+      { prompt: 'blue hair', negativePrompt: '', useCoords: false, x: 0.5, y: 0.5 },
+    ]);
+    assert.equal(live.structuredContent.maxCharacterPrompts, 6);
+    const cleared = await client.callTool({ name: 'set_parameters', arguments: { parameters: {}, charCaptions: [] } });
+    assert(!cleared.isError, JSON.stringify(cleared));
+    const empty = await client.callTool({ name: 'get_state', arguments: {} });
+    assert.deepEqual(empty.structuredContent.charCaptions, []);
     const outputs = await client.callTool({ name: 'list_outputs', arguments: {} });
     assert.equal(outputs.structuredContent.total, 0);
     let exitTimer;

@@ -42,6 +42,57 @@ describe("desktop MCP generation control", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reads, replaces, preserves and clears desktop characters", async () => {
+    await controller.call("set_parameters", { parameters: {}, charCaptions: [{ prompt: "red hair" }] });
+    const expected = [{ prompt: "red hair", negativePrompt: "", useCoords: false, x: 0.5, y: 0.5 }];
+    expect((await controller.call("get_state", {})).structuredContent!.charCaptions).toEqual(expected);
+    await controller.call("set_parameters", { parameters: { seed: 8 } });
+    expect(useAppStore.getState().charCaptions).toMatchObject(expected);
+    await controller.call("set_parameters", { parameters: {}, charCaptions: [] });
+    expect(useAppStore.getState().charCaptions).toEqual([]);
+  });
+
+  it("quotes characters without changing the UI and snapshots multiple characters through generation", async () => {
+    const charCaptions = [
+      { prompt: "red hair", negativePrompt: "hat", useCoords: true, x: 0, y: 0.5 },
+      { prompt: "blue hair", negativePrompt: "glasses", useCoords: true, x: 1, y: 0.5 },
+    ];
+    await controller.call("quote_generation", { charCaptions });
+    expect(useAppStore.getState().charCaptions).toEqual([]);
+    expect((api.quoteAnlas.mock.calls as unknown[][])[0][0]).toMatchObject({ extras: { charCaptions } });
+    const quote = deferred<any>();
+    api.quoteAnlas.mockReturnValue(quote.promise);
+    const job = await submit({ requestId: "characters", charCaptions });
+    expect(job.charCaptions).toEqual(charCaptions);
+    expect(useAppStore.getState().charCaptions).toMatchObject(charCaptions);
+    useAppStore.getState().setCharCaptions([]);
+    charCaptions[0].prompt = "changed by caller";
+    quote.resolve({ ok: true, amount: 2, account });
+    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("completed"));
+    expect((api.generate.mock.calls as unknown[][])[0][1]).toMatchObject({ charCaptions: job.charCaptions });
+    expect((await readJob(job.id)).charCaptions).toEqual(job.charCaptions);
+    await expect(submit({ requestId: "characters", charCaptions })).rejects.toThrow("different arguments");
+  });
+
+  it.each([
+    null, {}, [{ prompt: " " }], [{ prompt: "a", x: -0.1 }],
+    [{ prompt: "a", y: 1.1 }], [{ prompt: "a", x: NaN }],
+    [{ prompt: "a", useCoords: "true" }], [{ prompt: "a", id: "unknown" }],
+    [{ prompt: "a", useCoords: true, x: 0.5 }], Array.from({ length: 33 }, () => ({ prompt: "a" })),
+  ])("rejects invalid character input before changes or quoting: %j", async charCaptions => {
+    await expect(controller.call("set_parameters", { parameters: { seed: 9 }, charCaptions })).rejects.toThrow();
+    expect(useAppStore.getState().params.seed).toBe(42);
+    expect(api.quoteAnlas).not.toHaveBeenCalled();
+  });
+
+  it("enforces model limits including inherited characters", async () => {
+    const charCaptions = Array.from({ length: 7 }, () => ({ prompt: "character" }));
+    await expect(controller.call("quote_generation", { parameters: { model: "nai-diffusion-4-5-full" }, charCaptions })).rejects.toThrow("at most 6");
+    await controller.call("set_parameters", { parameters: { model: "nai-diffusion-5-full" }, charCaptions });
+    await expect(controller.call("quote_generation", { parameters: { model: "nai-diffusion-3" } })).rejects.toThrow("at most 0");
+    await controller.call("quote_generation", { parameters: { model: "nai-diffusion-3" }, charCaptions: [] });
+  });
+
   it("accepts Medium through MCP and normalizes settings, quotes and queued generation", async () => {
     const parameters = { model: "nai-diffusion-5-full-medium", steps: 50,
       sampler: "k_dpmpp_2m", cfgRescale: 1, ucPreset: 3, negativePrompt: "keep locally" };

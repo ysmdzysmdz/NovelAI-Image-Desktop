@@ -1,7 +1,7 @@
 import { useAppStore, buildExtras, type QueuedGenerationJob } from "./store";
 import { subscribeGenerationQueue } from "./generation-events";
 import { mcpParameters, mcpResult, validateMcpCall, validateMcpParameters, type McpJob, type McpRequest, type McpToolResult } from "../shared/mcp";
-import { normalizeGenerateParams, seedForBatch, type GenerateParams } from "../shared/types";
+import { maxNAICharacterPrompts, normalizeGenerateParams, seedForBatch, type CharCaptionItem, type GenerateParams } from "../shared/types";
 
 const terminal = (job: McpJob) => ["completed", "failed", "cancelled", "partial"].includes(job.status);
 function canonical(value: unknown): string {
@@ -114,6 +114,21 @@ export function createMcpController() {
     }
   }
 
+  function extrasFor(state: ReturnType<typeof useAppStore.getState>, params: GenerateParams, args: Record<string, unknown>) {
+    const extras = buildExtras(state);
+    if (args.charCaptions !== undefined) {
+      extras.charCaptions = (args.charCaptions as Partial<CharCaptionItem>[]).map((caption, index) => {
+        if (caption.useCoords && (caption.x === undefined || caption.y === undefined)) {
+          throw new Error(`charCaptions[${index}] requires x and y when useCoords is true.`);
+        }
+        return { prompt: caption.prompt!, negativePrompt: caption.negativePrompt ?? "", useCoords: caption.useCoords ?? false, x: caption.x ?? 0.5, y: caption.y ?? 0.5 };
+      });
+    }
+    const limit = maxNAICharacterPrompts(params.model);
+    if (extras.charCaptions.length > limit) throw new Error(`Model ${params.model} supports at most ${limit} character prompts. Supply charCaptions within this limit, or [] to clear them.`);
+    return extras;
+  }
+
   async function call(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
     validateMcpCall(name, args);
     const state = useAppStore.getState();
@@ -123,6 +138,8 @@ export function createMcpController() {
       case "get_state":
         return mcpResult({
           ready: state.bootDone, parameters: mcpParameters(state.params), batchCount: state.batchCount,
+          charCaptions: buildExtras(state).charCaptions,
+          maxCharacterPrompts: maxNAICharacterPrompts(state.params.model),
           account: state.account, isGenerating: state.isGenerating,
           isGenerateQueueRunning: state.isGenerateQueueRunning, phase: state.generationPhase,
           paused: state.queuePaused, progress: state.queueProgress, activeQueueJobId: state.activeQueueJobId,
@@ -137,14 +154,18 @@ export function createMcpController() {
           })),
         });
       case "set_parameters": {
-        state.applyParams(paramsFor(args.parameters as Record<string, unknown>));
+        const params = paramsFor(args.parameters as Record<string, unknown>);
+        const extras = extrasFor(state, params, args);
+        state.applyParams(params);
+        if (args.charCaptions !== undefined) state.setCharCaptions(extras.charCaptions);
         if (args.batchCount !== undefined) state.setBatchCount(args.batchCount as number);
-        return mcpResult({ parameters: useAppStore.getState().params, batchCount: useAppStore.getState().batchCount });
+        return mcpResult({ parameters: useAppStore.getState().params, charCaptions: extras.charCaptions, batchCount: useAppStore.getState().batchCount });
       }
       case "quote_generation": {
         const params = paramsFor(args.parameters as Record<string, unknown> | undefined);
-        const quote = await window.naiDesktop.quoteAnlas({ feature: "generate", params, extras: buildExtras(state), batchCount: Number(args.count ?? 1), refreshAccount: true });
-        return mcpResult({ parameters: params, count: args.count ?? 1, quote });
+        const extras = extrasFor(state, params, args);
+        const quote = await window.naiDesktop.quoteAnlas({ feature: "generate", params, extras, batchCount: Number(args.count ?? 1), refreshAccount: true });
+        return mcpResult({ parameters: params, charCaptions: extras.charCaptions, count: args.count ?? 1, quote });
       }
       case "enqueue_generation": {
         const requestId = String(args.requestId);
@@ -159,17 +180,20 @@ export function createMcpController() {
         if (state.isGenerating && !state.isGenerateQueueRunning) throw new Error("Another image operation is running.");
         const params = paramsFor(args.parameters as Record<string, unknown> | undefined);
         if (!params.positivePrompt.trim()) throw new Error("A positive prompt is required.");
+        const extras = extrasFor(state, params, args);
         const now = new Date().toISOString();
         const job: McpJob = {
           id: crypto.randomUUID(), requestId, status: "quoting", count: Number(args.count ?? 1),
           completed: 0, failed: 0, cancelled: 0, outputIds: [], params,
+          charCaptions: extras.charCaptions.map(caption => ({ ...caption })),
           ...(args.maxAnlas !== undefined ? { maxAnlas: args.maxAnlas as number } : {}),
           createdAt: now, updatedAt: now,
         };
         requests.set(requestId, { fingerprint, jobId: job.id });
         jobs.set(job.id, job);
         state.applyParams(params);
-        void prepareJob(job, buildExtras(state), state.queueVersion);
+        if (args.charCaptions !== undefined) state.setCharCaptions(extras.charCaptions);
+        void prepareJob(job, extras, state.queueVersion);
         return mcpResult({ job: publicJob(job), reused: false });
       }
       case "get_job": return mcpResult({ job: publicJob(getJob(String(args.jobId))) });

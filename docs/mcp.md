@@ -82,7 +82,7 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 - `maxAnlas` 限制整个提交批次的**报价**。报价有可能是本地估算，因此它不是实际扣款的硬上限；返回的 `quoteSource` 标明来源。报价失败、超上限或余额不足时，MCP 不会发送该批生图请求。
 - 已发送的 NovelAI 请求可能已经扣款；取消和网络失败不能保证退款。MCP 不会对失败的付费请求自动重发。
 - 运行中的任务与桌面按钮共用取消机制：取消会停止整个当前文生图运行并清空等待队列，返回 `cancelledSharedQueue: true`。等待中的 MCP 批次可以单独取消。
-- 第一版仅提交文生图任务，沿用工作台已有参考图、角色及分组。图生图、重绘、超分、文件删除和凭据修改不在这一版工具范围内。
+- 第一版仅提交文生图任务，沿用工作台已有参考图及分组，角色可通过 `charCaptions` 覆盖。图生图、重绘、超分、文件删除和凭据修改不在这一版工具范围内。
 
 ## 本机接口
 
@@ -113,3 +113,48 @@ node scripts/test-mcp-desktop.cjs
 Medium 固定 14 步、`k_euler_ancestral`、Heavy 负面预设（`ucPreset: 0`）和 `cfgRescale: 0`；在通用参数范围内传入其他值会自动归一化。`cfgScale` 范围为 0–10。自定义全局和角色负面提示词保留在本地，但不会发送到 Medium 模型；可在正面提示词使用负权重。MCP 只提交文生图，不接受 Medium Inpaint 模型。
 
 升级后重启新构建的桌面应用，并刷新 MCP 连接以重新加载工具 schema；无需重新添加服务器。
+
+## 角色与多角色提示词
+
+`set_parameters`、`quote_generation`、`enqueue_generation` 均接受顶层 `charCaptions` 数组（与 `parameters` 平级）。复用桌面的角色编辑器和生图队列，每项作为独立角色传给底层生图请求。
+
+- 省略 `charCaptions`：沿用工作台当前角色；传 `[]`：清空；传数组：整体替换，顺序保留。
+- 每项 `prompt` 必填且不能为空；`negativePrompt` 默认空字符串。
+- `useCoords` 默认 `false`，自动定位。设为 `true` 时必须提供 `x`、`y`，取值为 0–1，分别表示从左到右、从上到下的中心位置。未指定的坐标默认为 0.5。
+- 数量上限复用项目模型能力定义：V4/V4.5 为 6，V5 为 32，旧模型不支持；超限会报错，不会静默截断。切换到不支持当前角色数量的模型时，需要同时提供合规数组或 `[]`。
+- `get_state` 返回完整 `charCaptions` 和当前模型的 `maxCharacterPrompts`；`get_job` 返回该任务提交时的角色快照。
+- `quote_generation` 只报价，不改变界面；`set_parameters` 和 `enqueue_generation` 会同步角色到界面。任务报价、队列和实际生成使用同一份角色快照，不受后续界面编辑影响。
+- Medium 的角色负面词保留在本地，底层不会发送，与桌面行为一致。
+
+例如提交左右两个角色（单角色只需保留一项）：
+
+```json
+{
+  "requestId": "two-characters-001",
+  "count": 1,
+  "maxAnlas": 10,
+  "parameters": {
+    "model": "nai-diffusion-4-5-full",
+    "positivePrompt": "2girls, standing together, garden",
+    "seedMode": "random"
+  },
+  "charCaptions": [
+    {
+      "prompt": "1girl, red hair, white dress",
+      "negativePrompt": "hat",
+      "useCoords": true,
+      "x": 0.25,
+      "y": 0.5
+    },
+    {
+      "prompt": "1girl, blue hair, black dress",
+      "negativePrompt": "glasses",
+      "useCoords": true,
+      "x": 0.75,
+      "y": 0.5
+    }
+  ]
+}
+```
+
+先报价时，把相同的 `parameters`、`charCaptions`、`count` 传给 `quote_generation`；只修改角色时可调用 `set_parameters` 并传 `parameters: {}`。更新构建后，重启桌面应用并刷新 MCP 连接，客户端才能发现新增参数。
