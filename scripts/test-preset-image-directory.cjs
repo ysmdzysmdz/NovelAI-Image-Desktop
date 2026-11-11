@@ -34,8 +34,11 @@ if (!process.versions.electron) {
               await window.ready;
               await wait(()=>button('恢复默认'),'initial render');
               const fields=[...document.querySelectorAll('.settings-directory-group > label.field')];
-              check(fields.slice(0,4).map(el=>el.querySelector('span').textContent).join('|')==='输出目录|预设图片目录|风格预设链接和作品图目录|在线画廊下载目录','Preset folder is in the wrong position');
-              const input=fields[1].querySelector('input');
+              check(fields.slice(0,4).map(el=>el.querySelector('span').textContent).join('|')==='输出目录|风格预设链接和作品图目录|预设图片目录|在线画廊下载目录','Preset folder is in the wrong position');
+              const presetField=fields[2];
+              const input=presetField.querySelector('input');
+              const presetActions=presetField.nextElementSibling;
+              const reset=[...presetActions.querySelectorAll('button')].find(el=>el.textContent.trim()==='恢复默认');
               const defaultPath=input.value;
               const outputPath=fields[0].querySelector('input').value;
               const choose=async(copy)=>{
@@ -49,14 +52,14 @@ if (!process.versions.electron) {
                 dialog.querySelector('[data-result="confirm"]').click();
                 await wait(()=>!document.querySelector('.preset-directory-choice-dialog'),'choice closed');
               };
-              fields[1].nextElementSibling.querySelector('button').click();
+              presetActions.querySelector('button').click();
               await choose(false);
               await wait(()=>input.value===target,'browse');
               check(useAppStore.getState().settings.presetImageDir===target,'Browse did not persist directory');
               check(useAppStore.getState().settings.stylePromptPresets.length===0,'No-copy browse retained the old library');
-              button('恢复默认').click();
+              reset.click();
               await choose(false);
-              await wait(()=>input.value===defaultPath&&!input.disabled&&!button('恢复默认').disabled,'reset after browse');
+              await wait(()=>input.value===defaultPath&&!input.disabled&&!reset.disabled,'reset after browse');
               check(useAppStore.getState().settings.stylePromptPresets[0].previewImages.length===1,'No-copy reset did not load the existing library');
               input.focus();
               input.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
@@ -81,13 +84,13 @@ if (!process.versions.electron) {
               check(useAppStore.getState().settings.stylePromptPresets[0].previewImages.length===1,'Copy choice did not preserve previews');
               button('打开预设图片目录').click();
               await new Promise(r=>setTimeout(r,50));
-              button('恢复默认').click();
+              reset.click();
               await choose(true);
-              await wait(()=>input.value===defaultPath&&!input.disabled&&!button('恢复默认').disabled,'reset after manual commit');
+              await wait(()=>input.value===defaultPath&&!input.disabled&&!reset.disabled,'reset after manual commit');
               check(fields[0].querySelector('input').value===outputPath,'Preset directory change modified output directory');
               return 'PASS: copy/no-copy choices for browse, manual input and reset; cancellation preserves the folder';
             };
-            window.showChoice = () => [...document.querySelectorAll('.settings-directory-group > label.field')][1].nextElementSibling.querySelector('button').click();
+            window.showChoice = () => document.querySelectorAll('.settings-directory-group > label.field')[2].nextElementSibling.querySelector('button').click();
           `;
         },
       }, react()],

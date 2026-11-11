@@ -13,7 +13,11 @@ if (!process.versions.electron) {
     try {
       const base = { stylePrompt: 'style', prompt: '', negativePrompt: '', charCaptions: [], references: [], rows: [], group: 'Default', rating: 0, aestheticRating: 0, sunRating: 0 };
       const data = [
-        ...Array.from({ length: 35 }, (_, i) => ({ ...base, kind: 'style', name: 'Style ' + i, group: i === 0 ? 'Special' : 'Default', rating: i === 0 ? 3 : 0, references: i === 0 ? [{ name: 'reference', path: 'preset/image.png' }] : [] })),
+        ...Array.from({ length: 35 }, (_, i) => ({
+          ...base, kind: 'style', name: 'Style ' + i, group: i === 0 ? 'Special' : 'Default', rating: i === 0 ? 3 : 0,
+          references: i === 0 ? [{ name: 'reference', path: 'preset/image.png' }] : [],
+          rows: i === 0 ? [{ name: 'Artwork', images: [{ name: 'artwork', path: 'artwork.png' }] }] : [],
+        })),
         { ...base, kind: 'prompt', name: 'Prompt', charCaptions: [{ prompt: 'unique character', useCoords: true, x: .3, y: .7 }] },
       ];
       const html = fs.readFileSync(path.join(__dirname, '../src/features/presets/preset-offline.html'), 'utf8').replace('/*PRESET_DATA*/[]', JSON.stringify(data));
@@ -21,6 +25,10 @@ if (!process.versions.electron) {
       console.log(await win.webContents.executeJavaScript(`(async () => {
         const check=(value,message)=>{if(!value)throw new Error(message);};
         check(document.querySelectorAll('.card').length===30,'Pagination');
+        const artwork = document.querySelector('.card details:last-child');
+        check(artwork?.open && artwork.querySelector('figcaption')?.textContent === 'artwork', 'Artwork section should be open by default');
+        artwork.querySelector('summary').click();
+        check(!artwork.open, 'Artwork section should still collapse');
         $('more').click();check(document.querySelectorAll('.card').length===35,'Load more');
         $('group').value='Special';$('group').dispatchEvent(new Event('change',{bubbles:true}));
         check(document.querySelectorAll('.card').length===1,'Group filter');

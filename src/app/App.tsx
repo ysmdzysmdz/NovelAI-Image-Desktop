@@ -3820,10 +3820,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                       </div>
                     </div>
                     <div className="settings-span-12 settings-directory-group">
-                      <PresetImageDirectorySettings settings={settings} />
+                      <PresetImageDirectorySettings settings={settings} gallery />
                     </div>
                     <div className="settings-span-12 settings-directory-group">
-                      <PresetImageDirectorySettings settings={settings} gallery />
+                      <PresetImageDirectorySettings settings={settings} />
                     </div>
                     <div className="settings-span-12 settings-directory-group">
                       <label className="field">
