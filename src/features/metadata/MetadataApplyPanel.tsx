@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '../../components/ui';
 import { Icon } from '../../components/icons';
 import type { ImageMetadataReport } from './png-meta';
+import { NAI_UC_PRESETS } from '../../shared/types';
 import type { AppLanguage } from '../../shared/types';
 import { metadataApplyKeys, selectedMetadata, type MetadataApplyKey } from './metadata-selection';
 import { useAppStore } from '../../app/store';
@@ -29,19 +30,22 @@ function MetadataApplyPanelInner({report,language}: {report:ImageMetadataReport;
   const toast=useAppStore(state=>state.setToast);
   const text=TEXT[language]; const chinese=language.startsWith('zh');
   return <section className="metadata-section metadata-apply-panel" aria-label={text[0]}>
-    <details className="metadata-apply-disclosure" open>
-      <summary className="metadata-apply-heading">
+      <div className="metadata-apply-heading">
         <strong>{text[0]} · {selected.size}/{keys.length}</strong>
-        <Icon name="chevronRight" className="disclosure-chevron" />
-      </summary>
+      </div>
     <div className="metadata-apply-actions">
+      <Button variant="primary" disabled={selected.size===0} onClick={()=>{
+        const result=selectedMetadata(report,selected);restore(result.patch,result.captions,result.options);
+        setTab('generate');toast(text[5]);
+      }}>{text[3]}</Button>
       <Button variant="ghost" onClick={()=>setSelected(new Set(keys))}>{text[1]}</Button>
-      <Button variant="ghost" onClick={()=>setSelected(new Set())}>{text[2]}</Button></div>
+      <Button variant="ghost" onClick={()=>setSelected(new Set())}>{text[2]}</Button>
+    </div>
     <p className="muted">{text[4]}</p>
     <div className="metadata-compatible-grid">
       {keys.map(key=>{
         const value=key==='characterCaptions' ? report.characterCaptions.length
-          : key==='referenceImages' ? '0' : key==='modelMode' ? (/fur dataset/i.test(report.imported.positivePrompt??'')?'Furry':'Anime') : report.imported[key];
+          : key==='referenceImages' ? '0' : key==='modelMode' ? (/fur dataset/i.test(report.imported.positivePrompt??'')?'Furry':'Anime') : key==='ucPreset' ? NAI_UC_PRESETS.find(preset=>preset.value===report.imported.ucPreset)?.label.split('（')[0].toLowerCase() : report.imported[key];
         const display=value===''?'∅':typeof value==='object'?JSON.stringify(value):String(value);
         return <button key={key} type="button" role="checkbox" aria-checked={selected.has(key)}
           aria-label={LABELS[key]?.[chinese?0:1]??key} className="metadata-select-item"
@@ -52,10 +56,5 @@ function MetadataApplyPanelInner({report,language}: {report:ImageMetadataReport;
       })}
     </div>
     {report.kind==='novelai'&&<p className="muted">{text[6]} {text[7]}</p>}
-    </details>
-    <Button variant="primary" disabled={selected.size===0} onClick={()=>{
-      const result=selectedMetadata(report,selected);restore(result.patch,result.captions,result.options);
-      setTab('generate');toast(text[5]);
-    }}>{text[3]}</Button>
   </section>;
 }

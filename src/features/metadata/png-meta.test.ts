@@ -287,3 +287,50 @@ describe("ComfyUI metadata", () => {
     expect(report.entries.some((entry) => entry.key === "Upscale scale" && entry.value.includes("1.5"))).toBe(true);
   });
 });
+
+
+describe("NovelAI preset separation", () => {
+  const light = "lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, multiple views, very displeasing, too many watermarks, negative space, blank page";
+  const standard = "very aesthetic, masterpiece, no text";
+  const parse = (prompt: string, uc: string, extra = {}) => parseImportedParams({
+    Software: "NovelAI", Source: "NovelAI Diffusion V5 0ADF9AB7",
+    Comment: JSON.stringify({ prompt, uc, ...extra }),
+  });
+  it("separates the screenshot's Standard quality and Light negative preset", () => {
+    expect(parse(`artist:shimashima, 1girl, ${standard}`, light)).toMatchObject({
+      positivePrompt: "artist:shimashima, 1girl", negativePrompt: "",
+      qualityPreset: "standard", qualityToggle: true, ucPreset: 1,
+    });
+  });
+  it.each(["prefix", "suffix"] as const)("preserves custom negatives around a %s preset", position => {
+    const negative = position === "prefix" ? `${light}, custom, custom` : `custom, custom, ${light}`;
+    expect(parse(`masterpiece, masterpiece, ${standard}`, negative)).toMatchObject({
+      positivePrompt: "masterpiece, masterpiece", negativePrompt: "custom, custom", ucPreset: 1,
+      metadataReplay: { ucPresetPosition: position },
+    });
+  });
+  it("recognizes Light quality and preserves unmatched or weighted text", () => {
+    expect(parse("1girl, very aesthetic, amazing quality, no text", "custom")).toMatchObject({
+      positivePrompt: "1girl", qualityPreset: "light", negativePrompt: "custom", ucPreset: 3,
+    });
+    expect(parse(`2::${standard}::`, "lowres, artistic error")).toMatchObject({
+      positivePrompt: `2::${standard}::`, qualityPreset: "none", negativePrompt: "lowres, artistic error", ucPreset: 3,
+    });
+  });
+  it("prefers structured captions and preserves character prompts", () => {
+    const result = parse("fallback", "fallback", {
+      v4_prompt: { caption: { base_caption: `forest, ${standard}` } },
+      v4_negative_prompt: { caption: { base_caption: light } },
+    });
+    expect(result).toMatchObject({positivePrompt: "forest", negativePrompt: "", qualityPreset: "standard", ucPreset: 1});
+  });
+  it.each([
+    {Source: "NovelAI Diffusion V5 70AB5786", Comment: "{}"},
+    {Source: "NovelAI Diffusion V5", Comment: JSON.stringify({model_hash: "70ab5786"})},
+    {Source: "NovelAI Diffusion V5 70AB5786", Comment: JSON.stringify({model: "nai-diffusion-5-full"})},
+  ])("recognizes the Medium checkpoint and binds replay to it: %j", meta => {
+    expect(parseImportedParams(meta)).toMatchObject({
+      model: "nai-diffusion-5-full-medium", metadataReplay: {model: "nai-diffusion-5-full-medium"},
+    });
+  });
+});

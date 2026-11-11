@@ -1,3 +1,4 @@
+import { qualityTags, ucPresetText } from "../../shared/nai-prompt-presets";
 import { metadataReplayFromComment } from "./metadata-replay";
 // Embedded image metadata parsing and mapping to GenerateParams.
 //
@@ -46,7 +47,7 @@ function modelToNai(value: unknown): NAIModel | undefined {
   const name = value.toLowerCase();
   if (name.includes("furry") && name.includes("v3")) return "nai-diffusion-furry-3";
   if (name.includes("v5")) {
-    return name.includes("medium") ? "nai-diffusion-5-full-medium" : name.includes("curated") ? "nai-diffusion-5-curated" : "nai-diffusion-5-full";
+    return (name.includes("medium") || /\b70ab5786\b/.test(name)) ? "nai-diffusion-5-full-medium" : name.includes("curated") ? "nai-diffusion-5-curated" : "nai-diffusion-5-full";
   }
   if (name.includes("v4.5") || name.includes("v4 5")) {
     return name.includes("curated") ? "nai-diffusion-4-5-curated" : "nai-diffusion-4-5-full";
@@ -347,11 +348,20 @@ function cleanImported(imported: ImportedParams): ImportedParams {
   return out;
 }
 
+// Remove one complete preset only at a prompt boundary, retaining authored repeats.
+function stripPreset(prompt: string | undefined, tags: string, position: "prefix" | "suffix"): string | undefined {
+  if (prompt === undefined || !tags) return undefined;
+  if (prompt === tags) return "";
+  if (position === "suffix" && prompt.endsWith(`, ${tags}`)) return prompt.slice(0, -tags.length - 2);
+  if (position === "prefix" && prompt.startsWith(`${tags}, `)) return prompt.slice(tags.length + 2);
+  return undefined;
+}
+
 /** Map NovelAI metadata to the compatible GenerateParams subset. */
 export function parseImportedParams(meta: Record<string, string>): ImportedParams {
   let comment: Record<string, unknown> = {};
   try {
-    const decoded = JSON.parse(meta.Comment ?? "{}");
+    const decoded = JSON.parse(meta.Comment ?? meta.comment ?? "{}");
     if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
       comment = decoded as Record<string, unknown>;
     }
@@ -365,19 +375,44 @@ export function parseImportedParams(meta: Record<string, string>): ImportedParam
   const v4Negative = objectValue(comment.v4_negative_prompt);
   const v4NegativeCaption = objectValue(v4Negative?.caption);
   const rawText = (value: unknown) => typeof value === "string" ? value : undefined;
-  const prompt = rawText(v4PromptCaption?.base_caption) ?? rawText(comment.prompt) ?? meta.Description;
-  const negativePrompt = rawText(v4NegativeCaption?.base_caption) ?? rawText(comment.uc);
+  let prompt = rawText(v4PromptCaption?.base_caption) ?? rawText(comment.prompt) ?? meta.Description;
+  let negativePrompt = rawText(v4NegativeCaption?.base_caption) ?? rawText(comment.uc);
   const modelCandidate =
-    (typeof comment.model === "string" ? comment.model : undefined) ?? meta.Source;
+    (typeof comment.model === "string" ? comment.model : undefined) ?? meta.Source ?? rawText(comment.model_name);
   const isNovelAi = /novelai/i.test(`${meta.Software ?? ""} ${meta.Source ?? ""}`) || Boolean(v4Prompt);
+
+  // The checkpoint hash distinguishes Medium from the generic V5 name.
+  const mediumHash = /\b70ab5786\b/i.test(`${meta.Source ?? ""} ${comment.model_hash ?? ""}`);
+  const model = mediumHash ? "nai-diffusion-5-full-medium" : modelToNai(modelCandidate);
+  const replay = isNovelAi ? metadataReplayFromComment(comment, model) : undefined;
+  let qualityPreset: "none" | "standard" | "light" = "none";
+  let ucPreset: 0 | 1 | 2 | 3 = 3;
+  if (isNovelAi && model) {
+    for (const preset of ["standard", "light"] as const) {
+      if (preset === "light" && !model.startsWith("nai-diffusion-5")) continue;
+      const stripped = stripPreset(prompt, qualityTags(model, preset, prompt), "suffix");
+      if (stripped !== undefined) { prompt = stripped; qualityPreset = preset; break; }
+    }
+    // Match longer presets first: Human Focus extends Heavy on some models.
+    for (const preset of [2, 0, 1] as const) {
+      const tags = ucPresetText(model, preset);
+      const suffix = stripPreset(negativePrompt, tags, "suffix");
+      const prefix = suffix === undefined ? stripPreset(negativePrompt, tags, "prefix") : undefined;
+      if (suffix !== undefined || prefix !== undefined) {
+        negativePrompt = suffix ?? prefix;
+        ucPreset = preset;
+        if (replay) replay.ucPresetPosition = suffix !== undefined ? "suffix" : "prefix";
+        break;
+      }
+    }
+  }
 
   return cleanImported({
     positivePrompt: prompt,
     negativePrompt,
     preservePromptText: isNovelAi ? true : undefined,
-    metadataReplay: isNovelAi ? metadataReplayFromComment(comment, modelToNai(modelCandidate)) : undefined,
-    // NovelAI embeds the already-expanded effective prompts. Restoring them
-    // while retaining local style/quality/UC presets would append text twice.
+    metadataReplay: replay,
+    // Preset text is separated from authored text; clear stale local styles.
     stylePrompt: isNovelAi ? "" : undefined,
     steps: finiteInteger(comment.steps),
     cfgScale: finiteNumber(comment.scale),
@@ -392,10 +427,10 @@ export function parseImportedParams(meta: Record<string, string>): ImportedParam
     noiseSchedule: nonEmpty(comment.noise_schedule),
     smea: typeof comment.sm === "boolean" ? comment.sm : undefined,
     smeaDyn: typeof comment.sm_dyn === "boolean" ? comment.sm_dyn : undefined,
-    model: modelToNai(modelCandidate),
-    ucPreset: isNovelAi ? 3 : undefined,
-    qualityToggle: isNovelAi ? false : undefined,
-    qualityPreset: isNovelAi ? "none" : undefined,
+    model,
+    ucPreset: isNovelAi ? ucPreset : undefined,
+    qualityToggle: isNovelAi ? qualityPreset !== "none" : undefined,
+    qualityPreset: isNovelAi ? qualityPreset : undefined,
     transparentBackground:
       isNovelAi ? comment.tag_hint_transparent_background === true : undefined,
     variety: isNovelAi ? comment.skip_cfg_above_sigma === 58 : undefined,
@@ -723,7 +758,16 @@ function stringifyValue(value: unknown): string {
 
 function rawTextFor(meta: Record<string, string>) {
   return Object.entries(meta)
-    .map(([key, value]) => key + "\n" + value)
+    .map(([key, value]) => {
+      if (key.toLowerCase() === "comment") {
+        try {
+          return key + "\n" + JSON.stringify(JSON.parse(value), null, 4);
+        } catch {
+          // Non-JSON or malformed comments remain readable in their original form.
+        }
+      }
+      return key + "\n" + value;
+    })
     .join("\n\n");
 }
 

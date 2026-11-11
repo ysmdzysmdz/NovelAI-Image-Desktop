@@ -574,11 +574,6 @@ export default function MetadataInspector() {
     setToast(text.copied);
   }
 
-  async function copyItem(value: string, label: string) {
-    await navigator.clipboard.writeText(value);
-    setToast(`${text.itemCopied}: ${label}`);
-  }
-
   return (
     <main className="metadata-inspector">
       <header className="metadata-header">
@@ -645,34 +640,6 @@ export default function MetadataInspector() {
           </section>
           <MetadataApplyPanel report={report} language={language} />
 
-          <section className="metadata-section">
-            <h3>{text.params}</h3>
-            {report.entries.length ? (
-              <div className="metadata-param-list">
-                {report.entries.map((entry, index) => (
-                  <article key={entry.group + "-" + entry.key + "-" + index}>
-                    <div>
-                      <span>{groupLabel(language, entry.group)}</span>
-                      <strong>{parameterLabel(language, entry.key)}</strong>
-                    </div>
-                    <pre>{entry.value}</pre>
-                    <button
-                      type="button"
-                      className="metadata-copy-item"
-                      title={`${text.copyItem}: ${parameterLabel(language, entry.key)}`}
-                      aria-label={`${text.copyItem}: ${parameterLabel(language, entry.key)}`}
-                      onClick={() => void copyItem(entry.value, parameterLabel(language, entry.key))}
-                    >
-                      <Icon name="copy" />
-                    </button>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <p className="metadata-empty">{text.noParams}</p>
-            )}
-          </section>
-
           {(report.kind === "stable-diffusion" || report.kind === "comfyui") && (
             <section className="metadata-warnings" aria-live="polite">
               <Icon name="warning" />
@@ -680,13 +647,13 @@ export default function MetadataInspector() {
             </section>
           )}
 
-          <details className="metadata-raw">
-            <summary>{text.raw}</summary>
+          <section className="metadata-raw">
+            <h3 className="metadata-raw-heading">{text.raw}</h3>
             <div className="metadata-raw-actions">
               <Button onClick={() => void copyRaw()} variant="secondary">{text.copyRaw}</Button>
             </div>
             <pre>{report.rawText || text.noParams}</pre>
-          </details>
+          </section>
         </>
       )}
     </main>

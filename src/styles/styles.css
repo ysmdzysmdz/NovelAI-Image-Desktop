@@ -7225,8 +7225,9 @@ button.prompt-chip-head {
   padding: 0 18px 18px;
 }
 
-.metadata-raw summary {
-  cursor: pointer;
+.metadata-raw-heading {
+  margin: 0;
+  font-size: inherit;
   padding: 16px 0;
   font-weight: 700;
 }
@@ -7238,8 +7239,8 @@ button.prompt-chip-head {
 }
 
 .metadata-raw pre {
-  max-height: 420px;
-  overflow: auto;
+  max-height: none;
+  overflow: visible;
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -13579,13 +13580,8 @@ html.motion-reduced .image-save-notice, html.motion-reduced .image-save-notice-i
 @media (max-width: 768px) { .artist-catalog-actions { max-width: 100%; } }
 
 /* Metadata import uses the same theme tokens and bounded, keyboard-operable controls. */
-.metadata-apply-heading { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.metadata-apply-heading { display:flex; gap:8px; align-items:center; flex-wrap:wrap; min-height:32px; }
 .metadata-apply-heading h3 { flex:1; margin:0; }
-.metadata-apply-disclosure > summary { cursor:pointer; list-style:none; min-height:32px; }
-.metadata-apply-disclosure > summary::-webkit-details-marker { display:none; }
-.metadata-apply-disclosure > summary strong { flex:1; }
-.metadata-apply-disclosure > summary:focus-visible { outline:none; box-shadow:var(--focus-ring); border-radius:var(--radius-sm); }
-.metadata-apply-disclosure[open] > summary .disclosure-chevron { transform:rotate(90deg); }
 .metadata-apply-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .metadata-select-item { display:flex; align-items:flex-start; gap:10px; min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-input); color:var(--text-primary); font:inherit; text-align:start; cursor:pointer; }
 .metadata-select-item > span:last-child { display:grid; gap:5px; min-width:0; }

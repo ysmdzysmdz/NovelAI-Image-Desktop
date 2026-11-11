@@ -46,3 +46,17 @@ it.each(['generate','generateI2I'] as const)('preserves uint32 seed through actu
  expect.soft(requests[0].parameters.uc).toBe(source.uc);
  if(action==='generate')expect.soft(requests[0].parameters.v4_prompt).toEqual(source.v4_prompt);
 });
+
+
+it.each(['prefix', 'suffix'] as const)('rebuilds separated presets exactly with a %s negative preset', position => {
+ const quality = 'very aesthetic, masterpiece, no text';
+ const light = 'lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, multiple views, very displeasing, too many watermarks, negative space, blank page';
+ const prompt = `forest, forest, ${quality}`;
+ const uc = position === 'prefix' ? `${light}, custom, custom` : `custom, custom, ${light}`;
+ const parsed = inspectImageMetadata({Software:'NovelAI',Source:'NovelAI Diffusion V5 0ADF9AB7',Comment:JSON.stringify({prompt,uc})});
+ const params = normalizeGenerateParams(parsed.imported);
+ const payload = buildPayload(params, 1);
+ expect(params).toMatchObject({positivePrompt:'forest, forest',negativePrompt:'custom, custom',qualityPreset:'standard',ucPreset:1});
+ expect(payload.input).toBe(prompt);
+ expect(payload.parameters.uc).toBe(uc);
+});

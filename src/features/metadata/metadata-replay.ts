@@ -5,6 +5,7 @@ export interface MetadataReplay {
   positive?: { use_order?: boolean; legacy_uc?: boolean };
   negative?: { use_order?: boolean; legacy_uc?: boolean };
   keepEmptyNegativeCharacters?: boolean;
+  ucPresetPosition?: "prefix" | "suffix";
 }
 const BOOL_FIELDS = new Set(['straight_alpha', 'quality_boost', 'legacy_v3_extend',
   'dynamic_thresholding', 'deliberate_euler_ancestral_bug', 'prefer_brownian',
@@ -32,7 +33,8 @@ export function normalizeMetadataReplay(value: unknown): MetadataReplay | undefi
     const input = object(value) ?? {};
     return Object.fromEntries(['use_order','legacy_uc'].filter(key => typeof input[key] === 'boolean').map(key => [key, input[key]]));
   };
-  return { model: source.model, parameters, positive: flags(source.positive), negative: flags(source.negative),
+  return { model: source.model, parameters,
+    ...(source.ucPresetPosition === "prefix" || source.ucPresetPosition === "suffix" ? { ucPresetPosition: source.ucPresetPosition } : {}), positive: flags(source.positive), negative: flags(source.negative),
     keepEmptyNegativeCharacters: source.keepEmptyNegativeCharacters === true };
 }
 
