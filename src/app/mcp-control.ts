@@ -1,4 +1,5 @@
 import { useAppStore, buildExtras, type QueuedGenerationJob } from "./store";
+import { rollCurrentArtistString, useRandomArtistSession } from "../features/artists/random-artist-session";
 import { subscribeGenerationQueue } from "./generation-events";
 import { mcpParameters, mcpResult, validateMcpCall, validateMcpParameters, type McpJob, type McpRequest, type McpToolResult } from "../shared/mcp";
 import { maxNAICharacterPrompts, normalizeGenerateParams, seedForBatch, type CharCaptionItem, type GenerateParams } from "../shared/types";
@@ -135,6 +136,7 @@ export function createMcpController() {
     if (disposed) throw new Error("MCP controller has stopped.");
     if (!state.bootDone && name !== "get_state") throw new Error("The desktop app is still starting. Retry once it is ready.");
     switch (name) {
+      case "roll_random_artist_string": return mcpResult(rollCurrentArtistString(state.settings));
       case "get_state":
         return mcpResult({
           ready: state.bootDone, parameters: mcpParameters(state.params), batchCount: state.batchCount,
@@ -168,6 +170,7 @@ export function createMcpController() {
         return mcpResult({ parameters: params, charCaptions: extras.charCaptions, count: args.count ?? 1, quote });
       }
       case "enqueue_generation": {
+        useRandomArtistSession.setState({ rollBeforeGeneration: false });
         const requestId = String(args.requestId);
         const fingerprint = canonical({ ...args, count: args.count ?? 1, parameters: args.parameters ?? {} });
         const previous = requests.get(requestId);

@@ -48,6 +48,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 export const MCP_TOOLS = [
+  { name: "roll_random_artist_string", description: "Roll a random artist string using the Random Artist String desktop tool's current session group selections, rating/keyword filters, count/weight ranges and fixed prompt. Returns prompt, count and shortages. Configure conditions in the desktop tool first. Does not modify generation parameters or generate images.", inputSchema: object({}), annotations: { ...readOnly, idempotentHint: false } },
   { name: "get_state", description: "Read the desktop's live parameters, account summary (never credentials), shared queue, and MCP jobs. The app must be running.", inputSchema: object({}), annotations: readOnly },
   { name: "set_parameters", description: "Update the visible desktop generation parameters. Dimensions must be multiples of 64 with total area <= 3145728. Does not generate images.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, batchCount: integer(1, 20) }, ["parameters"]), annotations: write },
   { name: "quote_generation", description: "Quote a text-to-image batch with the current references and optional parameter overrides, without generating. Quotes can be estimates; actual charges may differ.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1, 20) }), annotations: readOnly },

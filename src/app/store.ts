@@ -1,4 +1,6 @@
 import { waitForInpaintExport } from "../features/inpaint/inpaint-export";
+import { isNAIMediumModel } from "../shared/types";
+import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice } from "../features/artists/random-artist-session";
 import type { MetadataRestoreOptions } from "../features/metadata/metadata-selection";
 import {normalizeCharacterCaptions} from '../features/presets/character-presets';
 import { create } from "zustand";
@@ -13,6 +15,18 @@ import type { ActiveTab } from "./navigation";
 import { emitGenerationQueueEvent } from "./generation-events";
 
 type PromptTab = "positive" | "negative";
+
+/** Run at the per-image request boundary, including queued/MCP images. */
+function withAutomaticArtistRoll(params: GenerateParams): GenerateParams {
+  if (!useRandomArtistSession.getState().rollBeforeGeneration) return params;
+  const state = useAppStore.getState();
+  const result = rollCurrentArtistString(state.settings);
+  const notice = artistRollNotice(result);
+  if (notice) useAppStore.setState({ toast: notice });
+  if (!result.prompt) return params;
+  state.setParam("stylePrompt", result.prompt);
+  return { ...params, stylePrompt: result.prompt, preservePromptText: false, metadataReplay: undefined };
+}
 type BrushMode = "paint" | "erase";
 
 // Workspace column widths (left operations rail / right assistant rail) — persisted
@@ -1200,6 +1214,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   setParam(key, value) {
     set((state) => {
       const next = { ...state.params, [key]: value } as GenerateParams;
+      if (key === "model" && isNAIMediumModel(state.params.model) && !isNAIMediumModel(String(value))) {
+        next.steps = 28;
+      }
       if (key === "qualityPreset") {
         next.qualityToggle = value !== "none";
       } else if (key === "qualityToggle") {
@@ -2136,7 +2153,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let result: GenerateResult;
       try {
         set({ ...(get().generationSlotId ? {} : newGenerationSlot()), generationPreview: null, generationPhase: "requesting", generationDeliveryFailure: null });
-        result = await window.naiDesktop.generate(currentParams, extras, runId);
+        result = await window.naiDesktop.generate(withAutomaticArtistRoll(currentParams), extras, runId);
       } catch (error) {
         // ipcRenderer.invoke can reject before the main handler returns its
         // normal GenerateResult (process restart, serialization fault, etc.).
@@ -2357,7 +2374,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let result: GenerateResult;
       try {
         result = await window.naiDesktop.generateI2I(
-          runParams,
+          withAutomaticArtistRoll(runParams),
           initialI2IParams,
           initialExtras,
         );
@@ -2525,7 +2542,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set,
       get,
       () => window.naiDesktop.inpaint(
-        inpaintParams,
+        withAutomaticArtistRoll(inpaintParams),
         state.inpaintModel,
         state.inpaintMask!,
         state.inpaintStrength,

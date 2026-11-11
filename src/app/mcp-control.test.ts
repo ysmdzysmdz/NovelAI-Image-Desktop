@@ -3,6 +3,8 @@ import { createMcpController } from "./mcp-control";
 import { useAppStore } from "./store";
 import { DEFAULT_PARAMS, type AppSettings, type GenerateParams } from "../shared/types";
 import type { McpJob } from "../shared/mcp";
+import { useRandomArtistSession, rollCurrentArtistString } from "../features/artists/random-artist-session";
+import { defaultGroupRule } from "../features/artists/random-artist-string";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -30,6 +32,7 @@ const readJob = async (id: string) => (await controller.call("get_job", { jobId:
 describe("desktop MCP generation control", () => {
   beforeEach(() => {
     useAppStore.setState(useAppStore.getInitialState(), true);
+    useRandomArtistSession.setState(useRandomArtistSession.getInitialState(), true);
     api = mockApi();
     vi.stubGlobal("window", { naiDesktop: api });
     useAppStore.setState({ bootDone: true, account, params: { ...DEFAULT_PARAMS, positivePrompt: "landscape", seedMode: "fixed", seed: 42 } });
@@ -40,6 +43,48 @@ describe("desktop MCP generation control", () => {
     controller.dispose();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("turns off automatic artist rolls for MCP batches and preserves the supplied style", async () => {
+    useRandomArtistSession.setState({ rollBeforeGeneration: true, fixed: "unexpected random style" });
+    await controller.call("quote_generation", {});
+    expect(useRandomArtistSession.getState().rollBeforeGeneration).toBe(true);
+    const args = { requestId: "disable-auto-roll", count: 2, parameters: { stylePrompt: "requested style" } };
+    const job = await submit(args);
+    expect(useRandomArtistSession.getState().rollBeforeGeneration).toBe(false);
+    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("completed"));
+    expect(api.generate).toHaveBeenCalledTimes(2);
+    expect(api.generate.mock.calls.map(call => call[0].stylePrompt)).toEqual(["requested style", "requested style"]);
+    useRandomArtistSession.setState({ rollBeforeGeneration: true });
+    await submit(args);
+    expect(useRandomArtistSession.getState().rollBeforeGeneration).toBe(false);
+    expect(api.generate).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses persisted default selections before the tool is opened, while session choices override them", async () => {
+    useAppStore.setState({ settings: { randomArtistDefaultGroups: ["artists"], stylePromptPresets: [
+      { id: "a", name: "A", group: "artists", prompt: "artist:a", ratingVersion: 2, rating: 3, aestheticRating: 3, sunRating: 3, createdAt: "" },
+    ] } as AppSettings });
+    expect((await controller.call("roll_random_artist_string", {})).structuredContent!.count).toBe(1);
+    useRandomArtistSession.setState({ rules: { artists: { ...defaultGroupRule(), enabled: false } } });
+    expect((await controller.call("roll_random_artist_string", {})).structuredContent!.count).toBe(0);
+  });
+
+  it("rolls through MCP using live shared artist conditions without changing generation parameters", async () => {
+    useAppStore.setState({ settings: { stylePromptPresetGroups: ["artists"], stylePromptPresets: [
+      { id: "a", name: "Artist A", group: "artists", prompt: "artist:a, year 2025", ratingVersion: 2, rating: 3, aestheticRating: 3, sunRating: 3, createdAt: "" },
+    ] } as AppSettings });
+    useRandomArtistSession.setState({ fixed: "fixed", rules: { artists: {
+      ...defaultGroupRule(), enabled: true, countMin: 1, countMax: 1, weightMin: 0.5, weightMax: 0.5,
+    } } });
+    const params = useAppStore.getState().params;
+    const result = await controller.call("roll_random_artist_string", {});
+    expect(result.structuredContent).toEqual({ prompt: "fixed, 0.5::artist:a::", count: 1, shortages: [] });
+    expect(result.structuredContent).toEqual(rollCurrentArtistString(useAppStore.getState().settings));
+    useRandomArtistSession.setState({ fixed: "changed", position: "end" });
+    expect((await controller.call("roll_random_artist_string", {})).structuredContent!.prompt).toBe("0.5::artist:a::, changed");
+    expect(useAppStore.getState().params).toBe(params);
+    expect(api.generate).not.toHaveBeenCalled();
   });
 
   it("reads, replaces, preserves and clears desktop characters", async () => {

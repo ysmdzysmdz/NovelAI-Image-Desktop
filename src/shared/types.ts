@@ -1157,6 +1157,10 @@ export interface AppSettings {
   stylePromptPresets: StylePromptPreset[];
   // Stored separately so empty user-created groups survive restarts.
   stylePromptPresetGroups: string[];
+  /** Local-only default selections for the random artist string tool. */
+  randomArtistDefaultGroups?: string[];
+  randomArtistGroupDefaults?: Record<string, Omit<import("../features/artists/random-artist-string").GroupRule, "enabled">>;
+  randomArtistFixedDefault?: { fixed: string; position: "start" | "end" };
   // Positive-only reusable prompt presets shared by Generate and compatible
   // artist-string tools. Optional images are view-only notes (maximum three).
   positivePromptPresets: PositivePromptPreset[];

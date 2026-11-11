@@ -26,6 +26,21 @@ const prompt = { id: "scene", name: "Scene", prompt: "landscape\nblue sky", nega
 const configFile = () => path.join(env.root, "novelai-image-desktop.json");
 const libraryRoot = () => path.join(env.root, "style-prompt-previews");
 const libraryFile = () => path.join(libraryRoot(), "presets.json");
+
+it("persists random artist default selections in the configuration across restarts", async () => {
+  const store = await import("./store");
+  store.setSetting("randomArtistDefaultGroups", ["Default", "Custom"]);
+  store.setSetting("randomArtistFixedDefault", { fixed: "artist:a", position: "end" });
+  const conditions = { ratings: { rating: { comparison: "=" as const, value: 3 }, aestheticRating: { comparison: "≥" as const, value: 1 }, sunRating: { comparison: "≤" as const, value: 2 } }, keywords: [{ mode: "exclude" as const, text: "sketch" }], countMin: 2, countMax: 4, weightMin: 0.4, weightMax: 0.9 };
+  store.setSetting("randomArtistGroupDefaults", { Custom: conditions });
+  expect(JSON.parse(fs.readFileSync(configFile(), "utf8")).settings.randomArtistGroupDefaults).toEqual({ Custom: conditions });
+  expect(JSON.parse(fs.readFileSync(configFile(), "utf8")).settings.randomArtistDefaultGroups).toEqual(["Default", "Custom"]);
+  vi.resetModules();
+  const restarted = await import("./store");
+  expect(restarted.getSettings().randomArtistDefaultGroups).toEqual(["Default", "Custom"]);
+  expect(restarted.getSettings().randomArtistFixedDefault).toEqual({ fixed: "artist:a", position: "end" });
+  expect(restarted.getSettings().randomArtistGroupDefaults).toEqual({ Custom: conditions });
+});
 function legacyFile() {
   fs.writeFileSync(configFile(), JSON.stringify({ settings: { fontFamily: "Keep", stylePromptPresets: [style], positivePromptPresets: [prompt], stylePromptPresetGroups: ["Default", "Custom", "Empty group"] } }));
 }

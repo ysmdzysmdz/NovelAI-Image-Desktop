@@ -34,23 +34,27 @@ function createPreloadedTool(
 const comicTool = createPreloadedTool(() => import("../features/comic/TagComicGenerator").then((module) => ({ default: module.TagComicGenerator })));
 const promptCodexTool = createPreloadedTool(() => import("../features/prompt-codex/PromptCodex"));
 const artistStringDrawTool = createPreloadedTool(() => import("../features/artists/ArtistStringWeightDraw"));
+const randomArtistStringTool = createPreloadedTool(() => import("../features/artists/RandomArtistString"));
+const RandomArtistString = randomArtistStringTool.Component;
 
 const TagComicGenerator = comicTool.Component;
 const PromptCodex = promptCodexTool.Component;
 const ArtistStringWeightDraw = artistStringDrawTool.Component;
 
-type ToolId = "hub" | "comic" | "promptCodex" | "artistStringDraw";
+type ToolId = "hub" | "comic" | "promptCodex" | "artistStringDraw" | "randomArtistString";
 
 const TOOL_ICONS: Record<Exclude<ToolId, "hub">, IconName> = {
   comic: "collections",
   promptCodex: "code",
   artistStringDraw: "dice",
+  randomArtistString: "dice",
 };
 
 const TOOL_LOADERS: Partial<Record<ToolId, () => Promise<void>>> = {
   comic: comicTool.preload,
   promptCodex: promptCodexTool.preload,
   artistStringDraw: artistStringDrawTool.preload,
+  randomArtistString: randomArtistStringTool.preload,
 };
 
 function waitForToolWarmSlot() {
@@ -116,6 +120,7 @@ export default function ToolsHub() {
   const [activeTool, setActiveTool] = useState<ToolId>(() => {
     const capture = new URLSearchParams(window.location.search).get("uiCapture");
     if (capture === "artistStringDraw") return "artistStringDraw";
+    if (capture === "randomArtistString") return "randomArtistString";
     // A fresh application session always enters the lightweight index. Restoring
     // a previously-opened heavy tool here made the top-level Tools tab appear to
     // freeze while that screen mounted and loaded its data in the background.
@@ -178,6 +183,7 @@ export default function ToolsHub() {
         {activeTool === "comic" ? <TagComicGenerator onBack={back} /> : null}
         {activeTool === "promptCodex" ? <PromptCodex onBack={back} /> : null}
         {activeTool === "artistStringDraw" ? <ArtistStringWeightDraw onBack={back} /> : null}
+        {activeTool === "randomArtistString" ? <RandomArtistString onBack={back} /> : null}
       </Suspense>
       </div>
       </div>
@@ -190,6 +196,7 @@ export default function ToolsHub() {
         <div><span className="eyebrow">{text.eyebrow}</span><h2>{text.title}</h2><p>{text.subtitle}</p></div>
       </section>
       <section className="tool-card-grid">
+        <button type="button" className="tool-card ready" {...toolCardHandlers("randomArtistString")} onClick={() => setActiveTool("randomArtistString")}><span className="tool-card-heading"><i><Icon name="dice" /></i><b>随机画师串</b></span><span>按分组、评分和关键词筛选风格预设，随机抽取并加权拼接画师串。</span><small>{text.ready}</small></button>
         <button type="button" className="tool-card ready" {...toolCardHandlers("comic")} onClick={() => setActiveTool("comic")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.comic} /></i><b>{text.comicTitle}</b></span><span>{text.comicDesc}</span><small>{text.ready}</small></button>
         <button type="button" className="tool-card ready" {...toolCardHandlers("promptCodex")} onClick={() => setActiveTool("promptCodex")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.promptCodex} /></i><b>{codexText.title}</b></span><span>{codexText.desc}</span><small>{text.ready}</small></button>
         <button type="button" className="tool-card ready" {...toolCardHandlers("artistStringDraw")} onClick={() => setActiveTool("artistStringDraw")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.artistStringDraw} /></i><b>{text.artistStringDrawTitle}</b></span><span>{text.artistStringDrawDesc}</span><small>{text.ready}</small></button>

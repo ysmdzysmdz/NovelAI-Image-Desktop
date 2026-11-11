@@ -176,6 +176,9 @@ function pickSettings(settings: AppSettings, keys: Array<keyof AppSettings>) {
 function portableConfiguration(settings: AppSettings) {
   const result = cloneJson(settings) as unknown as Record<string, unknown>;
   for (const key of [...API_SETTING_KEYS, ...PRESET_SETTING_KEYS]) delete result[key];
+  delete result.randomArtistDefaultGroups;
+  delete result.randomArtistGroupDefaults;
+  delete result.randomArtistFixedDefault;
   return result;
 }
 
@@ -854,6 +857,9 @@ export async function importDataBackup(
         ...devicePaths,
         ...preservedPresets,
         ...preservedApis,
+        randomArtistDefaultGroups: current.settings.randomArtistDefaultGroups ?? [],
+        randomArtistGroupDefaults: current.settings.randomArtistGroupDefaults ?? {},
+        randomArtistFixedDefault: current.settings.randomArtistFixedDefault ?? { fixed: "", position: "start" },
       } as AppSettings;
       const incomingParams = await readJsonEntry<Record<string, unknown> | null>(
         archive.zip,

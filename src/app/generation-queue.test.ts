@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeBatchIntervalSeconds, useAppStore, waitForBatchInterval } from "./store";
+import * as artistSession from "../features/artists/random-artist-session";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -28,11 +29,34 @@ function generationResult(id: string, seed: number) {
 describe("main generation queue", () => {
   beforeEach(() => {
     useAppStore.setState(useAppStore.getInitialState(), true);
+    artistSession.useRandomArtistSession.setState(artistSession.useRandomArtistSession.getInitialState(), true);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it.each([true, false])("rolls independently for each batch image only when enabled (%s)", async enabled => {
+    const roll = vi.spyOn(artistSession, "rollCurrentArtistString")
+      .mockReturnValueOnce({ prompt: "0.5::artist:first::", count: 1, shortages: [] })
+      .mockReturnValueOnce({ prompt: "0.8::artist:second::", count: 1, shortages: [] });
+    const generate = vi.fn().mockResolvedValueOnce(generationResult("first", 1)).mockResolvedValueOnce(generationResult("second", 2));
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas: vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 }), generate,
+      getHistoryDates: vi.fn().mockResolvedValue([]), getHistoryGroups: vi.fn().mockResolvedValue([]), getHistory: vi.fn().mockResolvedValue([]),
+    } });
+    artistSession.useRandomArtistSession.setState({ rollBeforeGeneration: enabled });
+    useAppStore.setState(state => ({ account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, positivePrompt: "1girl", stylePrompt: "original" }, batchCount: 2, batchIntervalSeconds: 0,
+    }));
+    await useAppStore.getState().generate();
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(roll).toHaveBeenCalledTimes(enabled ? 2 : 0);
+    expect(generate.mock.calls.map(call => call[0].stylePrompt)).toEqual(enabled ? ["0.5::artist:first::", "0.8::artist:second::"] : ["original", "original"]);
+    expect(useAppStore.getState().params.stylePrompt).toBe(enabled ? "0.8::artist:second::" : "original");
   });
 
   it.each(["not_sent", "unknown"] as const)("retains %s evidence after the request settles and clears it for the next run", async (deliveryFailure) => {

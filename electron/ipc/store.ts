@@ -152,6 +152,9 @@ export function defaultSettings(): AppSettings {
     imageNameTemplate: "{date}_{seq}_{model}",
     stylePromptPresets: [],
     stylePromptPresetGroups: ["Default"],
+    randomArtistDefaultGroups: [],
+    randomArtistGroupDefaults: {},
+    randomArtistFixedDefault: { fixed: "", position: "start" },
     positivePromptPresets: [],
     lastGenerationState: null,
     persistGenerateParams: true,
@@ -179,6 +182,8 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   settings.textareaFontSize = Number.isInteger(settings.textareaFontSize) && settings.textareaFontSize >= 10 && settings.textareaFontSize <= 32
     ? settings.textareaFontSize : defaults.textareaFontSize;
   settings.language = normalizeLanguage(settings.language);
+  settings.randomArtistDefaultGroups = [...new Set((Array.isArray(settings.randomArtistDefaultGroups)
+    ? settings.randomArtistDefaultGroups : []).filter((group): group is string => typeof group === "string" && !!group.trim()))];
   settings.updateSource = settings.updateSource === "gitee" ? "gitee" : "github";
   settings.stylePromptPresetGroups = Array.from(
     new Set(

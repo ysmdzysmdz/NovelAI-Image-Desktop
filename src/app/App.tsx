@@ -65,6 +65,7 @@ import { AppTitleBar } from "./AppChrome";
 import AppTabBar from "./AppTabBar";
 import { isActiveTab } from "./navigation";
 import { PositivePromptPresetControl } from "../features/presets/PositivePromptPresets";
+import { rollCurrentArtistString, artistRollNotice, useRandomArtistSession } from "../features/artists/random-artist-session";
 import ReferencePresetManager, {
   ReferencePresetQuickSaveDialog,
   referencePresetTextFor,
@@ -1346,6 +1347,7 @@ function PromptAndParams({
   // inpaint panel so it doesn't inherit the main generate/i2i prompt.
   promptOverride?: { value: string; onChange: (value: string) => void };
 }) {
+  const rollBeforeGeneration = useRandomArtistSession(state => state.rollBeforeGeneration);
   const params = useAppStore((state) => state.params);
   const setParam = useAppStore((state) => state.setParam);
   const workbenchImage = useAppStore((state) => state.workbenchImage);
@@ -1459,6 +1461,17 @@ function PromptAndParams({
             <label htmlFor={styleInputId}>{generateText.prompt.stylePrompt}</label>
             <PositivePromptPresetControl includeCharacters initialTab="style" variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
               onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+            <Button title="按随机画师串工具的当前条件生成风格提示词" onClick={() => {
+              try {
+                const result = rollCurrentArtistString(useAppStore.getState().settings);
+                if (result.prompt) setParam("stylePrompt", result.prompt);
+                useAppStore.setState({ toast: artistRollNotice(result) });
+              } catch (error) { useAppStore.setState({ toast: error instanceof Error ? error.message : String(error) }); }
+            }}>🎲 Roll</Button>
+            <Button className={`stream-preview-toggle${rollBeforeGeneration ? " active" : ""}`} role="switch" aria-checked={rollBeforeGeneration}
+              onClick={() => useRandomArtistSession.setState({ rollBeforeGeneration: !rollBeforeGeneration })}>
+              每次生图roll<span className="stream-preview-state" aria-hidden="true"><i /></span>
+            </Button>
           </span>
           <input
             id={styleInputId}
