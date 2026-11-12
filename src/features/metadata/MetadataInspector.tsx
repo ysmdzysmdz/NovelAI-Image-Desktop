@@ -1,4 +1,5 @@
 import { MetadataApplyPanel } from "./MetadataApplyPanel";
+import { PromptEditor } from "../prompt-editor/PromptEditor";
 import { metadataApplyKeys } from "./metadata-selection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
@@ -652,7 +653,11 @@ export default function MetadataInspector() {
             <div className="metadata-raw-actions">
               <Button onClick={() => void copyRaw()} variant="secondary">{text.copyRaw}</Button>
             </div>
-            <pre>{report.rawText || text.noParams}</pre>
+            <PromptEditor
+              value={report.rawText || text.noParams}
+              placeholder={text.raw}
+              readOnly
+            />
           </section>
         </>
       )}

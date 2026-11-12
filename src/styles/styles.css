@@ -7183,8 +7183,7 @@ button.prompt-chip-head {
   overflow-wrap: anywhere;
 }
 
-.metadata-param-list pre,
-.metadata-raw pre {
+.metadata-param-list pre {
   margin: 0;
   min-width: 0;
   white-space: pre-wrap;
@@ -7236,17 +7235,6 @@ button.prompt-chip-head {
   display: flex;
   justify-content: flex-end;
   margin-bottom: 10px;
-}
-
-.metadata-raw pre {
-  max-height: none;
-  overflow: visible;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
 }
 
 @media (max-width: 768px) {
@@ -14042,6 +14030,15 @@ html.custom-textarea-size textarea, html.custom-textarea-size .prompt-cm {
 .prompt-cm .cm-scroller { overflow: auto; font: inherit; line-height: 1.55; }
 .prompt-cm .cm-content { padding: 10px 0; min-height: 100%; caret-color: var(--text-primary); }
 .prompt-cm .cm-line { padding: 0 12px; }
+.metadata-raw .prompt-box.prompt-cm {
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  resize: none;
+}
+.metadata-raw .prompt-cm .cm-editor { height: auto; }
+.metadata-raw .prompt-cm .cm-scroller { overflow: visible; }
 .prompt-cm .cm-scroller, .prompt-cm .cm-content, .prompt-cm .cm-content * { cursor: text; }
 .prompt-cm .cm-prompt-line-text {
   font: inherit;
