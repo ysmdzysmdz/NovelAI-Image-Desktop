@@ -79,7 +79,8 @@ export function rollArtistString(
     if (count > candidates.length) shortages.push(group);
     for (const preset of shuffle(candidates, random).slice(0, count)) {
       const weight = Number((rule.weightMin + random() * (rule.weightMax - rule.weightMin)).toFixed(2));
-      fragments.push(`${weight}::${cleanArtistPrompt(preset.prompt)}::`);
+      const prompt = cleanArtistPrompt(preset.prompt);
+      fragments.push(weight === 1 ? prompt : `${weight}::${prompt}::`);
     }
   }
   const parts = shuffle(fragments, random);
