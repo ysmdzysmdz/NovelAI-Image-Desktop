@@ -1493,7 +1493,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         inpaintMask: null,
         maskRevision: get().maskRevision + 1,
         statusText: storeFormat(get().settings, "status.imageLoaded", { width: result.image.width, height: result.image.height }),
-        toast: storeFormat(get().settings, "toast.imageLoaded", { width: result.image.width, height: result.image.height }),
       });
       if (restoreMetadata) {
         get().restoreImportedMetadata(
