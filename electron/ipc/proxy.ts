@@ -22,20 +22,20 @@ try {
   console.error("[proxy] proxy-agent packages unavailable; proxy disabled:", err);
 }
 
-export type ProxyCategory = "nai" | "mcp" | "update";
+export type ProxyCategory = "nai" | "mcp" | "resources";
 export type SystemProxyResolver = (url: string) => Promise<string>;
 type ProxyReachabilityProbe = (proxyUrl: string) => Promise<boolean>;
 
-const CATEGORY_FLAG: Record<ProxyCategory, keyof AppSettings> = {
+const CATEGORY_FLAG: Record<ProxyCategory, keyof AppSettings | undefined> = {
+  resources: undefined,
   nai: "proxyForNai",
   mcp: "proxyForMcp",
-  update: "proxyForUpdate",
 };
 
 const CATEGORY_TARGET: Record<ProxyCategory, (settings: AppSettings) => string> = {
+  resources: () => "https://danbooru.donmai.us",
   nai: (settings) => settings.apiBaseUrl || "https://api.novelai.net",
   mcp: (settings) => settings.tagServerUrl || "https://danbooru.donmai.us",
-  update: () => "https://github.com/2786886095/novelai-image-desktop/releases/latest",
 };
 
 /** Add a default http:// scheme when the user omits the protocol. */
@@ -189,7 +189,7 @@ export function proxyConfig(category: ProxyCategory): {
   proxy?: false;
 } {
   const settings = getSettings();
-  if (settings[CATEGORY_FLAG[category]] === false || settings.proxyMode === "direct") return {};
+  if ((CATEGORY_FLAG[category] && settings[CATEGORY_FLAG[category]!] === false) || settings.proxyMode === "direct") return {};
   const proxy = settings.proxyMode === "auto"
     ? automaticProxy.get(category) ?? ""
     : normalizeProxyUrl(settings.proxyUrl);
@@ -197,4 +197,22 @@ export function proxyConfig(category: ProxyCategory): {
   const { http, https } = agentsFor(proxy);
   if (!http && !https) return {};
   return { httpAgent: http, httpsAgent: https, proxy: false };
+}
+
+export async function sourceProxyConfig(enabled: boolean, endpoint: string): Promise<ReturnType<typeof proxyConfig>> {
+  const settings = getSettings();
+  if (!enabled || settings.proxyMode === "direct") return { proxy: false };
+  let proxy = normalizeProxyUrl(settings.proxyUrl);
+  if (settings.proxyMode === "auto") {
+    proxy = "";
+    if (systemProxyResolver) {
+      const result = parseSystemProxyResult(await systemProxyResolver(endpoint));
+      for (const candidate of result.proxies) {
+        if (await reachabilityProbe(candidate)) { proxy = candidate; break; }
+      }
+    }
+  }
+  if (!proxy) return { proxy: false };
+  const agents = agentsFor(proxy);
+  return { httpAgent: agents.http, httpsAgent: agents.https, proxy: false };
 }

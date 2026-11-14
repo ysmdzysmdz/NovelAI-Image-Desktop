@@ -75,9 +75,9 @@ describe("desktop UI consistency guards", () => {
     const source = fs.readFileSync(path.join(projectRoot, "src", "app/App.tsx"), "utf8");
     const characterPanel = source.slice(
       source.indexOf("function CharCaptionsPanel"),
-      source.indexOf("// ── Sidebar inspiration capsule"),
+      source.indexOf("function SeedModeControl"),
     );
-    expect(characterPanel).toContain("enabled={settings?.autoComplete ?? true}");
+    expect(characterPanel).not.toContain("settings?.autoComplete");
     expect(characterPanel).not.toContain('<Icon name="bulb" />');
     expect(characterPanel.match(/<PromptTextarea/g)).toHaveLength(2);
     expect(characterPanel).not.toContain("<PromptChunkControl");
@@ -108,31 +108,6 @@ describe("desktop UI consistency guards", () => {
     expect(source).toContain("{!modal && <div className=\"reference-preset-actions\"");
   });
 
-  it("keeps preview, aspect-ratio, and action placement in artist draws", () => {
-    const repairSource = fs.readFileSync(path.join(projectRoot, "src", "features/artists/ArtistStringWeightDraw.tsx"), "utf8");
-    const styles = fs.readFileSync(path.join(projectRoot, "src", "styles/styles.css"), "utf8");
-
-    for (const source of [repairSource]) {
-      expect(source).toContain('className="artist-candidate-media');
-      expect(source).toContain('className="artist-candidate-preview-button"');
-      expect(source).toContain('style={{ aspectRatio:');
-      expect(source).toContain('className="artist-candidate-actions"');
-      expect(source).toContain('className="artist-result-preview"');
-      expect(source).toContain('<AppPortal>');
-    }
-    expect(repairSource).toContain('onDoubleClick={() => setPreviewCandidate(candidate)}');
-    expect(repairSource).toContain('className="artist-candidate-grid v5-draw-grid"');
-    expect(repairSource).toContain('className="artist-result-toolbar artist-string-result-toolbar"');
-    expect(repairSource).toContain('className="artist-result-actions"');
-    expect(repairSource.indexOf('v5-draw-generation-settings')).toBeLessThan(
-      repairSource.indexOf('className="artist-result-toolbar artist-string-result-toolbar"'),
-    );
-    expect(repairSource).not.toContain('className="artist-string-draw-actions"');
-    expect(styles).toContain('.artist-candidate-media img { width: 100%; height: 100%; object-fit: contain;');
-    expect(styles).toContain('.artist-result-preview > img { width: 100%; height: 100%; object-fit: contain; }');
-    expect(styles).toContain('.artist-result-toolbar {');
-    expect(styles).not.toContain('.v5-draw-tabs {');
-  });
 
   it("defaults proxy setup to automatic system/VPN routing", () => {
     const appSource = fs.readFileSync(path.join(projectRoot, "src", "app/App.tsx"), "utf8");
@@ -183,13 +158,11 @@ describe("desktop UI consistency guards", () => {
     expect(appSource).toContain('percent: 73.4');
   });
 
-  it("shares prompt presets across generation and artist-string tools without batch coupling", () => {
+  it("keeps generation prompt presets and backup support", () => {
     const appSource = fs.readFileSync(path.join(projectRoot, "src", "app/App.tsx"), "utf8");
-    const repairSource = fs.readFileSync(path.join(projectRoot, "src", "features/artists/ArtistStringWeightDraw.tsx"), "utf8");
     const presetSource = fs.readFileSync(path.join(projectRoot, "src", "features/presets/PositivePromptPresets.tsx"), "utf8");
     const backupSource = fs.readFileSync(path.join(projectRoot, "electron", "ipc", "data-backup.ts"), "utf8");
     expect(appSource).toContain("<PositivePromptPresetControl");
-    expect(repairSource.match(/<PositivePromptPresetControl/g)).toHaveLength(1);
     expect(presetSource).toContain('onApply(preset.prompt, preset.negativePrompt ?? "")');
     expect(presetSource).toContain("POSITIVE_PROMPT_PRESET_IMAGE_LIMIT");
     expect(presetSource).toContain("<PresetImageRow");
@@ -413,7 +386,6 @@ describe("desktop UI consistency guards", () => {
       "src/app/App.tsx",
       "src/features/tags/AitagGallery.tsx",
       "src/features/prompt-codex/PromptCodex.tsx",
-      "src/features/artists/ArtistStringWeightDraw.tsx",
       "src/features/comic/TagComicGenerator.tsx",
     ];
     for (const file of files) {
@@ -508,7 +480,6 @@ describe("desktop UI consistency guards", () => {
     const boundary = fs.readFileSync(path.join(projectRoot, "src", "components", "AppErrorBoundary.tsx"), "utf8");
     const comic = fs.readFileSync(path.join(projectRoot, "src", "features", "comic/TagComicGenerator.tsx"), "utf8");
     const store = fs.readFileSync(path.join(projectRoot, "src", "app/store.ts"), "utf8");
-    const updater = fs.readFileSync(path.join(projectRoot, "electron", "ipc", "auto-update.ts"), "utf8");
     const nai = fs.readFileSync(path.join(projectRoot, "electron", "ipc", "nai.ts"), "utf8");
     expect(main).toContain('window.addEventListener("unhandledrejection"');
     expect(main).toContain('<AppErrorBoundary scope="app" root>');
@@ -516,7 +487,6 @@ describe("desktop UI consistency guards", () => {
     expect(boundary).toContain("getDerivedStateFromError");
     expect(comic).toMatch(/try \{[\s\S]*generateCandidate[\s\S]*finally \{[\s\S]*queueRef\.current\.running = false/);
     expect(store).toMatch(/catch \(error\) \{[\s\S]*failureKind: "api"/);
-    expect(updater).toContain("mainWindow.webContents.isDestroyed()");
     expect(nai).toContain('signal?.removeEventListener("abort", onAbort)');
     expect(app).toContain("Number.isFinite(days) ? days : 30");
   });

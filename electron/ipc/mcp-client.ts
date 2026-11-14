@@ -1,10 +1,8 @@
 // Minimal MCP (Model Context Protocol) client used to drive tag-search servers
-// such as DanbooruSearchOnline. Supports three transports:
+// such as DanbooruSearchOnline. Supports two transports:
 //   - "http"  : Streamable HTTP (the modern transport; what DanbooruSearchOnline
 //               exposes at /mcp/mcp). One endpoint, JSON-RPC over POST, replies
 //               as application/json OR text/event-stream, session via header.
-//   - "sse"   : Legacy HTTP+SSE transport (GET opens a stream that first sends an
-//               "endpoint" event; subsequent JSON-RPC requests POST to it).
 //   - "stdio" : Spawn a local server and speak newline-delimited JSON-RPC.
 //
 // We perform the standard handshake (initialize -> notifications/initialized),
@@ -13,8 +11,7 @@
 
 import axios from "axios";
 import { spawn } from "child_process";
-import { EventEmitter } from "events";
-import { proxyConfig } from "./proxy";
+import { sourceProxyConfig } from "./proxy";
 
 const CLIENT_INFO = { name: "novelai-image-desktop", version: "2.2.9" };
 const PROTOCOL_VERSION = "2024-11-05";
@@ -107,7 +104,7 @@ interface HttpSession {
 const httpSessions = new Map<string, HttpSession>();
 const SESSION_TTL_MS = 5 * 60 * 1000;
 
-function makePost(url: string, headers: Record<string, string>, getSid: () => string, setSid: (s: string) => void) {
+function makePost(url: string, headers: Record<string, string>, getSid: () => string, setSid: (s: string) => void, px: Awaited<ReturnType<typeof sourceProxyConfig>>) {
   return async (body: JsonRpcMessage): Promise<JsonRpcMessage | null> => {
     const h = { ...headers };
     const sid = getSid();
@@ -118,7 +115,7 @@ function makePost(url: string, headers: Record<string, string>, getSid: () => st
       responseType: "text",
       transformResponse: (d) => d,
       validateStatus: () => true,
-      ...proxyConfig("mcp"),
+      ...px,
     });
     const newSid = resp.headers["mcp-session-id"];
     if (newSid) setSid(String(newSid));
@@ -133,6 +130,7 @@ async function callHttp(
   tool: string,
   query: string,
   limit: number,
+  proxyEnabled: boolean,
 ): Promise<string> {
   const url = endpoint.replace(/\/+$/, "");
   const headers: Record<string, string> = {
@@ -140,10 +138,10 @@ async function callHttp(
     Accept: "application/json, text/event-stream",
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const cacheKey = `${url}|${tool}|${apiKey}`;
+  const cacheKey = `${url}|${tool}|${apiKey}|${proxyEnabled}`;
 
   let sessionId = "";
-  const post = makePost(url, headers, () => sessionId, (s) => { sessionId = s; });
+  const post = makePost(url, headers, () => sessionId, (s) => { sessionId = s; }, await sourceProxyConfig(proxyEnabled, url));
 
   // Fast path: reuse a warm session and skip initialize + tools/list.
   const cached = httpSessions.get(cacheKey);
@@ -182,141 +180,6 @@ async function callHttp(
   if (call?.error) throw new Error(call.error.message || "MCP tools/call 失败");
   httpSessions.set(cacheKey, { sessionId, argSchema, ts: Date.now() });
   return resultToText(call?.result);
-}
-
-// SECURITY: the server picks the "endpoint" event's URL. Without an origin
-// check, a malicious or compromised server (or a MITM on the configured
-// proxy) could point it at an attacker-controlled host and still receive our
-// Authorization header on the POST that follows. Same-origin only.
-export function resolveSseEndpoint(
-  data: string,
-  streamUrl: string,
-): { ok: true; url: string } | { ok: false; origin: string } {
-  const resolved = data.startsWith("http") ? data : new URL(data, streamUrl).toString();
-  const resolvedOrigin = new URL(resolved).origin;
-  if (resolvedOrigin !== new URL(streamUrl).origin) return { ok: false, origin: resolvedOrigin };
-  return { ok: true, url: resolved };
-}
-
-// ── Legacy HTTP + SSE transport ────────────────────────────────────────────────
-async function callSse(
-  endpoint: string,
-  apiKey: string,
-  tool: string,
-  query: string,
-  limit: number,
-): Promise<string> {
-  const url = endpoint.replace(/\/+$/, "");
-  const headers: Record<string, string> = {};
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-
-  // Open the SSE stream; the server's first "endpoint" event tells us where to POST.
-  const streamResp = await axios.get(url, {
-    headers: { ...headers, Accept: "text/event-stream" },
-    responseType: "stream",
-    timeout: 0,
-    ...proxyConfig("mcp"),
-  });
-
-  const emitter = new EventEmitter();
-  let postUrl = "";
-  let buffer = "";
-  const pending = new Map<number, (msg: JsonRpcMessage) => void>();
-
-  const stream = streamResp.data as NodeJS.ReadableStream;
-  stream.on("data", (chunk: Buffer) => {
-    buffer += chunk.toString("utf8");
-    const events = buffer.split(/\n\n/);
-    buffer = events.pop() ?? "";
-    for (const ev of events) {
-      let eventName = "message";
-      const dataLines: string[] = [];
-      for (const line of ev.split(/\r?\n/)) {
-        if (line.startsWith("event:")) eventName = line.slice(6).trim();
-        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
-      }
-      const data = dataLines.join("\n");
-      if (eventName === "endpoint") {
-        const resolution = resolveSseEndpoint(data, url);
-        if (!resolution.ok) {
-          emitter.emit("endpoint-error", new Error(`MCP endpoint 事件跳转到了不同源（${resolution.origin}），已拒绝以避免泄露密钥。`));
-        } else {
-          postUrl = resolution.url;
-          emitter.emit("endpoint");
-        }
-      } else if (data) {
-        try {
-          const msg: JsonRpcMessage = JSON.parse(data);
-          if (typeof msg.id === "number" && pending.has(msg.id)) {
-            pending.get(msg.id)!(msg);
-            pending.delete(msg.id);
-          }
-        } catch {
-          /* ignore non-JSON frames */
-        }
-      }
-    }
-  });
-
-  const waitEndpoint = new Promise<void>((resolve, reject) => {
-    if (postUrl) return resolve();
-    const t = setTimeout(() => reject(new Error("SSE 未在 10s 内返回 endpoint 事件")), 10_000);
-    emitter.once("endpoint", () => {
-      clearTimeout(t);
-      resolve();
-    });
-    emitter.once("endpoint-error", (err: Error) => {
-      clearTimeout(t);
-      reject(err);
-    });
-  });
-
-  const send = (body: JsonRpcMessage, expectId?: number): Promise<JsonRpcMessage | null> =>
-    new Promise(async (resolve, reject) => {
-      let timer: NodeJS.Timeout | undefined;
-      if (expectId !== undefined) {
-        timer = setTimeout(() => {
-          pending.delete(expectId);
-          reject(new Error("MCP 响应超时"));
-        }, 20_000);
-        pending.set(expectId, (msg) => {
-          if (timer) clearTimeout(timer);
-          resolve(msg);
-        });
-      }
-      try {
-        await axios.post(postUrl, body, { headers: { ...headers, "Content-Type": "application/json" }, timeout: 20_000, ...proxyConfig("mcp") });
-        if (expectId === undefined) resolve(null);
-      } catch (e) {
-        if (timer) clearTimeout(timer);
-        if (expectId !== undefined) pending.delete(expectId);
-        reject(e);
-      }
-    });
-
-  try {
-    await waitEndpoint;
-    await send(rpc("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT_INFO }, 1), 1);
-    await send(rpc("notifications/initialized"));
-    let argSchema: any = null;
-    try {
-      const list = await send(rpc("tools/list", {}, 2), 2);
-      const tools = list?.result?.tools ?? [];
-      const found = tools.find((t: any) => t?.name === tool) ?? tools[0];
-      argSchema = found?.inputSchema ?? null;
-    } catch {
-      /* optional */
-    }
-    const call = await send(rpc("tools/call", { name: tool, arguments: buildArgs(argSchema, query, limit) }, 3), 3);
-    if (call?.error) throw new Error(call.error.message || "MCP tools/call 失败");
-    return resultToText(call?.result);
-  } finally {
-    try {
-      (stream as any).destroy?.();
-    } catch {
-      /* ignore */
-    }
-  }
 }
 
 // ── stdio transport ────────────────────────────────────────────────────────────
@@ -421,7 +284,8 @@ async function callStdio(
 }
 
 export interface McpConfig {
-  type: "http" | "sse" | "stdio";
+  proxyEnabled?: boolean;
+  type: "http" | "stdio";
   url: string;
   apiKey: string;
   tool: string;
@@ -441,6 +305,5 @@ export async function mcpSearch(config: McpConfig, query: string, limit: number)
     return callStdio(config.command.trim(), argv, tool, query, limit);
   }
   if (!config.url.trim()) throw new Error("请填写 MCP 服务地址。");
-  if (config.type === "sse") return callSse(config.url.trim(), config.apiKey.trim(), tool, query, limit);
-  return callHttp(config.url.trim(), config.apiKey.trim(), tool, query, limit);
+  return callHttp(config.url.trim(), config.apiKey.trim(), tool, query, limit, config.proxyEnabled !== false);
 }

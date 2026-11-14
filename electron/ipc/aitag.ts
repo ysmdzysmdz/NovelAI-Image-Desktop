@@ -66,7 +66,7 @@ function requestConfig() {
       Referer: `${API_BASE}/`,
       "User-Agent": "NovelAI-Image-Desktop/AITag-Data-Client",
     },
-    ...proxyConfig("update"),
+    ...proxyConfig("resources"),
   };
 }
 

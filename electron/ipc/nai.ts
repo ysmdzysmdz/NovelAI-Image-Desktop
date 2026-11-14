@@ -1,3 +1,5 @@
+import { externalPromptSources, type ExternalPromptSource } from "../../src/shared/external-prompt-sources";
+import { sourceProxyConfig } from "./proxy";
 import { qualityTags, ucPresetText } from "../../src/shared/nai-prompt-presets";
 import { isNAIMediumModel } from "../../src/shared/types";
 import { trackGenerationDelivery } from "./generation-delivery";
@@ -29,9 +31,7 @@ import {
   setToken,
   updateHistoryItem,
 } from "./store";
-import { TAG_DICTIONARY } from "../data/tag-dictionary";
 import { mcpSearch } from "./mcp-client";
-import { searchDanbooru } from "./danbooru-tags";
 import { logError, logInfo, appendLog, logGeneration } from "./logger";
 import { proxyConfig } from "./proxy";
 import { beginJob, cancelAllJobs } from "./job-registry";
@@ -2457,6 +2457,7 @@ function normalizeTagServerItem(item: unknown): TagSuggestion | null {
               ? 5
               : 0;
   const description =
+    typeof row.notes === "string" ? row.notes :
     typeof row.description === "string"
       ? row.description
       : typeof row.translation === "string"
@@ -2517,23 +2518,24 @@ function parseTagServerPayload(payload: unknown): TagSuggestion[] {
 
 async function queryTagServer(
   query: string,
+  source: ExternalPromptSource,
   limit = 12,
 ): Promise<TagSuggestion[]> {
-  const settings = getSettings();
-  if (!settings.tagServerEnabled || !query.trim()) return [];
-  const type = settings.tagServerType ?? "rest";
-  // MCP transports (Streamable HTTP / SSE / stdio) go through the MCP client.
-  if (type === "http" || type === "sse" || type === "stdio") {
-    if (type !== "stdio" && !settings.tagServerUrl.trim()) return [];
+  if (!query.trim()) return [];
+  const type = source.type ?? "rest";
+  // MCP transports (Streamable HTTP / stdio) go through the MCP client.
+  if (type === "http" || type === "stdio") {
+    if (type !== "stdio" && !source.url.trim()) return [];
     try {
       const text = await mcpSearch(
         {
           type,
-          url: settings.tagServerUrl,
-          apiKey: settings.tagServerApiKey,
-          tool: settings.tagServerTool,
-          command: settings.tagServerCommand,
-          args: settings.tagServerArgs,
+          proxyEnabled: source.proxyEnabled,
+          url: source.url,
+          apiKey: source.apiKey,
+          tool: source.tool,
+          command: source.command,
+          args: source.args,
         },
         query,
         limit,
@@ -2543,13 +2545,13 @@ async function queryTagServer(
       return [];
     }
   }
-  if (!settings.tagServerUrl.trim()) return [];
-  const base = settings.tagServerUrl.trim().replace(/\/+$/, "");
+  if (!source.url.trim()) return [];
+  const base = source.url.trim().replace(/\/+$/, "");
   const headers: Record<string, string> = {};
-  if (settings.tagServerApiKey.trim())
-    headers.Authorization = `Bearer ${settings.tagServerApiKey.trim()}`;
+  if (source.apiKey.trim())
+    headers.Authorization = `Bearer ${source.apiKey.trim()}`;
 
-  const px = proxyConfig("mcp");
+  const px = await sourceProxyConfig(source.proxyEnabled, source.url);
   const attempts = [
     () =>
       axios.get(`${base}/search`, {
@@ -2601,22 +2603,24 @@ async function queryTagServer(
 }
 
 export async function testTagServer(
-  query: string,
+  query: string, sourceId: string,
 ): Promise<{ ok: boolean; message: string; tags: TagSuggestion[] }> {
-  const settings = getSettings();
-  const type = settings.tagServerType ?? "rest";
+  const source = externalPromptSources(getSettings()).find(item => item.id === sourceId);
+  if (!source) throw new Error("数据源不存在");
+  const type = source.type ?? "rest";
   const q = query.trim() || "蓝眼 白发 少女";
   // For MCP transports, call directly so we can surface the real error message.
-  if (type === "http" || type === "sse" || type === "stdio") {
+  if (type === "http" || type === "stdio") {
     try {
       const text = await mcpSearch(
         {
           type,
-          url: settings.tagServerUrl,
-          apiKey: settings.tagServerApiKey,
-          tool: settings.tagServerTool,
-          command: settings.tagServerCommand,
-          args: settings.tagServerArgs,
+          proxyEnabled: source.proxyEnabled,
+          url: source.url,
+          apiKey: source.apiKey,
+          tool: source.tool,
+          command: source.command,
+          args: source.args,
         },
         q,
         12,
@@ -2625,13 +2629,11 @@ export async function testTagServer(
       const label =
         type === "stdio"
           ? "stdio MCP"
-          : type === "sse"
-            ? "SSE MCP"
-            : "Streamable HTTP MCP";
+          : "Streamable HTTP MCP";
       return tags.length > 0
         ? {
             ok: true,
-            message: `${label} 可用，工具「${settings.tagServerTool || "search_tags"}」返回 ${tags.length} 个标签。`,
+            message: `${label} 可用，工具「${source.tool || "search_tags"}」返回 ${tags.length} 个标签。`,
             tags,
           }
         : {
@@ -2647,7 +2649,7 @@ export async function testTagServer(
       };
     }
   }
-  const tags = await queryTagServer(q, 12);
+  const tags = await queryTagServer(q, source, 12);
   return tags.length > 0
     ? { ok: true, message: `Tag 服务可用，返回 ${tags.length} 个结果。`, tags }
     : {
@@ -2655,20 +2657,6 @@ export async function testTagServer(
         message: "Tag 服务没有返回结果，请检查地址、鉴权或接口路径。",
         tags: [],
       };
-}
-
-/**
- * Tag/MCP search used by the inspiration capsule. Returns server suggestions
- * only when the service is enabled AND the capsule is allowed to use it.
- */
-export async function searchTagServer(
-  query: string,
-  limit = 16,
-): Promise<TagSuggestion[]> {
-  const settings = getSettings();
-  if (!settings.mcpForCapsule) return [];
-  const tags = await queryTagServer(query, limit);
-  return tags;
 }
 
 export async function generateTagComicCandidate(
@@ -2810,33 +2798,6 @@ export async function deleteTagComicReference(
   } catch {
     return { ok: false };
   }
-}
-
-export async function generateArtistStringDrawImage(
-  params: GenerateParams,
-  extras: GenerateExtras,
-): Promise<GenerateResult> {
-  const group = ensureHistoryGroup("V5 random");
-  const result = await generateImage(
-    params,
-    extras,
-    {
-      outputSubdirectory: "V5 random",
-      groupOverride: {
-        groupId: group.id,
-        folderName: sanitizeGroupFolderName(group.name),
-      },
-    },
-  );
-  if (result.ok) {
-    result.items = result.items.map((item) =>
-      updateHistoryItem(item.id, {
-        feature: "artist-lab",
-        groupId: group.id,
-      }) ?? { ...item, feature: "artist-lab", groupId: group.id },
-    );
-  }
-  return result;
 }
 
 export async function exportTagComicSelectedZip(
@@ -3621,73 +3582,15 @@ export function cancelGeneration() {
   return { ok: true };
 }
 
-function localSuggestTags(prompt: string): TagSuggestion[] {
-  const query = prompt.trim().toLowerCase().replace(/_/g, " ");
-  if (!query) return [];
-  const isCjk = /[㐀-鿿]/.test(query);
-
-  return TAG_DICTIONARY.map((item) => {
-    // Chinese input matches Chinese keywords; latin input matches tag/aliases.
-    const terms = isCjk
-      ? [item.zh, ...(item.keywords ?? [])]
-      : [item.tag, ...(item.aliases ?? [])].map((x) =>
-          x.toLowerCase().replace(/_/g, " "),
-        );
-    let score = 0;
-    for (const term of terms) {
-      const t = term.toLowerCase();
-      if (t === query) score = Math.max(score, 3);
-      else if (t.startsWith(query)) score = Math.max(score, 2);
-      else if (t.includes(query)) score = Math.max(score, 1);
-    }
-    return { item, score };
-  })
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || b.item.count - a.item.count)
-    .slice(0, 12)
-    .map(({ item }) => ({
-      tag: item.tag,
-      count: item.count,
-      category: item.category,
-      description: item.zh,
-    }));
+export async function searchExternalPromptSource(query: string, sourceId: string, purpose: "autocomplete" | "capsules"): Promise<TagSuggestion[]> {
+  const source = externalPromptSources(getSettings()).find(item => item.id === sourceId);
+  if (!source || !query.trim() || (purpose === "autocomplete" ? !source.autocomplete : !source.capsules)) return [];
+  return queryTagServer(query, source, purpose === "capsules" ? 60 : 12);
 }
 
-/** Tag autocomplete — calls NAI suggest-tags endpoint, with local fallback when API is unavailable. */
-export async function suggestTags(
-  model: string,
-  prompt: string,
-): Promise<TagSuggestion[]> {
-  const token = getToken();
+export async function suggestTags(prompt: string): Promise<TagSuggestion[]> {
   if (!prompt.trim()) return [];
-  // Prefer the local Danbooru index when the user has downloaded it: it is
-  // offline, Chinese-aware, has full tag coverage and real post counts.
-  const danbooru = await searchDanbooru(prompt, 12);
-  if (danbooru.length > 0) return danbooru;
-  const fallback = localSuggestTags(prompt);
-  const settings = getSettings();
-  if (settings.mcpForAutocomplete !== false) {
-    const serverTags = await queryTagServer(prompt, 12);
-    if (serverTags.length > 0) return serverTags;
-  }
-  if (!token) return fallback;
-  const apiBaseUrl = tokenSafeBaseUrl(
-    settings.apiBaseUrl,
-    "https://api.novelai.net",
-  );
-  try {
-    const res = await axios.get(
-      `${apiBaseUrl}/ai/generate-image/suggest-tags`,
-      {
-        params: { model, prompt },
-        headers: { Authorization: `Bearer ${token}` },
-        timeout: 5000,
-        ...proxyConfig("nai"),
-      },
-    );
-    const tags = (res.data?.tags ?? []) as TagSuggestion[];
-    return tags.length > 0 ? tags : fallback;
-  } catch {
-    return fallback;
-  }
+  const results = await Promise.all(externalPromptSources(getSettings()).filter(source => source.autocomplete)
+    .map(source => queryTagServer(prompt, source)));
+  return results.flat();
 }

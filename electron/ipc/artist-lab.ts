@@ -62,7 +62,7 @@ async function fetchArtistTagsPage(query: string, limit: number, page: number): 
       "search[is_deprecated]": "no",
       ...(query ? { "search[name_matches]": `*${query}*` } : {}),
     },
-    ...proxyConfig("update"),
+    ...proxyConfig("resources"),
   });
   if (!Array.isArray(response.data)) throw new ArtistPoolError("invalid-response");
   return response.data
@@ -380,7 +380,7 @@ async function loadArtistStylePreview(tag: string): Promise<ArtistStylePreviewRe
         timeout: 30_000,
         headers: { Accept: "application/json", "User-Agent": "NovelAI-Image-Desktop/Style-Preview" },
         params: { limit: 40, tags },
-        ...proxyConfig("update"),
+        ...proxyConfig("resources"),
       });
       for (const candidate of Array.isArray(response.data) ? response.data : []) {
         const id = Number(candidate?.id);
@@ -412,7 +412,7 @@ async function loadArtistStylePreview(tag: string): Promise<ArtistStylePreviewRe
             timeout: 45_000,
             maxContentLength: 12 * 1024 * 1024,
             headers: danbooruImageHeaders,
-            ...proxyConfig("update"),
+            ...proxyConfig("resources"),
           });
           const bytes = Buffer.from(image.data);
           if (bytes.length < 128 || bytes.length > 12 * 1024 * 1024) continue;
@@ -464,7 +464,7 @@ async function loadArtistPreviewPosts(tag: string): Promise<ArtistPreviewPost[]>
       timeout: 30_000,
       headers: { Accept: "application/json", "User-Agent": "NovelAI-Image-Desktop/Artist-Gallery" },
       params: { limit: 200, tags: `${tag} order:score` },
-      ...proxyConfig("update"),
+      ...proxyConfig("resources"),
     });
     const seen = new Set<number>();
     const posts = (Array.isArray(response.data) ? response.data : [])
@@ -536,7 +536,7 @@ export async function artistStylePreviewPage(
           timeout: 45_000,
           maxContentLength: 12 * 1024 * 1024,
           headers: danbooruImageHeaders,
-          ...proxyConfig("update"),
+          ...proxyConfig("resources"),
         });
         const bytes = Buffer.from(image.data);
         if (bytes.length < 128 || bytes.length > 12 * 1024 * 1024) return null;

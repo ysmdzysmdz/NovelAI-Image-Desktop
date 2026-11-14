@@ -4,7 +4,6 @@ import { useAppStore } from "./store";
 function baseNaiDesktop() {
   return {
     onGenerationPreview: vi.fn(() => vi.fn()),
-    onUpdateEvent: vi.fn(() => vi.fn()),
     getSettings: vi.fn().mockResolvedValue({
       language: "zh-CN",
       persistGenerateParams: true,
@@ -14,7 +13,6 @@ function baseNaiDesktop() {
       persistDirectorParams: true,
     }),
     accountCached: vi.fn().mockResolvedValue({ hasToken: false }),
-    isFirstRun: vi.fn().mockResolvedValue(false),
     getHistoryDates: vi.fn().mockResolvedValue([]),
     getHistoryGroups: vi.fn().mockResolvedValue([]),
     isPortable: vi.fn().mockResolvedValue(false),
@@ -82,7 +80,6 @@ describe("boot resilience (P1-07)", () => {
     expect(useAppStore.getState().bootDone).toBe(true);
     expect(useAppStore.getState().bootError).toBeNull();
     expect(naiDesktop.onGenerationPreview).toHaveBeenCalledTimes(1);
-    expect(naiDesktop.onUpdateEvent).toHaveBeenCalledTimes(1);
   });
 
   it("repairs stale persisted tool parameters instead of replaying invalid API fields", async () => {

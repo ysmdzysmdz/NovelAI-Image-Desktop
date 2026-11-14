@@ -2,7 +2,7 @@ import { Button } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { desktopUiFormat, desktopUiText } from "../../shared/i18n";
 import type { AppLanguage, CharCaption } from "../../shared/types";
-import { PromptEditor } from "../prompt-editor/PromptEditor";
+import { PromptTextarea } from "../prompt-editor/PromptTextarea";
 import "./preset-character-prompts.css";
 
 const PROMPT_LABELS: Record<AppLanguage, { positive: string; negative: string; moveUp: string; moveDown: string }> = {
@@ -63,12 +63,12 @@ export function PresetCharacterPrompts({
         </header>
         <div className={editable ? "positive-preset-prompt-field" : "positive-preset-prompt-preview"}>
           <strong>{labels.positive}</strong>
-          <PromptEditor value={caption.prompt} placeholder={`${label} ${labels.positive}`}
+          <PromptTextarea autocomplete={false} value={caption.prompt} placeholder={`${label} ${labels.positive}`}
             readOnly={!editable || disabled} onChange={prompt => update(caption.id, { prompt })} />
         </div>
         <div className={editable ? "positive-preset-prompt-field" : "positive-preset-prompt-preview"}>
           <strong>{labels.negative}</strong>
-          <PromptEditor value={caption.negativePrompt ?? ""} placeholder={`${label} ${labels.negative}`}
+          <PromptTextarea autocomplete={false} value={caption.negativePrompt ?? ""} placeholder={`${label} ${labels.negative}`}
             readOnly={!editable || disabled} onChange={negativePrompt => update(caption.id, { negativePrompt })} />
         </div>
         {editable ? <>

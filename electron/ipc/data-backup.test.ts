@@ -191,28 +191,31 @@ it("refuses missing categories and corrupt assets before removing old preset fil
   expect(fs.readFileSync(before.presets[0].filePath, "utf8")).toBe("keep image");
 });
 
-it("defaults legacy tag autocomplete on and round-trips independent service consumers in credential backups", async () => {
+it("retires service switches, migrates SSE and preserves connection settings in backups", async () => {
   const file = path.join(env.root, "novelai-image-desktop.json");
-  fs.writeFileSync(file, JSON.stringify({ settings: { tagServerEnabled: true, mcpForCapsule: false } }));
-  let store = await import("./store");
-  expect(store.getSettings()).toMatchObject({ tagServerEnabled: true, mcpForAutocomplete: true, mcpForCapsule: false });
-  store.setSetting("mcpForAutocomplete", false);
-  vi.resetModules();
-  store = await import("./store");
-  expect(store.getSettings().mcpForAutocomplete).toBe(false);
+  fs.writeFileSync(file, JSON.stringify({ settings: {
+    tagServerEnabled: false, mcpForAutocomplete: false, tagServerType: "sse",
+    tagServerUrl: "https://tags.example/mcp",
+  } }));
+  const store = await import("./store");
+  expect(store.getSettings()).not.toHaveProperty("tagServerEnabled");
+  expect(store.getSettings()).not.toHaveProperty("mcpForAutocomplete");
+  expect(store.getSettings().tagServerType).toBe("http");
+  expect(() => store.setSetting("tagServerEnabled" as never, true as never)).toThrow("Unknown setting");
   const backup = await import("./data-backup");
   const exported = await backup.exportDataBackup({ destination: "internal", categories: ["apiCredentials"] });
   expect(exported.ok, exported.message).toBe(true);
   const zip = await JSZip.loadAsync(fs.readFileSync(exported.path!));
   const credentials = JSON.parse(await zip.file("data/api-credentials.json")!.async("string"));
-  expect(credentials.settings).toMatchObject({ tagServerEnabled: true, mcpForAutocomplete: false, mcpForCapsule: false });
-  store.setSetting("mcpForAutocomplete", true);
-  store.setSetting("mcpForCapsule", true);
+  expect(credentials.settings).not.toHaveProperty("tagServerEnabled");
+  expect(credentials.settings).not.toHaveProperty("mcpForAutocomplete");
+  expect(credentials.settings).toMatchObject({ tagServerType: "http", tagServerUrl: "https://tags.example/mcp" });
+  store.setSetting("tagServerUrl", "");
   const imported = await backup.importDataBackup({
     path: exported.path!, categories: ["apiCredentials"], confirmConfigurationOverwrite: true,
   });
   expect(imported.ok, imported.message).toBe(true);
-  expect(store.getSettings()).toMatchObject({ tagServerEnabled: true, mcpForAutocomplete: false, mcpForCapsule: false });
+  expect(store.getSettings()).toMatchObject({ tagServerType: "http", tagServerUrl: "https://tags.example/mcp" });
 });
 
 it("removes automatic backup settings from old stores and configuration imports", async () => {
@@ -417,4 +420,20 @@ it("rejects exports requesting only the retired artist category", async () => {
   expect(exported.ok).toBe(false);
   expect(exported.path).toBeUndefined();
   expect(fs.existsSync(path.join(env.root, "backups"))).toBe(false);
+});
+
+it("encrypts separate external keys on disk and restores named sources after reload", async () => {
+  const store = await import("./store");
+  const sources = ["a", "b"].map(id => ({id,name:`Source ${id}`,type:"http" as const,url:`https://${id}.example`,apiKey:`secret-${id}`,command:"",args:"",tool:"search_tags",proxyEnabled:id==="a",autocomplete:true,capsules:false}));
+  store.setSetting("externalPromptSources",sources);
+  const disk = JSON.parse(fs.readFileSync(path.join(env.root,"novelai-image-desktop.json"),"utf8"));
+  expect(disk.settings.externalPromptSources.map((source: {apiKey:string})=>source.apiKey)).toEqual([expect.stringMatching(/^enc:v1:/),expect.stringMatching(/^enc:v1:/)]);
+  vi.resetModules();
+  const reopened = await import("./store");
+  expect(reopened.getSettings().externalPromptSources).toEqual(sources);
+  const backup = await import("./data-backup");
+  const exported = await backup.exportDataBackup({destination:"internal",categories:["configuration"]});
+  expect(exported.ok,exported.message).toBe(true);
+  const zip=await JSZip.loadAsync(fs.readFileSync(exported.path!));
+  expect(await zip.file("data/configuration.json")!.async("string")).not.toContain("secret-a");
 });

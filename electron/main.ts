@@ -1,4 +1,6 @@
 import { recoverLegacyCredentials } from "./ipc/credential-recovery";
+import { loadInspirationCatalog } from "./ipc/inspiration-catalog";
+import type { InspirationSearchRequest } from "../src/shared/inspiration";
 import { listSystemFonts } from "./ipc/system-fonts";
 import { createTranslationProxySync, TRANSLATION_PARTITION } from "./ipc/translation-session-proxy";
 import { isTranslationNavigation } from "./ipc/translation-navigation";
@@ -33,25 +35,9 @@ import {
   localMediaUrlToPath,
   registerLocalMediaScheme,
 } from "./ipc/local-media-protocol";
-import { augmentImg, cancelGeneration, clearWorkbenchImage, exportTagComicSelectedZip, generateTagComicCandidate, importTagComicReference, deleteTagComicReference, generateArtistStringDrawImage, generateI2I, generateImage, inpaintImage, loadImageFile, loadImageFromPath, quoteAnlasCost, refreshStoredAccount, searchTagServer, suggestTags, testTagServer, upscaleImg, verifyToken } from "./ipc/nai";
+import { augmentImg, cancelGeneration, clearWorkbenchImage, exportTagComicSelectedZip, generateTagComicCandidate, importTagComicReference, deleteTagComicReference, generateI2I, generateImage, inpaintImage, loadImageFile, loadImageFromPath, quoteAnlasCost, refreshStoredAccount, suggestTags, testTagServer, searchExternalPromptSource, upscaleImg, verifyToken } from "./ipc/nai";
 
 registerLocalMediaScheme();
-import {
-  artistStyleCatalog,
-  danbooruStatus,
-  downloadDanbooruTags,
-  browseDanbooru,
-  searchDanbooru,
-} from "./ipc/danbooru-tags";
-import {
-  clearResourceQueryCache,
-  downloadResourceDatabase,
-  getResourceDatabaseOverview,
-  openResourceDatabaseDirectory,
-  pauseResourceDatabaseDownload,
-  relatedResourceTags,
-  restorePreviousResourceDatabase,
-} from "./ipc/resource-databases";
 import {
   clearAitagDataCache,
   getAitagConfig,
@@ -115,10 +101,9 @@ import {
   openBackupDirectory,
   selectBackupDirectory,
 } from "./ipc/data-backup";
-import type { AnlasQuoteRequest, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, GenerationPreviewEvent, I2IParams, MetadataSnapshotPayload, NAIInpaintModel, StylePromptPreviewImage, UpscaleScale, ResourceDatabaseId } from "../src/shared/types";
+import type { AnlasQuoteRequest, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, GenerationPreviewEvent, I2IParams, MetadataSnapshotPayload, NAIInpaintModel, StylePromptPreviewImage, UpscaleScale } from "../src/shared/types";
 import {
   clearToken,
-  completeSetup,
   getAccountSummary,
   getHistory,
   getSetting,
@@ -494,9 +479,7 @@ function createWindow() {
       ["09-reference-presets", "referencePresets"],
       ["10-online-gallery", "onlineGallery"],
     ].find(([needle]) => normalizedUiCapturePath.includes(needle))?.[1];
-    const captureSurface = normalizedUiCapturePath.includes("artist-string-draw")
-      ? "artistStringDraw"
-      : normalizedUiCapturePath.includes("opus-inline")
+    const captureSurface = normalizedUiCapturePath.includes("opus-inline")
       ? "opusInline"
       : normalizedUiCapturePath.includes("opus-usage")
       ? "opusUsage"
@@ -538,6 +521,13 @@ function createWindow() {
 }
 
 function registerIpc() {
+  // Load the bundled CSVs once at startup; searches reuse this in-memory index.
+  const inspirationCatalog = loadInspirationCatalog(app.isPackaged
+    ? path.join(process.resourcesPath, "inspiration")
+    : path.join(app.getAppPath(), "resources", "inspiration"));
+  void inspirationCatalog.catch(error => console.error("[inspiration] Failed to load bundled CSVs", error));
+  ipcMain.handle("inspiration:search", async (_event, request: InspirationSearchRequest) =>
+    (await inspirationCatalog).search(request));
   registerPresetImagePreview({
     getParent: () => mainWindow,
     getLanguage: () => getSettings().language,
@@ -673,9 +663,6 @@ function registerIpc() {
       : undefined;
     return generateImage(params, extras, { onPreview, deferAccountRefresh: Boolean(onPreview) });
   });
-  ipcMain.handle("nai:generateArtistStringDraw", (_event, params, extras) =>
-    generateArtistStringDrawImage(params, extras),
-  );
   ipcMain.handle("nai:generateI2I", (_event, params, i2i: I2IParams, extras) =>
     generateI2I(params, i2i, extras),
   );
@@ -741,45 +728,12 @@ function registerIpc() {
     (_event, request: TagComicExportZipRequest) =>
       exportTagComicSelectedZip(request),
   );
-  ipcMain.handle("nai:testTagServer", (_event, query: string) =>
-    testTagServer(query),
+  ipcMain.handle("nai:testTagServer", (_event, query: string, sourceId: string) =>
+    testTagServer(query, sourceId),
   );
-  ipcMain.handle("nai:suggestTags", (_event, model: string, prompt: string) =>
-    suggestTags(model, prompt),
-  );
-  ipcMain.handle(
-    "nai:searchTagServer",
-    (_event, query: string, limit?: number) => searchTagServer(query, limit),
-  );
-  ipcMain.handle("nai:danbooruStatus", () => danbooruStatus());
-  ipcMain.handle("nai:downloadDanbooru", () => downloadDanbooruTags());
-  ipcMain.handle(
-    "nai:danbooruBrowse",
-    (_event, category: number, offset: number, limit: number) =>
-      browseDanbooru(category, offset, limit),
-  );
-  ipcMain.handle("nai:danbooruSearch", (_event, query: string, limit: number) =>
-    searchDanbooru(query, limit),
-  );
-  ipcMain.handle(
-    "nai:artistStyleCatalog",
-    (_event, scope: import("../src/shared/types").ArtistStyleCatalogScope, query: string, offset: number, limit: number) =>
-      artistStyleCatalog(scope, query, offset, limit),
-  );
-  ipcMain.handle("resource-database:overview", () => getResourceDatabaseOverview());
-  ipcMain.handle("resource-database:download", (_event, id: ResourceDatabaseId, confirmReplace?: boolean) =>
-    downloadResourceDatabase(id, confirmReplace),
-  );
-  ipcMain.handle("resource-database:pause", (_event, id: ResourceDatabaseId) =>
-    pauseResourceDatabaseDownload(id),
-  );
-  ipcMain.handle("resource-database:restore-previous", (_event, id: ResourceDatabaseId, confirmed?: boolean) =>
-    restorePreviousResourceDatabase(id, confirmed),
-  );
-  ipcMain.handle("resource-database:open-directory", () => openResourceDatabaseDirectory());
-  ipcMain.handle("resource-database:clear-cache", () => clearResourceQueryCache());
-  ipcMain.handle("resource-database:related-tags", (_event, tags: string[], limit?: number) =>
-    relatedResourceTags(Array.isArray(tags) ? tags : [], limit),
+  ipcMain.handle("nai:searchExternalPromptSource", (_event, query: string, sourceId: string, purpose: "autocomplete" | "capsules") => searchExternalPromptSource(query, sourceId, purpose));
+  ipcMain.handle("nai:suggestTags", (_event, prompt: string) =>
+    suggestTags(prompt),
   );
   ipcMain.handle("nai:cancel", () => cancelGeneration());
 
@@ -1005,11 +959,6 @@ function registerIpc() {
   ipcMain.handle("dataBackup:status", () => getDataBackupStatus());
   ipcMain.handle("dataBackup:selectDirectory", () => selectBackupDirectory());
   ipcMain.handle("dataBackup:openDirectory", () => openBackupDirectory());
-  ipcMain.handle("settings:isFirstRun", () => !getSettings().hasOnboarded);
-  ipcMain.handle("settings:completeSetup", () => {
-    completeSetup();
-    return { ok: true };
-  });
 
   ipcMain.handle("window:setTitleBarOverlay", (event, options: { symbolColor: string; height: number }) => {
     if (process.platform !== "win32" || !mainWindow || event.sender !== mainWindow.webContents) return;
@@ -1038,10 +987,7 @@ function registerIpc() {
     void shell.openExternal(parsed.toString());
     return { ok: true };
   });
-  ipcMain.handle("app:checkUpdate", () => ({ hasUpdate: false, currentVersion: app.getVersion() }));
   ipcMain.handle("app:isPortable", () => isPortableBuild());
-  ipcMain.handle("app:downloadUpdate", () => ({ ok: false, message: "此版本已禁用原项目更新。" }));
-  ipcMain.handle("app:installUpdate", () => ({ ok: false, message: "此版本已禁用原项目更新。" }));
 }
 
 app.whenReady().then(async () => {

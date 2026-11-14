@@ -127,7 +127,7 @@ async function cacheGalleryImage(rawSource: unknown, rawUrl: unknown, rawDays?: 
       // main process with the matching source context and expose only a
       // validated cached file through the allow-listed local media protocol.
       headers: galleryImageHeaders(source),
-      ...proxyConfig("update"),
+      ...proxyConfig("resources"),
     });
     const bytes = Buffer.from(response.data);
     const contentType = String(response.headers?.["content-type"] ?? "").toLowerCase();

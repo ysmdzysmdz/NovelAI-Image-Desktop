@@ -22,7 +22,7 @@ src/
 │   ├── prompt-codex/       提示词法典浏览与检索
 │   ├── prompt-editor/      提示词编辑与文本处理
 │   ├── settings/           设置界面与数据备份
-│   └── tags/               标签检索、QuickTag 与灵感胶囊
+│   └── tags/               标签检索与 QuickTag
 ├── shared/                 共享类型、文案与通用逻辑
 │   ├── images/             图片交互与预览接口
 │   └── utils/              通用错误与浮动菜单工具
@@ -36,8 +36,8 @@ src/
 | `components/` | `ui.tsx` 提供按钮、输入框、弹层等基础组件；`icons.tsx`、`MaterialIcons.tsx` 提供图标；`confirm.ts` 提供确认交互；`AppErrorBoundary.tsx` 处理界面异常；预览、历史图片选择、保存反馈与工作区缩放组件供多个功能复用。 |
 | `features/prompt-editor/` | `PromptEditor.tsx` 封装 CodeMirror 编辑器；`prompt-weight.ts` 处理提示词权重；`prompt-normalize.ts` 整理提示词；`prompt-comments.ts` 处理注释；`wildcards.ts` 展开通配符；其余模块处理插入目标、补全定位、颜色、行背景和文本操作。 |
 | `features/presets/` | `PositivePromptPresets.tsx`、`positive-prompt-presets.ts` 管理正面提示词预设；`character-presets.ts` 处理角色提示词；`ReferencePresetManager.tsx` 管理参考图预设；`ReferenceCatalogPanel.tsx`、`referenceCatalog.ts` 浏览与读取在线参考图目录；其余组件处理质量预设和风格导出。 |
-| `features/artists/` | `ArtistStringWeightDraw.tsx` 提供画师串抽取界面；`artist-lab.ts` 定义画师库数据和随机数工具；`artist-recipe.ts`、`artist-string-weights.ts` 处理画师串与权重；`weight-distribution.ts` 控制权重分布；收藏、自定义画师池与状态组件也集中在此。 |
-| `features/tags/` | `AitagGallery.tsx`、`aitag.ts` 提供 Aitag 浏览和数据处理；`QuickTagNavigation.tsx`、`quicktag.ts` 提供 QuickTag 导航；`CapsuleBrowser.tsx`、`capsule-search.ts` 提供灵感胶囊浏览和搜索；`prompt-data.ts`、`capsule-data.ts` 保存标签分类和词条；`related-tags.ts` 查找关联标签。 |
+| `features/artists/` | `RandomArtistString.tsx` 提供随机画师串界面；`artist-lab.ts` 定义画师库数据和随机数工具；`artist-recipe.ts`、`artist-string-weights.ts` 处理画师串与权重；`weight-distribution.ts` 控制权重分布；收藏、自定义画师池与状态组件也集中在此。 |
+| `features/tags/` | `AitagGallery.tsx`、`aitag.ts` 提供 Aitag 浏览和数据处理；`QuickTagNavigation.tsx`、`quicktag.ts` 提供 QuickTag 导航；`prompt-data.ts` 保存共用标签分类、翻译和提示词工具数据。 |
 | `features/prompt-codex/` | `PromptCodex.tsx` 是法典页面；`prompt-codex.ts` 定义书目、分类、数据结构和搜索逻辑，离线数据从 `public/` 读取。 |
 | `features/metadata/` | `MetadataInspector.tsx` 查看图片原数据；`MetadataApplyPanel.tsx` 选择要恢复的参数；`png-meta.ts` 解析图片元数据；`metadata-selection.ts`、`metadata-replay.ts` 处理选择和恢复；`metadata-snapshot.ts` 保存与载入元数据快照。 |
 | `features/inpaint/` | `InpaintCanvas.tsx` 提供重绘画布；`inpaint-brush.ts`、`inpaint-mask.ts` 处理画笔和蒙版；`inpaint-export.ts` 跟踪与发起导出；`inpaint-export.worker.ts` 在 Worker 中处理导出任务。 |

@@ -1,3 +1,4 @@
+import { externalPromptSources } from "../../src/shared/external-prompt-sources";
 import { app, dialog, shell } from "electron";
 import crypto, { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -57,19 +58,17 @@ const ALL_CATEGORIES: DataBackupCategory[] = [
   "workspaceData",
 ];
 const API_SETTING_KEYS: Array<keyof AppSettings> = [
+  "externalPromptSources",
   "apiBaseUrl",
   "imageBaseUrl",
   "allowCustomEndpoint",
   "allowCustomEndpointFallback",
-  "tagServerEnabled",
   "tagServerUrl",
   "tagServerApiKey",
   "tagServerType",
   "tagServerCommand",
   "tagServerArgs",
   "tagServerTool",
-  "mcpForAutocomplete",
-  "mcpForCapsule",
 ];
 const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
   "stylePromptPresets",
@@ -921,6 +920,10 @@ export async function importDataBackup(
           (next.settings as unknown as Record<string, unknown>)[key] = cloneJson(incoming.settings[key]);
           counters.count += 1;
         }
+      }
+      if (incoming.settings && !Array.isArray(incoming.settings.externalPromptSources)
+        && ("tagServerUrl" in incoming.settings || "tagServerCommand" in incoming.settings)) {
+        next.settings.externalPromptSources = externalPromptSources(incoming.settings);
       }
       if (typeof incoming.token === "string") next.token = incoming.token;
       if (incoming.account && typeof incoming.account === "object") next.account = incoming.account;

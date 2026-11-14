@@ -9,6 +9,7 @@ import {
   normalizeProxyUrl,
   parseSystemProxyResult,
   proxyConfig,
+  sourceProxyConfig,
   refreshSystemProxy,
 } from "./proxy";
 
@@ -18,7 +19,6 @@ function settings(overrides: Partial<AppSettings> = {}): AppSettings {
     proxyUrl: "",
     proxyForNai: true,
     proxyForMcp: true,
-    proxyForUpdate: true,
     proxyForTranslate: true,
     apiBaseUrl: "https://api.novelai.net",
     tagServerUrl: "",
@@ -71,4 +71,15 @@ describe("automatic system proxy", () => {
     expect(normalizeProxyUrl("127.0.0.1:4567")).toBe("http://127.0.0.1:4567");
     expect(proxyConfig("nai")).toMatchObject({ proxy: false });
   });
+});
+
+it("uses endpoint-specific PAC decisions and never resolves a disabled source", async () => {
+  getSettings.mockReturnValue(settings());
+  const resolver = vi.fn(async (url: string) => url.includes("proxied") ? "PROXY 127.0.0.1:4567" : "DIRECT");
+  configureSystemProxyResolver(resolver, async () => true);
+  expect(await sourceProxyConfig(false,"https://disabled.example")).toEqual({proxy:false});
+  expect(resolver).not.toHaveBeenCalled();
+  expect(await sourceProxyConfig(true,"https://proxied.example")).toHaveProperty("httpsAgent");
+  expect(await sourceProxyConfig(true,"https://direct.example")).toEqual({proxy:false});
+  expect(resolver.mock.calls.map(call=>call[0])).toEqual(["https://proxied.example","https://direct.example"]);
 });

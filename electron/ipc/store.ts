@@ -1,3 +1,4 @@
+import { externalPromptSources, validateExternalPromptSources } from "../../src/shared/external-prompt-sources";
 import { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } from "./atomic-json-file";
 export { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } from "./atomic-json-file";
 import { DEFAULT_PROMPT_SELECTION_COLOR, DEFAULT_PROMPT_COLORS, normalizePromptColors, normalizeRgb } from "../../src/features/prompt-editor/prompt-colors";
@@ -62,6 +63,7 @@ function encryptForDisk(data: PersistedData, preserveLegacyPresets = false): Omi
   for (const key of SENSITIVE_SETTING_KEYS) {
     settings[key] = credentialVault.encode(key, settings[key]);
   }
+  clone.settings.externalPromptSources = (clone.settings.externalPromptSources ?? []).map(source => ({ ...source, apiKey: credentialVault.encode(`external:${source.id}`, source.apiKey) as string }));
   return clone;
 }
 
@@ -72,6 +74,7 @@ function decryptFromDisk(raw: Partial<PersistedData>): Partial<PersistedData> {
   if (clone.settings) {
     clone.settings = { ...clone.settings };
     const settings = clone.settings as unknown as Record<string, unknown>;
+    if (Array.isArray(clone.settings.externalPromptSources)) clone.settings.externalPromptSources = clone.settings.externalPromptSources.map(source => ({ ...source, apiKey: credentialVault.decode(`external:${source.id}`, source.apiKey) as string }));
     for (const key of SENSITIVE_SETTING_KEYS) {
       const current = settings[key];
       if (typeof current === "string") settings[key] = credentialVault.decode(key, current);
@@ -101,7 +104,6 @@ function migrateLegacyInstalledOutputForCurrentApp(data: PersistedData) {
 
 export function defaultSettings(): AppSettings {
   return {
-    hasOnboarded: false,
     language: "zh-CN",
     outputDir: defaultOutputDir(),
     wallpaperDir: path.join(app.getPath("pictures"), "NovelAI Wallpapers"),
@@ -117,9 +119,7 @@ export function defaultSettings(): AppSettings {
     proxyUrl: "",
     proxyForNai: true,
     proxyForMcp: true,
-    proxyForUpdate: true,
     proxyForTranslate: true,
-    updateSource: "github",
     theme: "mist",
     reduceMotion: false,
     fontFamily: "",
@@ -127,6 +127,7 @@ export function defaultSettings(): AppSettings {
     promptLineColors: [...DEFAULT_PROMPT_COLORS],
     promptSelectionColor: DEFAULT_PROMPT_SELECTION_COLOR,
     autoComplete: true,
+    promptDataSources: ["artist", "general", "character"],
     weightHighlight: true,
     promptRandomizer: true,
     superDrop: true,
@@ -137,15 +138,13 @@ export function defaultSettings(): AppSettings {
     loggingEnabled: true,
     keepImageMetadata: true,
     backupDir: "",
-    tagServerEnabled: false,
+    externalPromptSources: [],
     tagServerUrl: "",
     tagServerApiKey: "",
     tagServerType: "rest" as const,
     tagServerCommand: "",
     tagServerArgs: "",
     tagServerTool: "search_tags",
-    mcpForAutocomplete: true,
-    mcpForCapsule: true,
     activeHistoryGroupId: "",
     generationGroupId: "",
     modelMode: "anime" as const,
@@ -169,6 +168,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  settings.externalPromptSources = externalPromptSources(rawSettings);
   settings.wallpaperDir = typeof settings.wallpaperDir === "string" && settings.wallpaperDir.trim()
     ? settings.wallpaperDir.trim() : defaults.wallpaperDir;
   settings.presetImageDir = typeof settings.presetImageDir === "string" && settings.presetImageDir.trim()
@@ -184,7 +184,6 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   settings.language = normalizeLanguage(settings.language);
   settings.randomArtistDefaultGroups = [...new Set((Array.isArray(settings.randomArtistDefaultGroups)
     ? settings.randomArtistDefaultGroups : []).filter((group): group is string => typeof group === "string" && !!group.trim()))];
-  settings.updateSource = settings.updateSource === "gitee" ? "gitee" : "github";
   settings.stylePromptPresetGroups = Array.from(
     new Set(
       (Array.isArray(settings.stylePromptPresetGroups)
@@ -393,6 +392,8 @@ export function readStore(): PersistedData {
 // Compatibility cleanup for old stores and backup archives. Keep this list
 // explicit so optional shared settings, such as output recovery, stay intact.
 const RETIRED_SETTING_KEYS = new Set<string>([
+  "proxyForUpdate", "updateSource",
+  "tagServerEnabled", "mcpForAutocomplete", "mcpForCapsule",
   "autoBackupEnabled", "autoBackupIntervalHours", "autoBackupRetentionCount",
   "autoBackupIncludeImages", "autoBackupAssetPolicyVersion",
   "promptTemplates",
@@ -413,6 +414,8 @@ const RETIRED_SETTING_KEYS = new Set<string>([
 ]);
 
 function removeRetiredSettings(settings: AppSettings) {
+  // Upgrade the retired legacy SSE transport in stores and imported backups.
+  if ((settings.tagServerType as string) === "sse") settings.tagServerType = "http";
   const legacy = settings as AppSettings & Record<string, unknown>;
   // Legacy configuration imports must not restore retired feature settings.
   for (const key of RETIRED_SETTING_KEYS) delete legacy[key];
@@ -453,6 +456,11 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], 
   if ((PROTECTED_DIRECTORY_KEYS as readonly string[]).includes(key) && typeof value === "string") {
     assertSafeDataDirectory(value.trim(), installedAppDir());
   }
+  if (key === "externalPromptSources") {
+    const sources: unknown = value;
+    validateExternalPromptSources(sources);
+    for (const source of sources) if (source.apiKey) credentialVault.forget(`external:${source.id}`);
+  }
   const data = readStore();
   if (key in IMAGE_DIRECTORY_LABELS && typeof value === "string" && value.trim()) {
     const destination = canonicalDataPath(value.trim()).toLowerCase();
@@ -488,10 +496,6 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], 
   };
   writeStore({ ...data, settings });
   return cache!.settings[key];
-}
-
-export function completeSetup() {
-  setSetting("hasOnboarded", true);
 }
 
 export function getToken() {

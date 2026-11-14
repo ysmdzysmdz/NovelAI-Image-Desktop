@@ -1,29 +1,28 @@
+import { ExternalPromptSources } from "../features/settings/ExternalPromptSources";
 import { isNAIMediumModel } from "../shared/types";
 import { WeightStepButton } from "../features/prompt-editor/WeightStepButton";
 import { PromptColorSettings } from "../features/settings/PromptColorSettings";
 import { applyPromptColors } from "../features/prompt-editor/prompt-colors";
-import { PreviewSidebar } from "../components/PreviewSidebar";
+import { TranslationPreview } from "../components/PreviewSidebar";
 import { WorkspaceResizer } from "../components/WorkspaceResizer";
 import { TypographySettings } from "../features/settings/TypographySettings";
 import { ImageOrientationControl } from "../features/generation/ImageOrientationControl";
 import { IMAGE_SIZE_PRESETS } from "../features/generation/image-orientation";
 import { PresetImageDirectorySettings } from "../features/settings/PresetImageDirectorySettings";
-import { TagServiceUsageSettings } from "../features/settings/TagServiceUsageSettings";
 import { SettingsNavigation, SettingsPageHeader, SettingsSection, settingsSectionFromQuery, type SettingsSectionId } from "../features/settings/SettingsLayout";
 import { settingsLayoutText } from "../features/settings/settings-layout-text";
-import { CapsuleBrowser } from "../features/tags/CapsuleBrowser";
 import { applyTypography } from "../features/settings/appearance";
 import { adjacentPreviewImage, movePreviewImage } from "../shared/images/image-order";
 import {zoomImageAt, type ImageView} from '../shared/images/image-zoom';
 import { credentialIssueMessage } from "../shared/credential-status";
 import { StorageDirectoryInput } from "../components/StorageDirectoryInput";
 import { wallpaperText } from "../shared/wallpaper";
-import { SettingsTextInput, SettingsSecretInput } from "../features/settings/SettingsTextInput";
+import { SettingsTextInput } from "../features/settings/SettingsTextInput";
 import { useCommittedText } from "../components/useCommittedText";
 import { ImageSaveFeedback } from "../components/ImageSaveFeedback";
 import { ImageContextMenu } from "../components/ImageContextMenu";
 import { imageActionText } from "../shared/images/image-actions";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 // Keep Tools in deferred chunks. The hub itself is warmed with the other
@@ -37,21 +36,13 @@ const loadMetadataInspector = () => import("../features/metadata/MetadataInspect
 const OnlineGalleryPage = lazy(loadOnlineGalleryPage);
 const InpaintCanvas = lazy(loadInpaintCanvas);
 const MetadataInspector = lazy(loadMetadataInspector);
-import { useAppStore, WS_RIGHT_COLLAPSED_WIDTH } from "./store";
-import { relatedTags } from "../features/tags/related-tags";
-import { completePromptTag, insertPromptTag, fmtCount, wordAtCursor } from "../features/prompt-editor/text-utils";
-import { PromptEditor, replacePrompt } from "../features/prompt-editor/PromptEditor";
-import { insertIntoPrompt, registerPromptInsertion } from "../features/prompt-editor/prompt-insertion-target";
-import type { EditorView } from "@codemirror/view";
-import { promptAutocompletePosition } from "../features/prompt-editor/prompt-autocomplete-position";
+import { useAppStore } from "./store";
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "../features/inpaint/inpaint-brush";
 import { droppedImagePath, hasDraggedFiles } from "../shared/images/drag-drop";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
 import { BackupRestoreSettings } from "../features/settings/DataBackupSettings";
-import { TagSourceBadge } from "../components/TagSourceBadge";
 import { CONFIGURATION_PREFERENCES_RESTORED_EVENT, AITAG_CACHE_RETENTION_STORAGE_KEY } from "../shared/backup-configuration";
-import ResourceDatabaseSettings from "../features/settings/ResourceDatabaseSettings";
-import { groupPromptTagsByLine, splitPromptTags, parseWeightedTag, formatMultiplier, setTagWeightInPrompt } from "../features/prompt-editor/prompt-weight";
+import { groupPromptTagsByLine, formatMultiplier, setTagWeightInPrompt } from "../features/prompt-editor/prompt-weight";
 import {
   normalizePrompt,
   DEFAULT_NORMALIZE_OPTIONS,
@@ -72,15 +63,8 @@ import ReferencePresetManager, {
   type QuickPresetSource,
 } from "../features/presets/ReferencePresetManager";
 import { desktopUiFormat, desktopUiText, getGeneratePanelText, getLocalizedTabItems, getSettingsSectionText, getSettingsShellText, getTokenGuideText, localizedDesktopOptionLabel, SUPPORTED_APP_LANGUAGES } from "../shared/i18n";
-import {
-  CAT_COLOR,
-  CAPSULE_TAXONOMY,
-  localizedCapsuleCategoryName,
-  localizedCapsuleSubgroupName,
-  localizedCategoryLabel,
-  localizedTagLabel,
-  tagDescription,
-} from "../features/tags/prompt-data";
+import { PromptTextarea } from "../features/prompt-editor/PromptTextarea";
+import { INSPIRATION_SOURCES, promptDataSources } from "../shared/inspiration";
 import {
   APP_NAME,
   DIRECTOR_TOOLS,
@@ -110,7 +94,6 @@ import {
   type GenerateParams,
   type StylePromptPreset,
   type PreciseReferenceType,
-  type TagSuggestion,
   type TokenStatus,
 } from "../shared/types";
 import {
@@ -124,10 +107,7 @@ import {
 } from "../features/generation/nai-dimensions";
 
 const novelAiImageUrl = "https://novelai.net/image";
-const DEFAULT_HTTP_PROXY = "http://127.0.0.1:7890";
-const DEFAULT_SOCKS_PROXY = "socks5://127.0.0.1:10808";
 const appIconUrl = "./icon.png";
-const onboardingHeroUrl = "./onboarding-hero.png";
 const projectGithubUrl = "https://github.com/2786886095/novelai-image-desktop";
 const forkGithubUrl = "https://github.com/ysmdzysmdz/novelai-image-desktop";
 
@@ -142,360 +122,7 @@ function fitSizeWithinPixels(width: number, height: number, maxPixels: number) {
   };
 }
 
-// Settings section: download/manage the local Danbooru Chinese tag library. The
-// data is an optional download (GPL-3.0 source kept out of this MIT app's
-// bundle); once present, both the tag autocomplete and the inspiration capsule
-// use it. Exposed via an onChange callback so the capsule can refresh.
-function TagLibrarySettingsSection({ onChanged }: { onChanged?: () => void }) {
-  const setToast = useAppStore((state) => state.setToast);
-  const language = useAppStore((state) => state.settings?.language);
-  const [status, setStatus] = useState<{ downloaded: boolean; count: number } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const t = useCallback((key: string) => desktopUiText(language, key), [language]);
-  const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
-
-  const refresh = useCallback(() => {
-    void window.naiDesktop.danbooruStatus().then((s) => setStatus({
-      downloaded: s.bilingualDownloaded,
-      count: s.bilingualCount,
-    }));
-  }, []);
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  async function download() {
-    if (busy) return;
-    setBusy(true);
-    setToast(t("tagLibrary.downloadingToast"));
-    try {
-      const res = await window.naiDesktop.downloadDanbooru();
-      setToast(res.message);
-      if (res.ok) {
-        setStatus({ downloaded: true, count: res.count ?? 0 });
-        onChanged?.();
-      }
-    } catch (error) {
-      setToast(f("tagLibrary.downloadFailed", { message: error instanceof Error ? error.message : String(error) }));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      <label className="field">
-        <span>{t("tagLibrary.title")}</span>
-        <input
-          readOnly
-          value={
-            status?.downloaded
-              ? `${t("tagLibrary.downloaded")}${status.count ? `（${f("tagLibrary.itemCount", { count: status.count })}）` : ""}`
-              : t("tagLibrary.notDownloaded")
-          }
-        />
-      </label>
-      <p className="field-hint">
-        {t("tagLibrary.hint")}
-      </p>
-      <div className="row-actions">
-        <Button onClick={() => void download()} disabled={busy}>
-          <IconText icon={<Icon name="globe" />}>
-            {busy ? t("tagLibrary.downloading") : status?.downloaded ? t("tagLibrary.redownload") : t("tagLibrary.download")}
-          </IconText>
-        </Button>
-      </div>
-    </>
-  );
-}
-
-// Inspiration capsule taxonomy: category tabs → subgroup tabs → bilingual chips.
-// Built-in fallback used when the local library isn't downloaded.
-function CapsuleTaxonomy({ onPick, language }: { onPick: (tag: string) => void; language?: unknown }) {
-  const [catIdx, setCatIdx] = useState(0);
-  const [subIdx, setSubIdx] = useState(0);
-  const category = CAPSULE_TAXONOMY[catIdx] ?? CAPSULE_TAXONOMY[0];
-  const subgroup = category.subgroups[subIdx] ?? category.subgroups[0];
-  return (
-    <div className="capsule-tax">
-      <div className="capsule-tax-cats">
-        {CAPSULE_TAXONOMY.map((c, i) => (
-          <button
-            key={c.name}
-            type="button"
-            className={clsx("capsule-tax-cat", i === catIdx && "active")}
-            onClick={() => {
-              setCatIdx(i);
-              setSubIdx(0);
-            }}
-          >
-            {localizedCapsuleCategoryName(c.name, language)}
-          </button>
-        ))}
-      </div>
-      <div className="capsule-tax-subs">
-        {category.subgroups.map((s, i) => (
-          <button
-            key={s.name}
-            type="button"
-            className={clsx("capsule-tax-sub", i === subIdx && "active")}
-            onClick={() => setSubIdx(i)}
-          >
-            {localizedCapsuleSubgroupName(s.name, language)}
-          </button>
-        ))}
-      </div>
-      <div className="capsule-tax-chips">
-        {subgroup.tags.map((t) => (
-          <button
-            key={t.en}
-            type="button"
-            className="capsule-tax-chip"
-            onClick={() => onPick(t.en)}
-            title={`${t.en}：${t.zh}`}
-          >
-            <span className="capsule-tax-zh">{localizedTagLabel(t.en, t.zh, language)}</span>
-            <span className="capsule-tax-en">{t.en}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // CodeMirror prompt editors share the existing bilingual tag menu.
-function PromptTextarea({
-  id,
-  value,
-  onChange,
-  model,
-  enabled,
-  placeholder,
-  className,
-  capsuleTarget,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  model: string;
-  enabled: boolean;
-  placeholder?: string;
-  className?: string;
-  capsuleTarget?: string;
-  id?: string;
-}) {
-  const language = useAppStore((state) => state.settings?.language);
-  const [suggestions, setSuggestions] = useState<TagSuggestion[]>([]);
-  const [acPosition, setAcPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
-  const [activeIdx, setActiveIdx] = useState(0);
-  const composingRef = useRef(false);
-  const taRef = useRef<EditorView | null>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const requestRef = useRef(0);
-  const queryRef = useRef<{ text: string; cursor: number } | null>(null);
-  const selectionRef = useRef<{ start: number; end: number; value: string; target: string } | null>(null);
-  const rememberSelection = () => {
-    const ta = taRef.current;
-    const query = queryRef.current;
-    if (ta && query && (ta.state.doc.toString() !== query.text || ta.state.selection.main.head !== query.cursor)) clearSuggestions();
-    if (ta && capsuleTarget) selectionRef.current = {
-      start: ta.state.selection.main.from, end: ta.state.selection.main.to, value: ta.state.doc.toString(), target: capsuleTarget,
-    };
-  };
-  useEffect(() => {
-    const ta = taRef.current;
-    if (!ta || !capsuleTarget) return;
-    selectionRef.current = null;
-  }, [capsuleTarget]);
-  useEffect(() => {
-    const ta = taRef.current;
-    if (!ta || !capsuleTarget) return;
-    const host = ta.dom.parentElement!;
-    return registerPromptInsertion(host, (tag) => {
-      const saved = selectionRef.current;
-      const selection = saved?.target === capsuleTarget && saved.value === value ? saved : undefined;
-      const next = insertPromptTag(value, tag, selection);
-      replacePrompt(ta, next.value, next.cursor);
-      ta.focus();
-      clearSuggestions();
-      selectionRef.current = { start: next.cursor, end: next.cursor, value: next.value, target: capsuleTarget };
-    });
-  }, [capsuleTarget, value, onChange]);
-
-  useEffect(() => {
-    const dropdown = dropdownRef.current;
-    const selected = dropdown?.children[activeIdx] as HTMLElement | undefined;
-    if (!dropdown || !selected) return;
-    // Use layout coordinates: bounding rectangles are scaled by the app's UI
-    // zoom, whereas scrollTop/clientHeight remain in unscaled CSS pixels.
-    const top = selected.offsetTop;
-    const bottom = top + selected.offsetHeight;
-    if (top < dropdown.scrollTop) dropdown.scrollTop = top;
-    else if (bottom > dropdown.scrollTop + dropdown.clientHeight) {
-      dropdown.scrollTop = bottom - dropdown.clientHeight;
-    }
-  }, [activeIdx, suggestions]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      requestRef.current++;
-    };
-  }, []);
-
-  function clearSuggestions() {
-    queryRef.current = null;
-    requestRef.current++;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setSuggestions([]); setAcPosition(null);
-  }
-
-  useEffect(() => { clearSuggestions(); }, [enabled, model, capsuleTarget]);
-
-  useLayoutEffect(() => {
-    if (!suggestions.length) return;
-    const update = () => {
-      const ta = taRef.current;
-      if (!ta || !ta.hasFocus || !ta.dom.getClientRects().length) { clearSuggestions(); return; }
-      const rect = ta.dom.getBoundingClientRect();
-      const caret = ta.coordsAtPos(ta.state.selection.main.head);
-      if (!caret) { clearSuggestions(); return; }
-      setAcPosition(promptAutocompletePosition(rect, {
-        top: caret.top, height: caret.bottom - caret.top,
-      }, { width: window.innerWidth, height: window.innerHeight }));
-    };
-    let frame = 0;
-    const scheduleUpdate = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
-    };
-    const onScroll = (event: Event) => {
-      if (event.target instanceof Node && dropdownRef.current?.contains(event.target)) return;
-      scheduleUpdate();
-    };
-    update();
-    const observer = new ResizeObserver(scheduleUpdate);
-    if (taRef.current) observer.observe(taRef.current.dom);
-    // Selection changes include arrow keys, clicks and typing. Reposition after
-    // native caret scrolling, independently of the debounced suggestion request.
-    document.addEventListener("selectionchange", scheduleUpdate);
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", onScroll, true);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      document.removeEventListener("selectionchange", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", onScroll, true);
-    };
-  }, [suggestions, value]);
-
-  function handleChange(text: string, cursor: number) {
-    clearSuggestions();
-    onChange(text);
-    setActiveIdx(0);
-    if (!enabled || composingRef.current) {
-      clearSuggestions();
-      if (timerRef.current) clearTimeout(timerRef.current);
-      return;
-    }
-
-    const { word } = wordAtCursor(text, cursor);
-    if (word.length < 1) {
-      clearSuggestions();
-      if (timerRef.current) clearTimeout(timerRef.current);
-      return;
-    }
-
-    if (timerRef.current) clearTimeout(timerRef.current);
-    const request = requestRef.current;
-    queryRef.current = { text, cursor };
-    timerRef.current = setTimeout(async () => {
-      try {
-        const res = await window.naiDesktop.suggestTags(model, word);
-        const ta = taRef.current;
-        if (request === requestRef.current && ta && ta.hasFocus && ta.state.doc.toString() === text && ta.state.selection.main.head === cursor && !composingRef.current) setSuggestions(res.slice(0, 8));
-      } catch {
-        if (request === requestRef.current) setSuggestions([]);
-      }
-    }, 160);
-  }
-
-  function applyTag(tag: string) {
-    const ta = taRef.current;
-    if (!ta) return;
-    const cursor = ta.state.selection.main.head;
-    const completion = completePromptTag(value, cursor, tag);
-    replacePrompt(ta, completion.value, completion.cursor);
-    ta.focus();
-    clearSuggestions();
-    rememberSelection();
-  }
-
-  function handleKeyDown(e: KeyboardEvent) {
-    if (e.isComposing || composingRef.current) return;
-    if (!suggestions.length) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setActiveIdx((i) => Math.min(i + 1, suggestions.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActiveIdx((i) => Math.max(i - 1, 0)); }
-    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); applyTag(suggestions[activeIdx].tag); }
-    else if (e.key === "Escape") { clearSuggestions(); }
-  }
-
-  return (
-    <div className="prompt-ac-wrap">
-      <PromptEditor
-        id={id}
-        onReady={(view) => { taRef.current = view; }}
-        capsuleTarget={capsuleTarget}
-        onSelection={rememberSelection}
-        className={className}
-        value={value}
-        placeholder={placeholder}
-        onChange={handleChange}
-        onKeyDown={handleKeyDown}
-        onCompositionStart={() => {
-          composingRef.current = true;
-          clearSuggestions();
-          if (timerRef.current) clearTimeout(timerRef.current);
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false;
-          const view = taRef.current;
-          if (view) handleChange(view.state.doc.toString(), view.state.selection.main.head);
-        }}
-        onBlur={() => { rememberSelection(); if (timerRef.current) clearTimeout(timerRef.current); clearSuggestions(); }}
-      />
-      {suggestions.length > 0 && acPosition && (
-        <AppPortal><div
-          className="ac-dropdown ac-dropdown-portal"
-          ref={dropdownRef}
-          style={acPosition}
-        >
-          {suggestions.map((s, i) => (
-            <button
-              key={s.tag}
-              className={clsx("ac-item", s.source && "ac-item-service", i === activeIdx && "ac-active")}
-              onMouseDown={(e) => { e.preventDefault(); applyTag(s.tag); }}
-              onMouseMove={() => setActiveIdx(i)}
-            >
-              <span className="ac-dot" style={{ background: CAT_COLOR[s.category] ?? "#94a3b8" }} />
-              <span className="ac-main">
-                <span className="ac-tag">{s.tag}</span>
-                <span className="ac-desc">{tagDescription(s, language)}</span>
-              </span>
-              <span className="ac-meta">
-                <TagSourceBadge source={s.source} />
-                <span>{localizedCategoryLabel(s.category, language)}</span>
-                <span>{fmtCount(s.count)}</span>
-              </span>
-            </button>
-          ))}
-        </div></AppPortal>
-      )}
-    </div>
-  );
-}
-
 // ── Shared UI primitives ──────────────────────────────────────────────────────
 // ── Splash ────────────────────────────────────────────────────────────────────
 function SplashPage() {
@@ -981,7 +608,6 @@ function PromptTools({ promptValue, setPromptValue, positiveValue, negativeValue
 
 function CharCaptionsPanel() {
   const language = useAppStore((state) => state.settings?.language);
-  const settings = useAppStore((state) => state.settings);
   const charCaptions = useAppStore((state) => state.charCaptions);
   const params = useAppStore((state) => state.params);
   const addCharCaption = useAppStore((state) => state.addCharCaption);
@@ -1146,7 +772,6 @@ function CharCaptionsPanel() {
                   value={cc.prompt}
                   capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:character:${cc.id}:positive`}
                   model={params.model}
-                  enabled={settings?.autoComplete ?? true}
                   placeholder={t("character.placeholder")}
                   className="char-prompt"
                   onChange={(prompt) => updateCharCaption(cc.id, { prompt })}
@@ -1164,7 +789,6 @@ function CharCaptionsPanel() {
                     value={cc.negativePrompt ?? ""}
                     capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:character:${cc.id}:negative`}
                     model={params.model}
-                    enabled={settings?.autoComplete ?? true}
                     placeholder={t("character.negativePlaceholder")}
                     className="char-prompt"
                     onChange={(negativePrompt) => updateCharCaption(cc.id, { negativePrompt })}
@@ -1204,93 +828,6 @@ function CharCaptionsPanel() {
           })}
     </section>
   );
-}
-
-// ── Sidebar inspiration capsule ───────────────────────────────────────────────
-function InspirationCapsule() {
-  const settings = useAppStore((state) => state.settings);
-  const params = useAppStore((state) => state.params);
-  const activeTab = useAppStore((state) => state.activeTab);
-  const promptTab = useAppStore((state) => state.promptTab);
-  const inpaintPositivePrompt = useAppStore((state) => state.inpaintPositivePrompt);
-  const [chipQuery, setChipQuery] = useState("");
-  const generateText = getGeneratePanelText(settings?.language);
-  const effectivePositivePrompt = activeTab === "inpaint" ? inpaintPositivePrompt : params.positivePrompt;
-  const promptValue = promptTab === "positive" ? effectivePositivePrompt : params.negativePrompt;
-  function setPromptValue(value: string) {
-    const state = useAppStore.getState();
-    if (promptTab === "negative") state.setParam("negativePrompt", value);
-    else if (activeTab === "inpaint") state.setInpaintPositivePrompt(value);
-    else state.setParam("positivePrompt", value);
-  }
-  // Co-occurrence: prefer the user-installed SQLite pack and retain the small
-  // built-in table as an offline fallback until that pack is installed.
-  const fallbackRelated = useMemo(() => relatedTags(effectivePositivePrompt, 8), [effectivePositivePrompt]);
-  const [databaseRelated, setDatabaseRelated] = useState(fallbackRelated);
-  useEffect(() => {
-    setDatabaseRelated([]);
-    const sourceTags = splitPromptTags(effectivePositivePrompt)
-      .map((segment) => parseWeightedTag(segment).core)
-      .filter(Boolean);
-    if (!sourceTags.length) {
-      setDatabaseRelated([]);
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void window.naiDesktop.relatedResourceTags(sourceTags, 8).then((items) => {
-        if (cancelled) return;
-        setDatabaseRelated(items.map((item) => ({
-          tag: item.tag.replaceAll("_", " "),
-          zh: item.description || "本地相关标签",
-        })));
-      }).catch(() => {
-        if (!cancelled) setDatabaseRelated([]);
-      });
-    }, 140);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [effectivePositivePrompt]);
-  const related = databaseRelated.length > 0 ? databaseRelated : fallbackRelated;
-
-  function appendChip(tag: string) {
-    const scope = document.querySelector<HTMLElement>(".persistent-workbench-view.is-active");
-    if (!scope || !insertIntoPrompt(scope, tag)) setPromptValue(insertPromptTag(promptValue, tag).value);
-  }
-
-  return <div className="inspiration-sidebar-content">
-    <div className="prompt-chip-toolbar">
-      <input
-        className="prompt-chip-search"
-        value={chipQuery}
-        placeholder={generateText.prompt.capsuleSearchPlaceholder}
-        onChange={(e) => setChipQuery(e.target.value)}
-      />
-    </div>
-    <CapsuleBrowser query={chipQuery} onPick={appendChip} language={settings?.language}>
-      <CapsuleTaxonomy onPick={appendChip} language={settings?.language} />
-    </CapsuleBrowser>
-    {related.length > 0 && (
-      <div className="related-tags">
-        <div className="related-tags-head"><Icon name="link" /> {generateText.prompt.relatedTitle}</div>
-        <div className="prompt-chip-list">
-          {related.map((r) => (
-            <button
-              key={r.tag}
-              type="button"
-              onClick={() => appendChip(r.tag)}
-              title={`${r.tag}: ${localizedTagLabel(r.tag, r.zh, settings?.language)}`}
-            >
-              <span>{r.tag}</span>
-              <small>{localizedTagLabel(r.tag, r.zh, settings?.language)}</small>
-            </button>
-          ))}
-        </div>
-      </div>
-    )}
-  </div>;
 }
 
 function SeedModeControl() {
@@ -1461,23 +998,26 @@ function PromptAndParams({
             <label htmlFor={styleInputId}>{generateText.prompt.stylePrompt}</label>
             <PositivePromptPresetControl includeCharacters initialTab="style" variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
               onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
-            <Button title="按随机画师串工具的当前条件生成风格提示词" onClick={() => {
-              try {
-                const result = rollCurrentArtistString(useAppStore.getState().settings);
-                if (result.prompt) setParam("stylePrompt", result.prompt);
-                useAppStore.setState({ toast: artistRollNotice(result) });
-              } catch (error) { useAppStore.setState({ toast: error instanceof Error ? error.message : String(error) }); }
-            }}>🎲 Roll</Button>
-            <Button className={`stream-preview-toggle${rollBeforeGeneration ? " active" : ""}`} role="switch" aria-checked={rollBeforeGeneration}
-              onClick={() => useRandomArtistSession.setState({ rollBeforeGeneration: !rollBeforeGeneration })}>
-              每次生图roll<span className="stream-preview-state" aria-hidden="true"><i /></span>
-            </Button>
+            <span className="style-roll-actions">
+              <Button title="按随机画师串工具的当前条件生成风格提示词" onClick={() => {
+                try {
+                  const result = rollCurrentArtistString(useAppStore.getState().settings);
+                  if (result.prompt) setParam("stylePrompt", result.prompt);
+                  useAppStore.setState({ toast: artistRollNotice(result) });
+                } catch (error) { useAppStore.setState({ toast: error instanceof Error ? error.message : String(error) }); }
+              }}>🎲 Roll</Button>
+              <Button className={`stream-preview-toggle${rollBeforeGeneration ? " active" : ""}`} role="switch" aria-checked={rollBeforeGeneration}
+                onClick={() => useRandomArtistSession.setState({ rollBeforeGeneration: !rollBeforeGeneration })}>
+                每次生图roll<span className="stream-preview-state" aria-hidden="true"><i /></span>
+              </Button>
+            </span>
           </span>
-          <input
+          <PromptTextarea
             id={styleInputId}
+            className="main-style-prompt"
             value={params.stylePrompt}
             placeholder={generateText.prompt.stylePlaceholder}
-            onChange={(e) => setParam("stylePrompt", e.target.value)}
+            onChange={(value) => setParam("stylePrompt", value)}
           />
         </div>
         <div className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
@@ -1487,7 +1027,7 @@ function PromptAndParams({
             onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
           </span>
           <PromptTextarea id={positiveInputId} value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
-            onChange={(value) => { setPositivePromptValue(value); }} model={params.model} enabled={settings?.autoComplete ?? true}
+            onChange={(value) => { setPositivePromptValue(value); }} model={params.model}
             placeholder={generateText.prompt.positivePlaceholder} />
         </div>
         <PromptTools showPreset={false} promptValue={effectivePositivePrompt} setPromptValue={(value) => { setPositivePromptValue(value); }}
@@ -1496,7 +1036,7 @@ function PromptAndParams({
         {!isNAIMediumModel(params.model) && <><label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("negative")} >
           <span>{generateText.prompt.negativePrompt}</span>
           <PromptTextarea value={params.negativePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:negativePrompt`}
-            onChange={(value) => { setParam("negativePrompt", value); }} model={params.model} enabled={settings?.autoComplete ?? true}
+            onChange={(value) => { setParam("negativePrompt", value); }} model={params.model}
             placeholder={generateText.prompt.negativePlaceholder} />
         </label>
         <PromptTools showPreset={false} promptValue={params.negativePrompt} setPromptValue={(value) => { setParam("negativePrompt", value); }}
@@ -2600,7 +2140,7 @@ function DirectorPanel({ openSettings }: { openSettings: () => void }) {
         {tool === "colorize" && (
           <label className="field">
             <span>{t("director.colorizePrompt")}</span>
-            <input value={options.colorizePrompt} placeholder={t("director.colorizePlaceholder")} onChange={(e) => setOption("colorizePrompt", e.target.value)} />
+            <PromptTextarea value={options.colorizePrompt} placeholder={t("director.colorizePlaceholder")} onChange={(value) => setOption("colorizePrompt", value)} />
           </label>
         )}
         {tool === "emotion" && (
@@ -3194,15 +2734,12 @@ function ImageCanvas() {
   );
 }
 
-type ProxyPreset = AppSettings["proxyMode"];
+type ProxyPreset = "auto" | "custom" | "direct";
 
 function proxyPresetFor(mode: AppSettings["proxyMode"], value: string): ProxyPreset {
-  if (["auto", "direct", "http", "socks", "custom"].includes(mode)) return mode;
-  const normalized = value.trim().toLowerCase().replace(/\/$/, "");
-  if (!normalized) return "direct";
-  if (normalized === DEFAULT_HTTP_PROXY) return "http";
-  if (normalized === DEFAULT_SOCKS_PROXY) return "socks";
-  return "custom";
+  if (mode === "auto" || mode === "direct") return mode;
+  if (mode === "http" || mode === "socks" || mode === "custom") return "custom";
+  return value.trim() ? "custom" : "direct";
 }
 
 function ProxyPresetControl({ mode, value, onChange }: {
@@ -3228,7 +2765,7 @@ function ProxyPresetControl({ mode, value, onChange }: {
     const request = ++presetRequest.current;
     presetPending.current = true;
     setPreset(next);
-    const nextValue = next === "http" ? DEFAULT_HTTP_PROXY : next === "socks" ? DEFAULT_SOCKS_PROXY : next === "custom" ? customValue : "";
+    const nextValue = next === "custom" ? customValue : "";
     try {
       await onChange(next, nextValue);
     } catch (reason) {
@@ -3244,10 +2781,8 @@ function ProxyPresetControl({ mode, value, onChange }: {
         <span>{t("proxy.label")}</span>
         <SelectMenuCompat value={preset} onChange={(event) => void selectPreset(event.target.value as ProxyPreset)}>
           <option value="auto">{t("proxy.auto")}</option>
-          <option value="http">{t("proxy.http")}</option>
-          <option value="direct">{t("proxy.direct")}</option>
-          <option value="socks">{t("proxy.socks")}</option>
           <option value="custom">{t("proxy.custom")}</option>
+          <option value="direct">{t("proxy.direct")}</option>
         </SelectMenuCompat>
       </label>
       {preset === "custom" && (
@@ -3592,15 +3127,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   const account = useAppStore((state) => state.account);
   const refreshAccount = useAppStore((state) => state.refreshAccount);
   const refreshSettings = useAppStore((state) => state.refreshSettings);
-  const setShowOnboarding = useAppStore((state) => state.setShowOnboarding);
   const [token, setToken] = useState("");
   const [status, setStatus] = useState<TokenStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const [showTokenGuide, setShowTokenGuide] = useState(false);
-  const [tagTestQuery, setTagTestQuery] = useState("");
-  const [tagTestMessage, setTagTestMessage] = useState("");
-  const [tagTestTags, setTagTestTags] = useState<TagSuggestion[]>([]);
-  const [tagTesting, setTagTesting] = useState(false);
   const [aitagCacheStats, setAitagCacheStats] = useState({ bytes: 0, files: 0 });
   const [aitagCacheBusy, setAitagCacheBusy] = useState(false);
   const proxySaveQueue = useRef<Promise<void>>(Promise.resolve());
@@ -3672,15 +3202,6 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
     ? `${(aitagCacheStats.bytes / 1024).toFixed(1)} KB`
     : `${(aitagCacheStats.bytes / (1024 * 1024)).toFixed(1)} MB`;
 
-  async function detectTagServer() {
-    setTagTesting(true);
-    setTagTestMessage(t("settings.detectTagToast"));
-    setTagTestTags([]);
-    const result = await window.naiDesktop.testTagServer(tagTestQuery);
-    setTagTesting(false);
-    setTagTestMessage(result.message);
-    setTagTestTags(result.tags.slice(0, 12));
-  }
 
   const settingsShellText = getSettingsShellText(settings.language);
   const settingsSectionText = getSettingsSectionText(settings.language);
@@ -3797,9 +3318,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                       <legend className="proxy-scope-title">{t("settings.proxyScopeTitle")}</legend>
                       {([
                         ["proxyForNai", t("settings.proxyForNai")],
-                        ["proxyForMcp", t("settings.proxyForMcp")],
                         ["proxyForTranslate", t("settings.proxyForTranslate")],
-                        ["proxyForUpdate", t("settings.proxyForUpdate")],
                       ] as [keyof AppSettings, string][]).map(([key, label]) => (
                         <label className="checkbox-line" key={key}>
                           <input
@@ -3840,6 +3359,19 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                     </div>
                     <div className="settings-span-12 settings-directory-group">
                       <label className="field">
+                        <span>{wallpaperText(language).directory}</span>
+                        <StorageDirectoryInput settingKey="wallpaperDir" value={settings.wallpaperDir} />
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={selectWallpaperDirectory}><IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText></Button>
+                        <Button onClick={() => void window.naiDesktop.openWallpaperDir().catch(error => useAppStore.getState().setToast(String(error)))}>
+                          <IconText icon="↗">{wallpaperText(language).open}</IconText>
+                        </Button>
+                      </div>
+                      <p className="storage-directory-description">{wallpaperText(language).description}</p>
+                    </div>
+                    <div className="settings-span-12 settings-directory-group">
+                      <label className="field">
                         <span>{t("settings.galleryDownloadDir")}</span>
                         <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />
                       </label>
@@ -3851,19 +3383,6 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                           <IconText icon="↗">{t("settings.openGalleryDownloadDir")}</IconText>
                         </Button>
                       </div>
-                    </div>
-                    <div className="settings-span-12 settings-directory-group">
-                      <label className="field">
-                        <span>{wallpaperText(language).directory}</span>
-                        <StorageDirectoryInput settingKey="wallpaperDir" value={settings.wallpaperDir} />
-                      </label>
-                      <div className="row-actions">
-                        <Button onClick={selectWallpaperDirectory}><IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText></Button>
-                        <Button onClick={() => void window.naiDesktop.openWallpaperDir().catch(error => useAppStore.getState().setToast(String(error)))}>
-                          <IconText icon="↗">{wallpaperText(language).open}</IconText>
-                        </Button>
-                      </div>
-                      <p className="storage-directory-description">{wallpaperText(language).description}</p>
                     </div>
                     <div className="settings-span-12">
                       <Toggle
@@ -3881,7 +3400,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                         placeholder="{date}_{seq}_{model}"
                       />
                       <small className="settings-hint">
-                        {f("settings.imageNameHint", { placeholders: "{date} {time} {seq} {seed} {model} {type} {ts}" })}
+                        {f("settings.imageNameHint", { placeholders: t("settings.imageNamePlaceholders") })}
                       </small>
                     </label>
                   </SettingsSection>
@@ -3913,20 +3432,6 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                         loggingEnabled={settings.loggingEnabled ?? true}
                         refreshSettings={refreshSettings}
                       />
-                    </div>
-                  </SettingsSection>
-                  <SettingsSection number={3} title={layoutText.groups.resources}>
-                    <div className="settings-span-12"><ResourceDatabaseSettings language={settings.language} /></div>
-                    <div className="settings-span-12 settings-tag-library"><TagLibrarySettingsSection /></div>
-                    <div className="row-actions settings-span-12">
-                      <Button
-                        onClick={() => {
-                          onClose();
-                          setShowOnboarding(true);
-                        }}
-                      >
-                        <IconText icon="❔">{t("settings.onboarding")}</IconText>
-                      </Button>
                     </div>
                   </SettingsSection>
                 </div>
@@ -4065,85 +3570,15 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                 <div className="settings-form">
                   <SettingsSection number={1} title={layoutText.groups.behavior}>
                     <div className="toggle-list settings-span-12">
-                      <Toggle checked={settings.autoComplete} onChange={(v) => void update("autoComplete", v)} label={t("settings.autoComplete")} description={t("settings.autoCompleteDesc")} />
+                      {INSPIRATION_SOURCES.map(source => <Toggle key={source}
+                        checked={promptDataSources(settings.promptDataSources).includes(source)}
+                        onChange={checked => void update("promptDataSources", INSPIRATION_SOURCES.filter(item =>
+                          item === source ? checked : promptDataSources(settings.promptDataSources).includes(item)))}
+                        label={`${source}-done.csv`} description={t(`inspiration.${source}`)} />)}
                     </div>
                   </SettingsSection>
-                  <SettingsSection number={2} title={layoutText.groups.service}>
-                      <div className="settings-span-12"><TagServiceUsageSettings settings={settings} update={update} /></div>
-                  </SettingsSection>
-                  <SettingsSection number={3} title={layoutText.groups.connection}>
-                    <div className="tag-server-card settings-span-12">
-                      <label className="field">
-                        <span>{t("settings.tagServerType")}</span>
-                        <SelectMenuCompat value={settings.tagServerType} onChange={(e) => void update("tagServerType", e.target.value as AppSettings["tagServerType"])}>
-                          <option value="rest">{t("settings.transportRest")}</option>
-                          <option value="http">{t("settings.transportHttp")}</option>
-                          <option value="sse">{t("settings.transportSse")}</option>
-                          <option value="stdio">{t("settings.transportStdio")}</option>
-                        </SelectMenuCompat>
-                      </label>
-                      {settings.tagServerType === "stdio" ? (
-                        <>
-                          <label className="field">
-                            <span>{t("settings.command")}</span>
-                            <SettingsTextInput
-                              settingKey="tagServerCommand"
-                              value={settings.tagServerCommand}
-                              placeholder={t("settings.commandPlaceholder")}
-                            />
-                          </label>
-                          <label className="field">
-                            <span>{t("settings.args")}</span>
-                            <SettingsTextInput
-                              settingKey="tagServerArgs"
-                              value={settings.tagServerArgs}
-                              placeholder={t("settings.argsPlaceholder")}
-                            />
-                          </label>
-                        </>
-                      ) : (
-                        <>
-                          <label className="field">
-                            <span>{settings.tagServerType === "rest" ? t("settings.serviceUrl") : t("settings.mcpUrl")}</span>
-                            <SettingsTextInput
-                              settingKey="tagServerUrl"
-                              value={settings.tagServerUrl}
-                              placeholder={settings.tagServerType === "rest" ? t("settings.serviceUrlPlaceholder") : t("settings.mcpUrlPlaceholder")}
-                            />
-                          </label>
-                          <SettingsSecretInput
-                            settingKey="tagServerApiKey"
-                            label={t("settings.serviceKey")}
-                            value={settings.tagServerApiKey}
-                            placeholder={t("settings.serviceKeyPlaceholder")}
-                            showLabel={t("settings.showKey")}
-                            hideLabel={t("settings.hideKey")}
-                          />
-                        </>
-                      )}
-                      {settings.tagServerType !== "rest" && (
-                        <label className="field">
-                          <span>{t("settings.mcpTool")}</span>
-                          <SettingsTextInput
-                            settingKey="tagServerTool"
-                            value={settings.tagServerTool}
-                            placeholder="search_tags"
-                          />
-                        </label>
-                      )}
-                      <div className="history-group-create">
-                        <input value={tagTestQuery} onChange={(e) => setTagTestQuery(e.target.value)} placeholder={t("settings.testSearchPlaceholder")} />
-                        <button type="button" onClick={() => void detectTagServer()} disabled={tagTesting}>
-                          {tagTesting ? t("settings.testing") : t("settings.test")}
-                        </button>
-                      </div>
-                      {tagTestMessage && (
-                        <div className={clsx("status-box", tagTestTags.length > 0 ? "ok" : "bad")}>
-                          <strong>{tagTestMessage}</strong>
-                          {tagTestTags.length > 0 && <small>{tagTestTags.map((tag) => tag.tag).join(", ")}</small>}
-                        </div>
-                      )}
-                    </div>
+                  <SettingsSection number={2} title={layoutText.groups.connection}>
+                    <ExternalPromptSources />
                   </SettingsSection>
                 </div>
               )}
@@ -4156,208 +3591,6 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
             </Button>
           </footer>
         </div>
-      </div>
-      {showTokenGuide && <TokenGuideModal onClose={() => setShowTokenGuide(false)} />}
-    </AppPortal>
-  );
-}
-
-// ── Onboarding wizard ─────────────────────────────────────────────────────────
-function OnboardingWizard() {
-  const [step, setStep] = useState(0);
-  const [token, setToken] = useState("");
-  const [tokenStatus, setTokenStatus] = useState<TokenStatus | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [showTokenGuide, setShowTokenGuide] = useState(false);
-  const [onboardingProxyMode, setOnboardingProxyMode] = useState<AppSettings["proxyMode"]>("auto");
-  const [onboardingProxyUrl, setOnboardingProxyUrl] = useState("");
-  const proxySaveQueue = useRef<Promise<void>>(Promise.resolve());
-  const settings = useAppStore((state) => state.settings);
-  const load = useAppStore((state) => state.load);
-  const setShowOnboarding = useAppStore((state) => state.setShowOnboarding);
-  const refreshSettings = useAppStore((state) => state.refreshSettings);
-  const refreshAccount = useAppStore((state) => state.refreshAccount);
-  const account = useAppStore((state) => state.account);
-  const language = settings?.language;
-  const t = useCallback((key: string) => desktopUiText(language, key), [language]);
-  const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
-  const cards = [
-    { badge: t("onboarding.card0.badge"), title: t("onboarding.card0.title"), desc: t("onboarding.card0.desc") },
-    { badge: t("onboarding.card1.badge"), title: t("onboarding.card1.title"), desc: t("onboarding.card1.desc") },
-    { badge: t("onboarding.card2.badge"), title: t("onboarding.card2.title"), desc: t("onboarding.card2.desc") },
-    { badge: t("onboarding.card4.badge"), title: t("onboarding.card4.title"), desc: t("onboarding.card4.desc") },
-    { badge: t("onboarding.card5.badge"), title: t("onboarding.card5.title"), desc: t("onboarding.card5.desc") },
-    { badge: t("onboarding.card6.badge"), title: t("onboarding.card6.title"), desc: t("onboarding.card6.desc") },
-    { badge: t("onboarding.card7.badge"), title: t("onboarding.card7.title"), desc: t("onboarding.card7.desc") },
-  ];
-  useEffect(() => {
-    if (settings) {
-      setOnboardingProxyMode(settings.proxyMode);
-      setOnboardingProxyUrl(settings.proxyUrl);
-    }
-  }, [settings?.proxyMode, settings?.proxyUrl]);
-  const finish = async () => {
-    await window.naiDesktop.completeSetup();
-    await load();
-    setShowOnboarding(false);
-  };
-  const verify = async () => {
-    setChecking(true);
-    const result = await window.naiDesktop.verifyToken(token);
-    setTokenStatus(result);
-    setChecking(false);
-    await refreshAccount();
-  };
-
-  return (
-    <AppPortal>
-      <div className="modal-backdrop onboarding-backdrop">
-      <div className="onboarding">
-        <div className="onboarding-top">
-          <div className="dots">
-            {cards.map((_, index) => (
-              <span key={index} className={clsx(index === step && "active")} />
-            ))}
-          </div>
-          <button onClick={finish}>{t("onboarding.skip")}</button>
-        </div>
-        <div className="onboarding-body">
-          <aside className="onboarding-card">
-            <div className="card-head">
-              <strong>{APP_NAME}</strong>
-              <span>{f("onboarding.step", { current: step + 1, total: cards.length })}</span>
-            </div>
-            <div className="onboarding-hero-asset">
-              <img src={onboardingHeroUrl} alt="" />
-            </div>
-            <div className="card-foot">ⓘ {cards[step].badge}</div>
-          </aside>
-          <section className="onboarding-content">
-            <h2>{cards[step].title}</h2>
-            <p>{cards[step].desc}</p>
-            {step === 0 && (
-              <div className="settings-form">
-                <div className="intro-grid">
-                  <div><strong>{t("onboarding.text2imgTitle")}</strong><span>{t("onboarding.text2imgDesc")}</span></div>
-                  <div><strong>{t("onboarding.redrawTitle")}</strong><span>{t("onboarding.redrawDesc")}</span></div>
-                  <div><strong>{t("onboarding.directorTitle")}</strong><span>{t("onboarding.directorDesc")}</span></div>
-                  <div><strong>{t("onboarding.tagsTitle")}</strong><span>{t("onboarding.tagsDesc")}</span></div>
-                </div>
-                <div className="row-actions">
-                  <Button onClick={() => window.naiDesktop.openExternal("https://github.com/2786886095/novelai-image-desktop")}>
-                    <IconText icon="↗">{t("onboarding.github")}</IconText>
-                  </Button>
-                </div>
-                <label className="field wide">
-                  <span>{t("onboarding.language")}</span>
-                  <SelectMenuCompat defaultValue={settings?.language ?? "zh-CN"} onChange={(e) => window.naiDesktop.setSetting("language", e.target.value as AppSettings["language"])}>
-                    {SUPPORTED_APP_LANGUAGES.map((language) => (
-                      <option value={language.code} key={language.code}>
-                        {language.menuLabel}
-                      </option>
-                    ))}
-                  </SelectMenuCompat>
-                </label>
-              </div>
-            )}
-            {step === 1 && (
-              <div className="onboarding-proxy">
-                <div className="onboarding-network-warning">
-                  {t("onboarding.networkWarning")}
-                </div>
-                <ProxyPresetControl
-                  mode={onboardingProxyMode}
-                  value={onboardingProxyUrl}
-                  onChange={(mode, value) => {
-                    setOnboardingProxyMode(mode);
-                    setOnboardingProxyUrl(value);
-                    const pending = proxySaveQueue.current.catch(() => undefined).then(async () => {
-                      await window.naiDesktop.setSetting("proxyMode", mode);
-                      await window.naiDesktop.setSetting("proxyUrl", value);
-                    });
-                    proxySaveQueue.current = pending;
-                    return pending;
-                  }}
-                />
-              </div>
-            )}
-            {step === 2 && (
-              <div className="settings-form">
-                {account.hasToken && !tokenStatus && (
-                  <div className="status-box ok">{t("onboarding.tokenConfigured")}</div>
-                )}
-                <SecretInput
-                  className="wide"
-                  label={t("settings.apiTokenLabel")}
-                  value={token}
-                  placeholder={account.hasToken ? t("onboarding.tokenKeep") : t("settings.apiTokenPlaceholder")}
-                  onChange={(e) => setToken(e.target.value)}
-                  showLabel={t("settings.showKey")}
-                  hideLabel={t("settings.hideKey")}
-                />
-                <div className="row-actions">
-                  <Button variant="primary" onClick={verify} disabled={checking}>
-                    {checking ? <IconText icon="…">{t("settings.verifying")}</IconText> : <IconText icon="✓">{t("onboarding.verifySave")}</IconText>}
-                  </Button>
-                  <Button onClick={() => setShowTokenGuide(true)}>
-                    <IconText icon="❔">{t("settings.tokenGuide")}</IconText>
-                  </Button>
-                </div>
-                {tokenStatus && <div className={clsx("status-box", tokenStatus.valid ? "ok" : "bad")}>{tokenStatus.message}</div>}
-              </div>
-            )}
-            {step === 3 && (
-              <div className="settings-form">
-                <label className="field wide">
-                  <span>{t("onboarding.currentOutputDir")}</span>
-                  <input readOnly value={settings?.outputDir ?? ""} />
-                </label>
-                <Button
-                  onClick={async () => {
-                    try {
-                      const selected = await window.naiDesktop.selectOutputDir();
-                      if (selected) { await refreshSettings(); setShowOnboarding(true); }
-                    } catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
-                  }}
-                >
-                  <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
-                </Button>
-                <Toggle
-                  checked={settings?.keepImageMetadata ?? true}
-                  onChange={(v) =>
-                    void (async () => {
-                      await window.naiDesktop.setSetting("keepImageMetadata", v);
-                      await load();
-                    })()
-                  }
-                  label={t("settings.keepMetadata")}
-                  description={t("settings.keepMetadataDesc")}
-                />
-              </div>
-            )}
-            {step === 4 && (
-              <div className="settings-form">
-                <TagLibrarySettingsSection />
-              </div>
-            )}
-            {step === 5 && (
-              <div className="intro-grid">
-                <div><strong>{t("onboarding.leftTitle")}</strong><span>{t("onboarding.leftDesc")}</span></div>
-                <div><strong>{t("onboarding.centerTitle")}</strong><span>{t("onboarding.centerDesc")}</span></div>
-                <div><strong>{t("onboarding.rightTitle")}</strong><span>{t("onboarding.rightDesc")}</span></div>
-                <div><strong>{t("onboarding.completeTitle")}</strong><span>{t("onboarding.completeDesc")}</span></div>
-              </div>
-            )}
-            {step === 6 && <div className="done-mark"><Icon name="check" /></div>}
-          </section>
-        </div>
-        <div className="onboarding-footer">
-          <Button disabled={step === 0} onClick={() => setStep((v) => Math.max(0, v - 1))}>{t("onboarding.prev")}</Button>
-          {step < cards.length - 1
-            ? <Button variant="primary" onClick={() => setStep((v) => Math.min(cards.length - 1, v + 1))}>{t("onboarding.next")}</Button>
-            : <Button variant="primary" onClick={finish}>{t("onboarding.start")}</Button>}
-        </div>
-      </div>
       </div>
       {showTokenGuide && <TokenGuideModal onClose={() => setShowTokenGuide(false)} />}
     </AppPortal>
@@ -4504,7 +3737,6 @@ function PersistentCanvasSurface({
 function MainPage() {
   const showSettings = useAppStore((state) => state.showSettings);
   const setShowSettings = useAppStore((state) => state.setShowSettings);
-  const showOnboarding = useAppStore((state) => state.showOnboarding);
   const statusText = useAppStore((state) => state.statusText);
   const toast = useAppStore((state) => state.toast);
   const clearToast = useAppStore((state) => state.clearToast);
@@ -4513,8 +3745,6 @@ function MainPage() {
   const language = settings?.language;
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const wsLeftWidth = useAppStore((state) => state.wsLeftWidth);
-  const wsRightWidth = useAppStore((state) => state.wsRightWidth);
-  const wsRightCollapsed = useAppStore((state) => state.wsRightCollapsed);
   const uiCaptureParams = useMemo(() => new URLSearchParams(window.location.search), []);
   // Final render-boundary guard: even if a future IPC path forgets to sanitize
   // an upstream HTML error page, it can never expand across the application.
@@ -4532,7 +3762,6 @@ function MainPage() {
 
   useEffect(() => {
     const captureSurface = uiCaptureParams.get("uiCapture");
-    if (captureSurface) useAppStore.getState().setShowOnboarding(false);
     if (captureSurface === "opusUsage" || captureSurface === "opusInline") {
       useAppStore.setState({
         account: {
@@ -4549,8 +3778,7 @@ function MainPage() {
       useAppStore.getState().setActiveTab(captureSurface);
     } else if (captureSurface === "aitag") {
       useAppStore.getState().setActiveTab("onlineGallery");
-    } else if (captureSurface === "artistStringDraw") {
-      useAppStore.getState().setActiveTab("tools");
+
     } else if (captureSurface === "settings") {
       useAppStore.getState().setShowSettings(true);
     }
@@ -4593,16 +3821,17 @@ function MainPage() {
       <AppTabBar />
       <div
         className="workspace"
-        style={{ "--ws-left": `${wsLeftWidth}px`, "--ws-right": `${wsRightCollapsed ? WS_RIGHT_COLLAPSED_WIDTH : wsRightWidth}px` } as CSSProperties}
+        style={{ "--ws-left": `${wsLeftWidth}px` } as CSSProperties}
       >
         <PersistentTabView
           active={workbenchActive}
           scope={`tab:${activeTab}`}
           resetKey={activeTab}
-          className={clsx("persistent-workbench-view", wsRightCollapsed && "is-right-collapsed")}
+          className="persistent-workbench-view"
         >
           <LeftPanel openSettings={() => setShowSettings(true)} />
           <WorkspaceResizer edge="left" />
+          <TranslationPreview>
           <div className="preview-with-strip">
           <div className="persistent-canvas-host">
             <PersistentCanvasSurface active={activeTab !== "inpaint"}>
@@ -4616,8 +3845,7 @@ function MainPage() {
           </div>
           <OutputImageStrip />
           </div>
-          <WorkspaceResizer edge="right" />
-          <PreviewSidebar collapsed={wsRightCollapsed}><InspirationCapsule /></PreviewSidebar>
+          </TranslationPreview>
         </PersistentTabView>
         <PersistentTabView active={activeTab === "tools"} scope="tab:tools">
           <Suspense fallback={<div className="lazy-tool-loading">{t("tool.loadingTools")}</div>}>
@@ -4641,7 +3869,6 @@ function MainPage() {
       <footer className="status-bar">
         <span className="status-bar-message" title={displayStatusText}>{displayStatusText}</span>
       </footer>
-      {showOnboarding && <OnboardingWizard />}
       <ImageSaveFeedback language={language} />
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
       {displayToast && (

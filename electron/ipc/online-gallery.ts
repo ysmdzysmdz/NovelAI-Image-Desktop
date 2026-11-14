@@ -265,13 +265,13 @@ async function fetchDonmai(request: OnlineGallerySearchRequest): Promise<OnlineG
         params: { tags, limit: targetPageSize, page: targetPage },
         timeout: REQUEST_TIMEOUT,
         headers: headers(base),
-        ...proxyConfig("update"),
+        ...proxyConfig("resources"),
       }),
       axios.get(`${base}/counts/posts.json`, {
         params: { tags },
         timeout: REQUEST_TIMEOUT,
         headers: headers(base),
-        ...proxyConfig("update"),
+        ...proxyConfig("resources"),
       }).catch(() => null),
     ]);
     const raw = Array.isArray(response.data) ? response.data : [];
@@ -312,7 +312,7 @@ async function fetchGelbooru(request: OnlineGallerySearchRequest): Promise<Onlin
       },
       timeout: REQUEST_TIMEOUT,
       headers: headers("https://gelbooru.com/"),
-      ...proxyConfig("update"),
+      ...proxyConfig("resources"),
     });
     const raw = normalizeGelbooruPosts(response.data);
     const items = raw.map(parseGelbooruPost).filter((item) => item.id && item.cover.previewUrl);
@@ -357,7 +357,7 @@ async function fetchJson(value: string, referer: string): Promise<unknown> {
   const response = await quickGet(value, {
     timeout: REQUEST_TIMEOUT,
     headers: headers(referer),
-    ...proxyConfig("update"),
+    ...proxyConfig("resources"),
   });
   return response.data as unknown;
 }
@@ -469,7 +469,7 @@ async function loadQuickCodex(catalog: QuickTagCatalog, id: string): Promise<Qui
       maxContentLength: 32 * 1024 * 1024,
       maxBodyLength: 32 * 1024 * 1024,
       headers: headers(catalog.siteBaseUrl),
-      ...proxyConfig("update"),
+      ...proxyConfig("resources"),
     });
     const bytes = Buffer.from(response.data);
     const manifestEntry = meta.dataUrl ? undefined : catalog.manifestFiles[canonicalPath];
@@ -619,7 +619,7 @@ async function fetchDonmaiDetail(request: OnlineGalleryDetailRequest): Promise<O
   const response = await axios.get(`${base}/posts/${request.id}.json`, {
     timeout: REQUEST_TIMEOUT,
     headers: headers(base),
-    ...proxyConfig("update"),
+    ...proxyConfig("resources"),
   });
   const item = parseDonmaiPost(response.data, source);
   return { item, media: [item.cover], prompt: item.prompt, negativePrompt: "", note: "", categoryPath: [], metadata: record(response.data) };
@@ -640,7 +640,7 @@ async function fetchGelbooruDetail(request: OnlineGalleryDetailRequest): Promise
     },
     timeout: REQUEST_TIMEOUT,
     headers: headers("https://gelbooru.com/"),
-    ...proxyConfig("update"),
+    ...proxyConfig("resources"),
   });
   const raw = normalizeGelbooruPosts(response.data)[0];
   if (!raw) throw new Error("Gelbooru post was not found");
@@ -774,7 +774,7 @@ export async function downloadOnlineGalleryImages(raw: unknown): Promise<OnlineG
         timeout: 120_000,
         maxContentLength: MAX_GALLERY_IMAGE_BYTES,
         headers: galleryImageHeaders(source),
-        ...proxyConfig("update"),
+        ...proxyConfig("resources"),
       });
       const bytes = Buffer.from(response.data);
       const extension = validateGalleryImage(bytes, String(response.headers?.["content-type"] ?? ""));

@@ -319,8 +319,6 @@
 .settings-grid-modal .prompt-color-settings > strong { display: none; }
 .settings-grid-modal .prompt-color-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .settings-grid-modal .prompt-color-swatch { border-radius: 4px; }
-.settings-grid-modal .tag-service-controls { gap: 12px; }
-.settings-grid-modal .tag-service-usage { margin: 0; padding: 0; border: 0; gap: 8px; }
 .settings-grid-modal .tag-server-card {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

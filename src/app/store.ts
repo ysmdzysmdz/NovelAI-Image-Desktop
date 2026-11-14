@@ -4,7 +4,7 @@ import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice } fro
 import type { MetadataRestoreOptions } from "../features/metadata/metadata-selection";
 import {normalizeCharacterCaptions} from '../features/presets/character-presets';
 import { create } from "zustand";
-import type { AccountSummary, AnlasQuoteRequest, AnlasQuoteResult, AppLanguage, AppSettings, AugmentOptions, CharCaption, CharCaptionItem, DirectorTool, GenerateExtras, GenerateParams, GenerateResult, GenerationPreviewEvent, HistoryGroup, HistoryItem, I2IParams, ImageToImageSizeMode, ImportedParams, InpaintBrushShape, LastGenerationState, NAIInpaintModel, UpdateInfo, UpdateProgressEvent, UpscaleScale, VibeTransferImage, PreciseReferenceImage, WorkingImage } from "../shared/types";
+import type { AccountSummary, AnlasQuoteRequest, AnlasQuoteResult, AppLanguage, AppSettings, AugmentOptions, CharCaption, CharCaptionItem, DirectorTool, GenerateExtras, GenerateParams, GenerateResult, GenerationPreviewEvent, HistoryGroup, HistoryItem, I2IParams, ImageToImageSizeMode, ImportedParams, InpaintBrushShape, LastGenerationState, NAIInpaintModel, UpscaleScale, VibeTransferImage, PreciseReferenceImage, WorkingImage } from "../shared/types";
 import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS, DIRECTOR_TOOLS, EMOTION_OPTIONS, isNAIV5Model, maxNAICharacterPrompts, NAI_INPAINT_MODELS, normalizeGenerateParams, seedForBatch } from "../shared/types";
 import { normalizeAppLanguage } from "../shared/i18n";
 import { expandWildcards } from "../features/prompt-editor/wildcards";
@@ -52,7 +52,6 @@ const storeIpcListenerRegistryKey = "__langbaiNovelAiStoreIpcListeners";
 type StoreIpcListenerRegistry = {
   owner: object;
   removeGenerationPreview?: () => void;
-  removeUpdateEvent?: () => void;
 };
 
 function readWsWidth(key: string, fallback: number): number {
@@ -332,7 +331,6 @@ interface AppState {
   // Set only when a critical boot read (settings) fails outright — lets the
   // splash screen show a retry instead of spinning forever with no feedback.
   bootError: string | null;
-  showOnboarding: boolean;
   showSettings: boolean;
   activeTab: ActiveTab;
   promptTab: PromptTab;
@@ -414,12 +412,9 @@ interface AppState {
   statusText: string;
   lastError: string;
   toast: string;
-  updateInfo: UpdateInfo | null;
   isPortable: boolean;
-  updateProgress: UpdateProgressEvent | null;
 
   load: () => Promise<void>;
-  setShowOnboarding: (value: boolean) => void;
   setShowSettings: (value: boolean) => void;
   setActiveTab: (tab: ActiveTab) => void;
   setActiveCanvasSurface: (surface: CanvasSurface) => void;
@@ -434,10 +429,6 @@ interface AppState {
     captions: CharCaptionItem[],
     options?: MetadataRestoreOptions,
   ) => void;
-  checkUpdate: () => Promise<void>;
-  dismissUpdate: () => void;
-  downloadUpdate: () => Promise<void>;
-  installUpdate: () => void;
   setSelectedDate: (date: string) => Promise<void>;
   setSelectedGroupId: (groupId: string) => Promise<void>;
   setGenerationGroupId: (groupId: string) => Promise<void>;
@@ -963,7 +954,6 @@ function persistGenerationState(get: () => AppState) {
 export const useAppStore = create<AppState>((set, get) => ({
   bootDone: false,
   bootError: null,
-  showOnboarding: false,
   showSettings: false,
   activeTab: "generate",
   promptTab: "positive",
@@ -1031,16 +1021,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   statusText: storeText(null, "status.ready"),
   lastError: "",
   toast: "",
-  updateInfo: null,
   isPortable: false,
-  updateProgress: null,
 
   async load() {
     const listenerHost = window as typeof window & Record<string, unknown>;
     const listenerRegistry = listenerHost[storeIpcListenerRegistryKey] as StoreIpcListenerRegistry | undefined;
     if (listenerRegistry?.owner !== storeIpcListenerOwner) {
       listenerRegistry?.removeGenerationPreview?.();
-      listenerRegistry?.removeUpdateEvent?.();
       const removeGenerationPreview = window.naiDesktop.onGenerationPreview((event) => {
         const state = get();
         if (
@@ -1053,11 +1040,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           });
         }
       });
-      const removeUpdateEvent = window.naiDesktop.onUpdateEvent((event) => set({ updateProgress: event }));
       listenerHost[storeIpcListenerRegistryKey] = {
         owner: storeIpcListenerOwner,
         removeGenerationPreview: typeof removeGenerationPreview === "function" ? removeGenerationPreview : undefined,
-        removeUpdateEvent: typeof removeUpdateEvent === "function" ? removeUpdateEvent : undefined,
       } satisfies StoreIpcListenerRegistry;
     }
 
@@ -1077,15 +1062,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     // network drive) without blocking boot — a single Promise.all would let
     // any one rejection permanently strand the splash screen with bootDone
     // never set. Each gets a safe default instead.
-    const [accountResult, firstRunResult, datesResult, groupsResult, portableResult] = await Promise.allSettled([
+    const [accountResult, datesResult, groupsResult, portableResult] = await Promise.allSettled([
       window.naiDesktop.accountCached(),
-      window.naiDesktop.isFirstRun(),
       window.naiDesktop.getHistoryDates(),
       window.naiDesktop.getHistoryGroups(),
       window.naiDesktop.isPortable(),
     ]);
     const account: AccountSummary = accountResult.status === "fulfilled" ? accountResult.value : { hasToken: false };
-    const firstRun = firstRunResult.status === "fulfilled" ? firstRunResult.value : false;
     const dates = datesResult.status === "fulfilled" ? datesResult.value : [];
     const groups = groupsResult.status === "fulfilled" ? groupsResult.value : [];
     const isPortable = portableResult.status === "fulfilled" ? portableResult.value : false;
@@ -1138,10 +1121,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       bootDone: true,
       settings,
       account,
-      // Never let a refresh-triggered load() (e.g. the onboarding output-dir
-      // step toggling a setting) close an onboarding wizard that's open: keep
-      // it visible if it already is, otherwise drive it from firstRun.
-      showOnboarding: firstRun || get().showOnboarding,
       historyDates: dates,
       historyGroups: groups,
       selectedDate,
@@ -1154,10 +1133,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     // Refresh the live balance off the boot path so a slow network never delays
     // the first frame (refreshAccount swallows network errors → cached/stale).
     if (account.hasToken) void get().refreshAccount();
-  },
-
-  setShowOnboarding(value) {
-    set({ showOnboarding: value });
   },
 
   setShowSettings(value) {
@@ -1265,29 +1240,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
     if (options?.modelMode) void window.naiDesktop.setSetting("modelMode", options.modelMode).catch(() => undefined);
     persistGenerationState(get);
-  },
-
-  async checkUpdate() {
-    try {
-      const info = await window.naiDesktop.checkUpdate();
-      set({ updateInfo: info });
-    } catch {
-      // silent — update check is best-effort
-    }
-  },
-
-  dismissUpdate() {
-    set({ updateInfo: null });
-  },
-
-  async downloadUpdate() {
-    set({ updateProgress: { kind: "checking" } });
-    const result = await window.naiDesktop.downloadUpdate();
-    if (!result.ok) set({ updateProgress: { kind: "error", message: result.message }, toast: result.message });
-  },
-
-  installUpdate() {
-    void window.naiDesktop.installUpdate();
   },
 
   async setSelectedDate(date) {

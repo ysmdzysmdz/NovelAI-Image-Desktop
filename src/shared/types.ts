@@ -10,7 +10,7 @@ export const APP_NAME = "NovelAI Image Desktop";
 export const PROJECT_REPOSITORY =
   "https://github.com/2786886095/novelai-image-desktop";
 
-export type TagServerType = "rest" | "http" | "sse" | "stdio";
+export type TagServerType = "rest" | "http" | "stdio";
 
 export type ModelMode = "anime" | "furry";
 
@@ -824,68 +824,6 @@ export interface DataBackupStatus {
   totalBytes: number;
 }
 
-export type ResourceDatabaseId = "tagCatalog" | "cooccurrence";
-
-export interface ResourceDatabaseStatus {
-  id: ResourceDatabaseId;
-  label: string;
-  description: string;
-  installed: boolean;
-  valid: boolean;
-  version: string;
-  count: number;
-  sizeBytes: number;
-  downloadBytes: number;
-  databaseBytes: number;
-  downloading: boolean;
-  resumableBytes: number;
-  hasPrevious: boolean;
-  replacementRequiresConfirmation: boolean;
-  sourceName: string;
-  sourceUrl: string;
-  license: string;
-  message?: string;
-}
-
-export interface ResourceCacheStats {
-  memoryEntries: number;
-  memoryHits: number;
-  memoryMisses: number;
-  memoryHitRate: number;
-}
-
-export interface ResourceDatabaseOverview {
-  dataDirectory: string;
-  resources: ResourceDatabaseStatus[];
-  cache: ResourceCacheStats;
-}
-
-export type ResourceDatabaseProgressPhase =
-  | "downloading"
-  | "paused"
-  | "verifying"
-  | "extracting"
-  | "installing"
-  | "complete"
-  | "error";
-
-export interface ResourceDatabaseProgressEvent {
-  id: ResourceDatabaseId;
-  phase: ResourceDatabaseProgressPhase;
-  receivedBytes: number;
-  totalBytes: number;
-  percent: number;
-  speedBytesPerSecond: number;
-  message: string;
-}
-
-export interface ResourceDatabaseDownloadResult {
-  ok: boolean;
-  paused?: boolean;
-  requiresConfirmation?: boolean;
-  message: string;
-}
-
 export interface StylePromptPreset {
   id: string;
   name: string;
@@ -1004,7 +942,7 @@ export interface StylePromptPreviewImage {
   createdAt: string;
 }
 
-/** A single tag suggestion from the NAI suggest-tags endpoint */
+/** A single tag suggestion from a configured tag service */
 export interface TagSuggestion {
   tag: string;
   /** Set by the configured external service; local and NAI results omit it. */
@@ -1014,28 +952,6 @@ export interface TagSuggestion {
   category: number;
   /** Optional Chinese note shown in the renderer autocomplete menu. */
   description?: string;
-}
-
-/** Lazy catalogs used by the random artist-string style picker. Danbooru has
- * no dedicated visual-style category, so the visual scopes are an explicit,
- * conservative taxonomy over general tags. `style` means canonical
- * `_(style)` tags and `copyright` means every category-3 source tag. */
-export type ArtistStyleCatalogScope =
-  | "all"
-  | "quality"
-  | "render3d"
-  | "medium"
-  | "lighting"
-  | "color"
-  | "texture"
-  | "stylization"
-  | "style"
-  | "copyright";
-
-export interface ArtistStyleCatalogResult {
-  items: TagSuggestion[];
-  total: number;
-  source: "catalog" | "bilingual" | "none";
 }
 
 export interface ArtistStylePreviewResult {
@@ -1068,7 +984,6 @@ export interface AppSettings {
   outputMigrationNotice?: OutputMigrationNotice | null;
   /** Retain recovery sources until the user has moved them out of the replaceable app directory. */
   protectedOutputPaths?: string[];
-  hasOnboarded: boolean;
   language: AppLanguage;
   outputDir: string;
   wallpaperDir: string;
@@ -1097,10 +1012,8 @@ export interface AppSettings {
   // Per-category proxy opt-out (all default true = everything goes through proxy).
   proxyForNai: boolean;
   proxyForMcp: boolean;
-  proxyForUpdate: boolean;
   proxyForTranslate: boolean;
   /** Preferred app update/download mirror. The other source remains fallback. */
-  updateSource: "github" | "gitee";
   theme: "mist";
   /** Explicit accessibility preference. It is intentionally independent from
    * Windows' generic animation-effects flag so performance tuning does not
@@ -1111,6 +1024,7 @@ export interface AppSettings {
   promptLineColors: string[];
   promptSelectionColor: string;
   autoComplete: boolean;
+  promptDataSources: import("./inspiration").InspirationSource[];
   weightHighlight: boolean;
   promptRandomizer: boolean;
   superDrop: boolean;
@@ -1129,11 +1043,11 @@ export interface AppSettings {
   /** Empty = <userData>/backups. */
   backupDir: string;
   // Optional Danbooru / MCP-compatible tag search service.
-  tagServerEnabled: boolean;
+  externalPromptSources: import("./external-prompt-sources").ExternalPromptSource[];
   tagServerUrl: string;
   tagServerApiKey: string;
   // Transport for the tag service. "rest" = plain HTTP endpoints; "http" =
-  // Streamable HTTP MCP (DanbooruSearchOnline); "sse" = legacy HTTP+SSE MCP;
+  // Streamable HTTP MCP (DanbooruSearchOnline);
   // "stdio" = spawn a local MCP server process.
   tagServerType: TagServerType;
   // For stdio MCP: the command + args to launch the server.
@@ -1141,10 +1055,6 @@ export interface AppSettings {
   tagServerArgs: string;
   // MCP tool name to call for tag search (DanbooruSearchOnline: search_tags).
   tagServerTool: string;
-  // Independently allow each feature to consume the configured tag/MCP service.
-  // Both default on; tagServerEnabled remains the master switch.
-  mcpForAutocomplete: boolean;
-  mcpForCapsule: boolean;
   activeHistoryGroupId: string;
   // Persisted save destination for ordinary generation, independent from the
   // history panel's current filter (`activeHistoryGroupId`).
@@ -1178,28 +1088,6 @@ export interface AppSettings {
 
 export type SettingKey = keyof AppSettings;
 
-export interface UpdateInfo {
-  /** true when a newer release is available on Gitee or GitHub */
-  hasUpdate: boolean;
-  currentVersion: string;
-  latestVersion?: string;
-  releaseUrl?: string;
-  /** populated when the check itself failed (network / rate limit) */
-  error?: string;
-}
-
-/**
- * Windows downloads a verified NSIS installer from the user's preferred source
- * and automatically retries the other mirror.
- */
-export type UpdateProgressEvent =
-  | { kind: "checking" }
-  | { kind: "available"; version: string }
-  | { kind: "not-available" }
-  | { kind: "progress"; percent: number }
-  | { kind: "downloaded"; version: string }
-  | { kind: "error"; message: string };
-
 /** Compatible generation parameters extracted from embedded image metadata. */
 export interface ImportedParams {
   preservePromptText?: boolean;
@@ -1227,18 +1115,11 @@ export interface ImportedParams {
 }
 
 export interface NaiDesktopApi {
+  searchInspiration: (request: import("./inspiration").InspirationSearchRequest) => Promise<import("./inspiration").InspirationSearchResult>;
   onMcpRequest: (callback: (request: import("./mcp").McpRequest) => void) => () => void;
   replyMcpRequest: (response: import("./mcp").McpResponse) => void;
   mcpReady: () => void;
   platform: NodeJS.Platform;
-  getResourceDatabaseOverview: () => Promise<ResourceDatabaseOverview>;
-  downloadResourceDatabase: (id: ResourceDatabaseId, confirmReplace?: boolean) => Promise<ResourceDatabaseDownloadResult>;
-  pauseResourceDatabaseDownload: (id: ResourceDatabaseId) => Promise<{ ok: boolean; message: string }>;
-  restorePreviousResourceDatabase: (id: ResourceDatabaseId, confirmed?: boolean) => Promise<ResourceDatabaseDownloadResult>;
-  openResourceDatabaseDirectory: () => Promise<{ ok: boolean; message?: string }>;
-  clearResourceQueryCache: () => Promise<{ ok: boolean }>;
-  relatedResourceTags: (tags: string[], limit?: number) => Promise<TagSuggestion[]>;
-  onResourceDatabaseProgress: (callback: (event: ResourceDatabaseProgressEvent) => void) => () => void;
   exportDataBackup: (request: DataBackupExportRequest) => Promise<DataBackupOperationResult>;
   inspectDataBackup: () => Promise<DataBackupInspectResult>;
   importDataBackup: (request: DataBackupImportRequest) => Promise<DataBackupImportResult>;
@@ -1404,10 +1285,6 @@ export interface NaiDesktopApi {
   onGenerationPreview: (
     callback: (event: GenerationPreviewEvent) => void,
   ) => () => void;
-  generateArtistStringDraw: (
-    params: GenerateParams,
-    extras: GenerateExtras,
-  ) => Promise<GenerateResult>;
   generateI2I: (
     params: GenerateParams,
     i2i: I2IParams,
@@ -1477,8 +1354,6 @@ export interface NaiDesktopApi {
   ) => Promise<AppSettings[K]>;
   getSettings: () => Promise<AppSettings>;
   listSystemFonts: () => Promise<string[]>;
-  isFirstRun: () => Promise<boolean>;
-  completeSetup: () => Promise<{ ok: boolean }>;
   tagComicGenerateCandidate: (
     request: TagComicGenerateRequest,
   ) => Promise<GenerateResult>;
@@ -1494,40 +1369,11 @@ export interface NaiDesktopApi {
     request: TagComicExportZipRequest,
   ) => Promise<ComicExportZipResult>;
   testTagServer: (
-    query: string,
+    query: string, sourceId: string,
   ) => Promise<{ ok: boolean; message: string; tags: TagSuggestion[] }>;
-  suggestTags: (model: string, prompt: string) => Promise<TagSuggestion[]>;
-  searchTagServer: (query: string, limit?: number) => Promise<TagSuggestion[]>;
-  danbooruStatus: () => Promise<{
-    downloaded: boolean;
-    sizeBytes: number;
-    count: number;
-    catalogDownloaded: boolean;
-    bilingualDownloaded: boolean;
-    bilingualCount: number;
-  }>;
-  downloadDanbooru: () => Promise<{
-    ok: boolean;
-    message: string;
-    count?: number;
-  }>;
-  danbooruBrowse: (
-    category: number,
-    offset: number,
-    limit: number,
-  ) => Promise<TagSuggestion[]>;
-  danbooruSearch: (query: string, limit: number) => Promise<TagSuggestion[]>;
-  artistStyleCatalog: (
-    scope: ArtistStyleCatalogScope,
-    query: string,
-    offset: number,
-    limit: number,
-  ) => Promise<ArtistStyleCatalogResult>;
-  checkUpdate: () => Promise<UpdateInfo>;
+  suggestTags: (prompt: string) => Promise<TagSuggestion[]>;
+  searchExternalPromptSource: (query: string, sourceId: string, purpose: "autocomplete" | "capsules") => Promise<TagSuggestion[]>;
   isPortable: () => Promise<boolean>;
-  downloadUpdate: () => Promise<{ ok: boolean; message: string }>;
-  installUpdate: () => Promise<void>;
-  onUpdateEvent: (callback: (event: UpdateProgressEvent) => void) => () => void;
   openPresetImagePreview: (request: import("./images/preset-image-preview").PresetImagePreviewRequest) => Promise<void>;
   setTitleBarOverlay: (options: { symbolColor: string; height: number }) => Promise<void>;
   minimize: () => Promise<void>;

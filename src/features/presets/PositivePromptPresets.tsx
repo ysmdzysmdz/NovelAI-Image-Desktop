@@ -10,7 +10,7 @@ import {
 } from "react";
 import clsx from "clsx";
 import { MdOutlineDarkMode, MdOutlineWbSunny } from "react-icons/md";
-import { PromptEditor } from "../prompt-editor/PromptEditor";
+import { PromptTextarea } from "../prompt-editor/PromptTextarea";
 import { imageActionText } from "../../shared/images/image-actions";
 import { AppPortal, Button, SelectMenuCompat } from "../../components/ui";
 import { desktopUiText, desktopUiFormat } from "../../shared/i18n";
@@ -1038,9 +1038,9 @@ export function PositivePromptPresetControl({
             <div className="positive-preset-editor-fields">
               <label><span>{text.name}</span><input value={draftName} placeholder={text.nameHint} onChange={(event) => setDraftName(event.target.value)} /></label>
               {isStyle && <label><span>{manager.group}</span><SelectMenuCompat value={draftGroup} onChange={event => setDraftGroup(event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>}
-              <div className="positive-preset-prompt-field positive-preset-style-field"><span>{text.stylePrompt}</span><PromptEditor key={`style-${editingId}`} value={draftStylePrompt} placeholder={text.stylePrompt} onChange={setDraftStylePrompt} /></div>
-              {!isStyle && <><div className="positive-preset-prompt-field"><span>{text.prompt}</span><PromptEditor key={`positive-${editingId}`} value={draftPrompt} placeholder={text.prompt} onChange={setDraftPrompt} /></div>
-              <div className="positive-preset-prompt-field"><span>{text.negativePrompt}</span><PromptEditor key={`negative-${editingId}`} value={draftNegativePrompt} placeholder={text.negativePrompt} onChange={setDraftNegativePrompt} /></div></>}
+              <div className="positive-preset-prompt-field positive-preset-style-field"><span>{text.stylePrompt}</span><PromptTextarea autocomplete={false} key={`style-${editingId}`} value={draftStylePrompt} placeholder={text.stylePrompt} onChange={setDraftStylePrompt} /></div>
+              {!isStyle && <><div className="positive-preset-prompt-field"><span>{text.prompt}</span><PromptTextarea autocomplete={false} key={`positive-${editingId}`} value={draftPrompt} placeholder={text.prompt} onChange={setDraftPrompt} /></div>
+              <div className="positive-preset-prompt-field"><span>{text.negativePrompt}</span><PromptTextarea autocomplete={false} key={`negative-${editingId}`} value={draftNegativePrompt} placeholder={text.negativePrompt} onChange={setDraftNegativePrompt} /></div></>}
               {!isStyle && (includeCharacters || draftCharCaptions !== undefined) && <PresetCharacterPrompts
                 value={draftCharCaptions ?? []} onChange={setDraftCharCaptions} language={language} disabled={busy} />}
             </div>
@@ -1160,9 +1160,9 @@ export function PositivePromptPresetControl({
                       onRowCountChange={count => setGalleryRowCount({ presetId: selected.id, directory: galleryDirectory, count })} />
                       : activeDetailCard === "reference" ? imagePanel
                       : <div className="preset-manager-prompt-fields">
-                        <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptEditor key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>
-                        {!isStyle && <><section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptEditor key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
-                        <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptEditor key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section></>}
+                        <section className="positive-preset-prompt-preview positive-preset-style-field"><strong>{text.stylePrompt}</strong><PromptTextarea autocomplete={false} key={`${selected.id}-style`} value={selected.stylePrompt ?? ""} placeholder={text.stylePrompt} readOnly /></section>
+                        {!isStyle && <><section className="positive-preset-prompt-preview"><strong>{text.prompt}</strong><PromptTextarea autocomplete={false} key={`${selected.id}-positive`} value={selected.prompt} placeholder={text.prompt} readOnly /></section>
+                        <section className="positive-preset-prompt-preview"><strong>{text.negativePrompt}</strong><PromptTextarea autocomplete={false} key={`${selected.id}-negative`} value={selected.negativePrompt ?? ""} placeholder={text.negativePrompt} readOnly /></section></>}
                         {!isStyle && selected.charCaptions !== undefined && <PresetCharacterPrompts value={selectedCharCaptions} language={language} />}
                       </div>}
                   </div>

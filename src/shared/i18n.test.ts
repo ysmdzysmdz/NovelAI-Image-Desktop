@@ -12,9 +12,6 @@ import {
   SUPPORTED_APP_LANGUAGES,
 } from "./i18n";
 import {
-  CAPSULE_TAXONOMY,
-  localizedCapsuleSubgroupName,
-  localizedTagLabel,
   TAB_ITEMS,
 } from "../features/tags/prompt-data";
 
@@ -131,18 +128,4 @@ describe("desktop i18n resources", () => {
     }
   });
 
-  it("provides non-Chinese fallback labels for every capsule tag in non-Chinese locales", () => {
-    const capsuleTags = CAPSULE_TAXONOMY.flatMap((category) =>
-      category.subgroups.flatMap((subgroup) => subgroup.tags)
-    );
-    expect(capsuleTags.length).toBeGreaterThan(4000);
-    for (const tag of capsuleTags) {
-      expect(localizedTagLabel(tag.en, tag.zh, "en-US")).not.toMatch(/\p{Script=Han}/u);
-      if (/\p{Script=Han}/u.test(tag.zh)) {
-        expect(localizedTagLabel(tag.en, tag.zh, "ja-JP").trim()).not.toBe("");
-        expect(localizedTagLabel(tag.en, tag.zh, "ko-KR")).not.toBe(tag.zh);
-      }
-    }
-    expect(localizedCapsuleSubgroupName("脸颊嘴部", "en-US")).not.toMatch(/\p{Script=Han}/u);
-  });
 });

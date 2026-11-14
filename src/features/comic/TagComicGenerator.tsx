@@ -1,3 +1,4 @@
+import { PromptTextarea } from "../prompt-editor/PromptTextarea";
 import {PreviewImageViewer} from '../../components/PreviewImageViewer';
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
@@ -1779,10 +1780,10 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
             </div>
             <label className="wide">
               <span>{text(language, "globalStyle")}</span>
-              <textarea
+              <PromptTextarea
                 value={project.globalStylePrompt}
-                onChange={(event) =>
-                  patchProject({ globalStylePrompt: event.target.value })
+                onChange={(value) =>
+                  patchProject({ globalStylePrompt: value })
                 }
               />
             </label>
@@ -2105,18 +2106,17 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
                 </label>
                 <label>
                   <span>{text(language, "panelPrompt")}</span>
-                  <textarea
+                  <PromptTextarea
                     value={activePanel.prompt}
-                    onChange={(event) =>
+                    onChange={(value) =>
                       patchPanel(activePanel.id, (panel) => ({
                         ...panel,
-                        prompt: event.target.value,
+                        prompt: value,
                         status: panel.candidates.length
                           ? panel.status
                           : "ready",
                       }))
                     }
-                    rows={10}
                   />
                 </label>
                 {project.sizeMode === "perPanel" && (
@@ -2508,9 +2508,9 @@ function GlobalParams({
       <div className="tag-comic-param-grid">
         <label className="wide">
           <span>{text(language, "globalNegative")}</span>
-          <textarea
+          <PromptTextarea
             value={negativePrompt}
-            onChange={(event) => onNegativeChange(event.target.value)}
+            onChange={onNegativeChange}
           />
         </label>
         <label>

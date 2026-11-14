@@ -281,8 +281,6 @@ const TOOLS_HUB_TEXT = {
       "读取 NovelAI、Stable Diffusion WebUI / Forge 与 ComfyUI 图片的完整内嵌参数，并可一键套用兼容项。",
     aitagTitle: "AI绘画咒语图库",
     aitagDesc: "原生搜索 AITag 公开作品，并查看每张图片的生成提示词与原参数。",
-    artistStringDrawTitle: "输入画师串抽卡",
-    artistStringDrawDesc: "粘贴完整画师串，保留全部 Tag，只在自定义范围内重抽画师权重，批量生图并收藏。",
     ready: "已接入",
     foundation: "P0 底座",
   },
@@ -297,8 +295,6 @@ const TOOLS_HUB_TEXT = {
       "讀取 NovelAI、Stable Diffusion WebUI / Forge 與 ComfyUI 圖片的完整內嵌參數，並可一鍵套用相容項目。",
     aitagTitle: "AI 繪畫咒語圖庫",
     aitagDesc: "原生搜尋 AITag 公開作品，並查看每張圖片的生成提示詞與原參數。",
-    artistStringDrawTitle: "輸入畫師串抽卡",
-    artistStringDrawDesc: "貼上完整畫師串，保留全部 Tag，只在自訂範圍內重抽畫師權重，批次生圖並收藏。",
     ready: "已接入",
     foundation: "P0 底座",
   },
@@ -315,8 +311,6 @@ const TOOLS_HUB_TEXT = {
     aitagTitle: "AI Art Prompt Gallery",
     aitagDesc:
       "Search AITag public works natively and inspect prompts and original generation metadata.",
-    artistStringDrawTitle: "Artist-string Weight Draw",
-    artistStringDrawDesc: "Paste a complete artist string, retain every tag, reroll artist weights, batch-generate, and save favorites.",
     ready: "Ready",
     foundation: "P0 Base",
   },
@@ -333,8 +327,6 @@ const TOOLS_HUB_TEXT = {
     aitagTitle: "AI イラスト呪文ギャラリー",
     aitagDesc:
       "AITag の公開作品をネイティブ検索し、画像ごとのプロンプトと生成パラメータを確認します。",
-    artistStringDrawTitle: "画家列ウェイト抽選",
-    artistStringDrawDesc: "完全な画家列を貼り付け、全 Tag を保持して画家ウェイトだけ再抽選・一括生成します。",
     ready: "接続済み",
     foundation: "P0 基盤",
   },
@@ -351,8 +343,6 @@ const TOOLS_HUB_TEXT = {
     aitagTitle: "AI 그림 프롬프트 갤러리",
     aitagDesc:
       "AITag 공개 작품을 기본 화면에서 검색하고 이미지별 프롬프트와 생성 매개변수를 확인합니다.",
-    artistStringDrawTitle: "작가 문자열 가중치 뽑기",
-    artistStringDrawDesc: "전체 문자열과 모든 Tag를 유지한 채 작가 가중치만 다시 뽑아 일괄 생성·저장합니다.",
     ready: "연결됨",
     foundation: "P0 기반",
   },
@@ -368,8 +358,6 @@ const TOOLS_HUB_TEXT = {
     | "metadataDesc"
     | "aitagTitle"
     | "aitagDesc"
-    | "artistStringDrawTitle"
-    | "artistStringDrawDesc"
     | "ready"
     | "foundation",
     string
@@ -583,10 +571,6 @@ type GeneratePanelText = {
     negativePrompt: string;
     positivePlaceholder: string;
     negativePlaceholder: string;
-    capsuleTitle: string;
-    capsuleHintOpen: string;
-    capsuleHintClosed: string;
-    capsuleSearchPlaceholder: string;
     relatedTitle: string;
     weightAdjust: string;
     normalize: string;
@@ -645,11 +629,6 @@ const GENERATE_PANEL_TEXT = {
       negativePrompt: "负面提示词",
       positivePlaceholder: "输入正面提示词...",
       negativePlaceholder: "输入不希望出现的内容...",
-      capsuleTitle: "灵感胶囊",
-      capsuleHintOpen: "本地标签库 · 中/英文搜索 → 点击插入",
-      capsuleHintClosed: "点击展开 · 本地 Danbooru 标签库（按热度）",
-      capsuleSearchPlaceholder:
-        "搜索标签：中文或英文，如 双马尾 / twintails / 夜景",
       relatedTitle: "相关推荐（常一起使用）",
       weightAdjust: "权重微调",
       normalize: "标准化",
@@ -662,7 +641,7 @@ const GENERATE_PANEL_TEXT = {
       emptyTag: "(空)",
       helperOn:
         "英文输入 1 个字符即可推测 tag；↑↓ 选择，Tab/Enter 插入，Esc 关闭。",
-      helperOff: "Tag 自动补全已关闭，可在设置 › 提示词补全 中开启。",
+      helperOff: "Tag 自动补全已关闭，可在设置 › 提示词数据 中开启。",
       tagUnit: "个标签",
       tokenLimitExceeded: "超出225限制",
       characterPrompt: "角色提示",
@@ -707,11 +686,6 @@ const GENERATE_PANEL_TEXT = {
       negativePrompt: "負面提示詞",
       positivePlaceholder: "輸入正面提示詞...",
       negativePlaceholder: "輸入不希望出現的內容...",
-      capsuleTitle: "靈感膠囊",
-      capsuleHintOpen: "本地標籤庫 · 中/英文搜尋 → 點擊插入",
-      capsuleHintClosed: "點擊展開 · 本地 Danbooru 標籤庫（按熱度）",
-      capsuleSearchPlaceholder:
-        "搜尋標籤：中文或英文，例如 雙馬尾 / twintails / 夜景",
       relatedTitle: "相關推薦（常一起使用）",
       weightAdjust: "權重微調",
       normalize: "標準化",
@@ -769,12 +743,6 @@ const GENERATE_PANEL_TEXT = {
       negativePrompt: "Negative Prompt",
       positivePlaceholder: "Enter positive prompt...",
       negativePlaceholder: "Enter what you want to avoid...",
-      capsuleTitle: "Inspiration Capsules",
-      capsuleHintOpen: "Local tag library · Search CN/EN → click to insert",
-      capsuleHintClosed:
-        "Click to expand · Local Danbooru tag library by popularity",
-      capsuleSearchPlaceholder:
-        "Search tags: Chinese or English, e.g. twintails / night scenery",
       relatedTitle: "Related recommendations",
       weightAdjust: "Weight tuning",
       normalize: "Normalize",
@@ -834,10 +802,6 @@ const GENERATE_PANEL_TEXT = {
       negativePrompt: "ネガティブプロンプト",
       positivePlaceholder: "ポジティブプロンプトを入力...",
       negativePlaceholder: "出したくない内容を入力...",
-      capsuleTitle: "インスピレーション",
-      capsuleHintOpen: "ローカルタグ集 · 中/英検索 → クリックで挿入",
-      capsuleHintClosed: "クリックで展開 · 人気順のローカル Danbooru タグ集",
-      capsuleSearchPlaceholder: "タグ検索：中国語/英語、例 twintails / 夜景",
       relatedTitle: "関連おすすめ（よく併用）",
       weightAdjust: "重み調整",
       normalize: "正規化",
@@ -898,10 +862,6 @@ const GENERATE_PANEL_TEXT = {
       negativePrompt: "부정 프롬프트",
       positivePlaceholder: "긍정 프롬프트 입력...",
       negativePlaceholder: "나오지 않았으면 하는 내용을 입력...",
-      capsuleTitle: "영감 캡슐",
-      capsuleHintOpen: "로컬 태그 라이브러리 · 중/영 검색 → 클릭해 삽입",
-      capsuleHintClosed: "클릭해 펼치기 · 인기순 로컬 Danbooru 태그",
-      capsuleSearchPlaceholder: "태그 검색: 중국어/영어, 예 twintails / 야경",
       relatedTitle: "관련 추천(자주 함께 사용)",
       weightAdjust: "가중치 조정",
       normalize: "정규화",
@@ -945,7 +905,7 @@ const SETTINGS_SHELL_TEXT = {
       api: "API 配置",
       storage: "数据与存储",
       backup: "备份",
-      prompt: "提示词补全",
+      prompt: "提示词数据",
       language: "语言",
       appearance: "外观",
       performance: "性能",
@@ -958,7 +918,7 @@ const SETTINGS_SHELL_TEXT = {
       api: "API 設定",
       storage: "資料與儲存",
       backup: "備份",
-      prompt: "提示詞補全",
+      prompt: "提示詞資料",
       language: "語言",
       appearance: "外觀",
       performance: "效能",
@@ -971,7 +931,7 @@ const SETTINGS_SHELL_TEXT = {
       api: "API",
       storage: "Data & storage",
       backup: "Backup",
-      prompt: "Prompt autocomplete",
+      prompt: "Prompt data",
       language: "Language",
       appearance: "Appearance",
       performance: "Performance",
@@ -984,7 +944,7 @@ const SETTINGS_SHELL_TEXT = {
       api: "API 設定",
       storage: "データと保存",
       backup: "バックアップ",
-      prompt: "プロンプト補完",
+      prompt: "プロンプトデータ",
       language: "言語",
       appearance: "外観",
       performance: "性能",
@@ -997,7 +957,7 @@ const SETTINGS_SHELL_TEXT = {
       api: "API 설정",
       storage: "데이터 및 저장소",
       backup: "백업",
-      prompt: "프롬프트 자동완성",
+      prompt: "프롬프트 데이터",
       language: "언어",
       appearance: "외관",
       performance: "성능",
@@ -1251,6 +1211,28 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "size.square": "正方形",
     "prompt.groupOutput": "生成与输出",
     "character.tabs": "角色提示词页签",
+    "inspiration.title": "灵感胶囊",
+    "inspiration.placeholder": "搜索标签、中文、别名或描述…",
+    "inspiration.hint": "空格分隔多个关键词，仅显示同时匹配全部关键词的结果。",
+    "inspiration.artist": "画师",
+    "inspiration.general": "通用",
+    "inspiration.character": "角色",
+    "inspiration.noSources": "请选择至少一个数据源。",
+    "inspiration.empty": "输入关键词开始搜索。",
+    "inspiration.loading": "正在搜索…",
+    "inspiration.noResults": "没有匹配的结果。",
+    "inspiration.error": "数据加载或搜索失败，请重试。",
+    "inspiration.previous": "上一页",
+    "inspiration.next": "下一页",
+    "inspiration.copy": "复制标签",
+    "inspiration.copied": "已复制",
+    "inspiration.aliases": "别名",
+    "inspiration.notes": "备注",
+    "inspiration.category": "分类",
+    "inspiration.series": "作品",
+    "inspiration.looks": "外观",
+    "inspiration.outfit": "服装",
+    "inspiration.copyFailed": "复制失败，请手动选择标签复制。",
     "assistant.title": "创作助手",
     "assistant.translate": "谷歌翻译",
     "assistant.translatePage": "谷歌翻译网页",
@@ -1501,18 +1483,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "normalize.option.dedupe": "去除重复标签",
     "normalize.option.keepWildcards": "保留 Wildcards 语法",
     "common.apply": "应用",
-    "tagLibrary.title": "中文标签库（自动补全 / 灵感胶囊）",
-    "tagLibrary.downloadingToast":
-      "正在下载中文标签库（约 7MB，每个标签均含中文）…",
-    "tagLibrary.downloaded": "已下载",
-    "tagLibrary.itemCount": "{count} 条，均含中文",
-    "tagLibrary.notDownloaded": "未下载（补全与灵感胶囊将使用内置精简词库）",
-    "tagLibrary.hint":
-      "来源 DanbooruSearchOnline（GPL-3.0，已固定版本），单独下载、不打包进程序。下载后可用中文或英文补全并显示热度。",
-    "tagLibrary.downloading": "下载中…",
-    "tagLibrary.redownload": "重新下载",
-    "tagLibrary.download": "下载标签库",
-    "tagLibrary.downloadFailed": "下载失败：{message}",
   },
   "zh-TW": {
     "common.cancel": "取消",
@@ -1532,6 +1502,28 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "size.square": "正方形",
     "prompt.groupOutput": "生成與輸出",
     "character.tabs": "角色提示詞頁籤",
+    "inspiration.title": "靈感膠囊",
+    "inspiration.placeholder": "搜尋標籤、中文、別名或描述…",
+    "inspiration.hint": "以空格分隔多個關鍵詞，僅顯示同時符合全部關鍵詞的結果。",
+    "inspiration.artist": "繪師",
+    "inspiration.general": "通用",
+    "inspiration.character": "角色",
+    "inspiration.noSources": "請選擇至少一個資料來源。",
+    "inspiration.empty": "輸入關鍵詞開始搜尋。",
+    "inspiration.loading": "正在搜尋…",
+    "inspiration.noResults": "沒有符合的結果。",
+    "inspiration.error": "資料載入或搜尋失敗，請重試。",
+    "inspiration.previous": "上一頁",
+    "inspiration.next": "下一頁",
+    "inspiration.copy": "複製標籤",
+    "inspiration.copied": "已複製",
+    "inspiration.aliases": "別名",
+    "inspiration.notes": "備註",
+    "inspiration.category": "分類",
+    "inspiration.series": "作品",
+    "inspiration.looks": "外觀",
+    "inspiration.outfit": "服裝",
+    "inspiration.copyFailed": "複製失敗，請手動選取標籤複製。",
     "assistant.title": "創作助手",
     "assistant.translate": "Google 翻譯",
     "assistant.translatePage": "Google 翻譯網頁",
@@ -1782,18 +1774,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "normalize.option.dedupe": "去除重複標籤",
     "normalize.option.keepWildcards": "保留 Wildcards 語法",
     "common.apply": "套用",
-    "tagLibrary.title": "中文標籤庫（自動補全 / 靈感膠囊）",
-    "tagLibrary.downloadingToast":
-      "正在下載中文標籤庫（約 7MB，每個標籤均含中文）…",
-    "tagLibrary.downloaded": "已下載",
-    "tagLibrary.itemCount": "{count} 條，均含中文",
-    "tagLibrary.notDownloaded": "未下載（補全與靈感膠囊將使用內建精簡詞庫）",
-    "tagLibrary.hint":
-      "來源 DanbooruSearchOnline（GPL-3.0，已固定版本），單獨下載、不打包進程式。下載後可用中文或英文補全並顯示熱度。",
-    "tagLibrary.downloading": "下載中…",
-    "tagLibrary.redownload": "重新下載",
-    "tagLibrary.download": "下載標籤庫",
-    "tagLibrary.downloadFailed": "下載失敗：{message}",
   },
   "en-US": {
     "common.cancel": "Cancel",
@@ -1813,6 +1793,28 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "size.square": "Square",
     "prompt.groupOutput": "Generation & Output",
     "character.tabs": "Character prompt tabs",
+    "inspiration.title": "Inspiration Capsules",
+    "inspiration.placeholder": "Search tags, names, aliases or descriptions…",
+    "inspiration.hint": "Separate keywords with spaces. Results must match every keyword.",
+    "inspiration.artist": "Artists",
+    "inspiration.general": "General",
+    "inspiration.character": "Characters",
+    "inspiration.noSources": "Select at least one source.",
+    "inspiration.empty": "Enter keywords to search.",
+    "inspiration.loading": "Searching…",
+    "inspiration.noResults": "No matching results.",
+    "inspiration.error": "Could not load or search the data. Please retry.",
+    "inspiration.previous": "Previous",
+    "inspiration.next": "Next",
+    "inspiration.copy": "Copy tag",
+    "inspiration.copied": "Copied",
+    "inspiration.aliases": "Aliases",
+    "inspiration.notes": "Notes",
+    "inspiration.category": "Category",
+    "inspiration.series": "Series",
+    "inspiration.looks": "Appearance",
+    "inspiration.outfit": "Outfit",
+    "inspiration.copyFailed": "Copy failed. Please select and copy the tag manually.",
     "assistant.title": "Creative Assistant",
     "assistant.translate": "Google Translate",
     "assistant.translatePage": "Google Translate page",
@@ -2077,20 +2079,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "normalize.option.dedupe": "Remove duplicate tags",
     "normalize.option.keepWildcards": "Keep Wildcards syntax",
     "common.apply": "Apply",
-    "tagLibrary.title":
-      "Chinese tag library (autocomplete / inspiration capsule)",
-    "tagLibrary.downloadingToast":
-      "Downloading Chinese tag library (~7 MB; every tag includes Chinese)…",
-    "tagLibrary.downloaded": "Downloaded",
-    "tagLibrary.itemCount": "{count} items, all with Chinese labels",
-    "tagLibrary.notDownloaded":
-      "Not downloaded (autocomplete and capsules will use the built-in compact library)",
-    "tagLibrary.hint":
-      "Source: DanbooruSearchOnline (GPL-3.0, pinned version). It is downloaded separately and not bundled. After download, Chinese or English autocomplete and popularity display are available.",
-    "tagLibrary.downloading": "Downloading…",
-    "tagLibrary.redownload": "Download again",
-    "tagLibrary.download": "Download tag library",
-    "tagLibrary.downloadFailed": "Download failed: {message}",
   },
   "ja-JP": {
     "common.cancel": "キャンセル",
@@ -2110,6 +2098,28 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "size.square": "正方形",
     "prompt.groupOutput": "生成と出力",
     "character.tabs": "キャラクタープロンプトのタブ",
+    "inspiration.title": "インスピレーション",
+    "inspiration.placeholder": "タグ・名前・別名・説明を検索…",
+    "inspiration.hint": "キーワードはスペースで区切ります。すべてに一致する結果のみ表示します。",
+    "inspiration.artist": "絵師",
+    "inspiration.general": "一般",
+    "inspiration.character": "キャラクター",
+    "inspiration.noSources": "データソースを選択してください。",
+    "inspiration.empty": "キーワードを入力してください。",
+    "inspiration.loading": "検索中…",
+    "inspiration.noResults": "一致する結果はありません。",
+    "inspiration.error": "読み込みまたは検索に失敗しました。再試行してください。",
+    "inspiration.previous": "前へ",
+    "inspiration.next": "次へ",
+    "inspiration.copy": "タグをコピー",
+    "inspiration.copied": "コピー済み",
+    "inspiration.aliases": "別名",
+    "inspiration.notes": "備考",
+    "inspiration.category": "カテゴリ",
+    "inspiration.series": "作品",
+    "inspiration.looks": "外見",
+    "inspiration.outfit": "衣装",
+    "inspiration.copyFailed": "コピーに失敗しました。タグを選択してコピーしてください。",
     "assistant.title": "創作アシスタント",
     "assistant.translate": "Google 翻訳",
     "assistant.translatePage": "Google 翻訳ページ",
@@ -2371,20 +2381,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "normalize.option.dedupe": "重複タグを削除",
     "normalize.option.keepWildcards": "Wildcards 構文を保持",
     "common.apply": "適用",
-    "tagLibrary.title":
-      "中国語タグライブラリ（自動補完 / インスピレーションカプセル）",
-    "tagLibrary.downloadingToast":
-      "中国語タグライブラリをダウンロード中（約 7MB、全タグに中国語付き）…",
-    "tagLibrary.downloaded": "ダウンロード済み",
-    "tagLibrary.itemCount": "{count} 件、すべて中国語ラベル付き",
-    "tagLibrary.notDownloaded":
-      "未ダウンロード（補完とカプセルは内蔵の簡易ライブラリを使用）",
-    "tagLibrary.hint":
-      "出典は DanbooruSearchOnline（GPL-3.0、固定バージョン）です。別途ダウンロードし、アプリには同梱しません。ダウンロード後は中国語/英語の補完と人気度表示が使えます。",
-    "tagLibrary.downloading": "ダウンロード中…",
-    "tagLibrary.redownload": "再ダウンロード",
-    "tagLibrary.download": "タグライブラリをダウンロード",
-    "tagLibrary.downloadFailed": "ダウンロード失敗：{message}",
   },
   "ko-KR": {
     "common.cancel": "취소",
@@ -2404,6 +2400,28 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "size.square": "정사각형",
     "prompt.groupOutput": "생성 및 출력",
     "character.tabs": "캐릭터 프롬프트 탭",
+    "inspiration.title": "영감 캡슐",
+    "inspiration.placeholder": "태그, 이름, 별칭 또는 설명 검색…",
+    "inspiration.hint": "키워드를 공백으로 구분하세요. 모든 키워드와 일치하는 결과만 표시합니다.",
+    "inspiration.artist": "작가",
+    "inspiration.general": "일반",
+    "inspiration.character": "캐릭터",
+    "inspiration.noSources": "데이터 소스를 선택하세요.",
+    "inspiration.empty": "검색할 키워드를 입력하세요.",
+    "inspiration.loading": "검색 중…",
+    "inspiration.noResults": "일치하는 결과가 없습니다.",
+    "inspiration.error": "데이터 로드 또는 검색에 실패했습니다. 다시 시도하세요.",
+    "inspiration.previous": "이전",
+    "inspiration.next": "다음",
+    "inspiration.copy": "태그 복사",
+    "inspiration.copied": "복사됨",
+    "inspiration.aliases": "별칭",
+    "inspiration.notes": "메모",
+    "inspiration.category": "분류",
+    "inspiration.series": "작품",
+    "inspiration.looks": "외모",
+    "inspiration.outfit": "의상",
+    "inspiration.copyFailed": "복사에 실패했습니다. 태그를 선택하여 직접 복사하세요.",
     "assistant.title": "창작 도우미",
     "assistant.translate": "Google 번역",
     "assistant.translatePage": "Google 번역 페이지",
@@ -2665,19 +2683,6 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "normalize.option.dedupe": "중복 태그 제거",
     "normalize.option.keepWildcards": "Wildcards 문법 유지",
     "common.apply": "적용",
-    "tagLibrary.title": "중국어 태그 라이브러리(자동완성 / 영감 캡슐)",
-    "tagLibrary.downloadingToast":
-      "중국어 태그 라이브러리 다운로드 중(약 7MB, 모든 태그에 중국어 포함)…",
-    "tagLibrary.downloaded": "다운로드됨",
-    "tagLibrary.itemCount": "{count}개, 모두 중국어 라벨 포함",
-    "tagLibrary.notDownloaded":
-      "미다운로드(자동완성과 캡슐은 내장 간단 라이브러리 사용)",
-    "tagLibrary.hint":
-      "출처는 DanbooruSearchOnline(GPL-3.0, 고정 버전)입니다. 별도로 다운로드하며 앱에 번들하지 않습니다. 다운로드 후 중국어/영어 자동완성과 인기도 표시를 사용할 수 있습니다.",
-    "tagLibrary.downloading": "다운로드 중…",
-    "tagLibrary.redownload": "다시 다운로드",
-    "tagLibrary.download": "태그 라이브러리 다운로드",
-    "tagLibrary.downloadFailed": "다운로드 실패: {message}",
   },
 };
 
@@ -3460,69 +3465,11 @@ const DESKTOP_MAIN_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
   },
 };
 
-const DESKTOP_ONBOARDING_UI_TEXT: Record<
+const DESKTOP_WORKSPACE_UI_TEXT: Record<
   AppLanguage,
   Record<string, string>
 > = {
   "zh-CN": {
-    "onboarding.skip": "跳过向导",
-    "onboarding.step": "第 {current}/{total} 步",
-    "onboarding.prev": "上一步",
-    "onboarding.next": "下一步",
-    "onboarding.start": "开始使用",
-    "onboarding.card0.badge": "介绍",
-    "onboarding.card0.title": "欢迎使用 NovelAI Image Desktop",
-    "onboarding.card0.desc":
-      "中文 API-only 的 NovelAI 图像创作工作台：文生图 / 图生图 / 局部重绘 / 云端超分 / 导演工具 / 漫画生成，本地中文标签补全与灵感胶囊。",
-    "onboarding.card1.badge": "网络",
-    "onboarding.card1.title": "自动跟随系统代理与 VPN",
-    "onboarding.card1.desc":
-      "默认自动读取系统代理和 PAC；VPN 的 TUN / 虚拟网卡模式自动使用直连路由，不再要求软件端口与代理端口一致。",
-    "onboarding.card2.badge": "API",
-    "onboarding.card2.title": "配置 NovelAI API Token",
-    "onboarding.card2.desc":
-      "Token 只保存在本机主进程存储中，渲染层不会直接持有。",
-    "onboarding.card4.badge": "保存",
-    "onboarding.card4.title": "选择图片保存位置",
-    "onboarding.card4.desc":
-      "生成图片会自动保存到此目录并写入右侧历史。可选择是否在图片中保留生成元数据：保留便于日后反查，关闭则导出“干净”图片便于分享。",
-    "onboarding.card5.badge": "标签库",
-    "onboarding.card5.title": "下载中文标签库（可选）",
-    "onboarding.card5.desc":
-      "下载后，提示词补全与灵感胶囊将使用上万条带中文的 Danbooru 标签（按热度）。不下载则使用内置精简词库。",
-    "onboarding.card6.badge": "界面",
-    "onboarding.card6.title": "了解主界面",
-    "onboarding.card6.desc":
-      "左侧参数、中间画布、右侧历史；英文输入会自动推测 tag。",
-    "onboarding.card7.badge": "完成",
-    "onboarding.card7.title": "一切就绪",
-    "onboarding.card7.desc":
-      "之后可随时在设置中修改 API、输出目录和偏好，也能重新查看本向导。",
-    "onboarding.text2imgTitle": "文生图 / 图生图",
-    "onboarding.text2imgDesc": "提示词、参考图、批量与队列",
-    "onboarding.redrawTitle": "重绘 / 超分",
-    "onboarding.redrawDesc": "局部重绘、2×/4× 云端放大",
-    "onboarding.directorTitle": "导演工具 / 漫画",
-    "onboarding.directorDesc": "去背景、线稿、上色、表情、漫画生成",
-    "onboarding.tagsTitle": "中文标签",
-    "onboarding.tagsDesc": "本地中文补全与灵感胶囊",
-    "onboarding.github": "GitHub 项目主页",
-    "onboarding.language": "语言",
-    "onboarding.networkWarning":
-      "推荐保持“自动跟随系统代理 / VPN”。规则模式会读取系统实际端口，TUN / 虚拟网卡模式无需填写端口。",
-    "onboarding.verifySave": "验证并保存",
-    "onboarding.tokenConfigured":
-      "已配置 Token（留空保持不变，或输入新 Token 替换）。",
-    "onboarding.tokenKeep": "已配置，留空保持不变",
-    "onboarding.currentOutputDir": "当前输出目录",
-    "onboarding.leftTitle": "左侧",
-    "onboarding.leftDesc": "提示词、模型、图片输入、功能参数",
-    "onboarding.centerTitle": "中间",
-    "onboarding.centerDesc": "生成预览、重绘画布、定位文件",
-    "onboarding.rightTitle": "右侧",
-    "onboarding.rightDesc": "按日期查看历史、删除记录",
-    "onboarding.completeTitle": "补全",
-    "onboarding.completeDesc": "输入 g / glo 等英文片段，Tab 或 Enter 插入 tag",
     "update.newVersion": "发现新版本 v{latest}（当前 v{current}）",
     "update.download": "前往下载",
     "update.downloadInApp": "应用内下载安装",
@@ -3538,64 +3485,6 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "tool.loadingInpaint": "正在加载重绘…",
   },
   "zh-TW": {
-    "onboarding.skip": "略過向導",
-    "onboarding.step": "第 {current}/{total} 步",
-    "onboarding.prev": "上一步",
-    "onboarding.next": "下一步",
-    "onboarding.start": "開始使用",
-    "onboarding.card0.badge": "介紹",
-    "onboarding.card0.title": "歡迎使用 NovelAI Image Desktop",
-    "onboarding.card0.desc":
-      "中文 API-only 的 NovelAI 圖像創作工作台：文生圖 / 圖生圖 / 局部重繪 / 雲端超分 / 導演工具 / 漫畫生成，本地中文標籤補全與靈感膠囊。",
-    "onboarding.card1.badge": "網路",
-    "onboarding.card1.title": "自動跟隨系統代理與 VPN",
-    "onboarding.card1.desc":
-      "預設自動讀取系統代理與 PAC；VPN 的 TUN / 虛擬網卡模式會使用直連路由，不再要求軟體連接埠一致。",
-    "onboarding.card2.badge": "API",
-    "onboarding.card2.title": "配置 NovelAI API Token",
-    "onboarding.card2.desc":
-      "Token 只保存在本機主程序儲存中，渲染層不會直接持有。",
-    "onboarding.card4.badge": "保存",
-    "onboarding.card4.title": "選擇圖片保存位置",
-    "onboarding.card4.desc":
-      "生成圖片會自動保存到此目錄並寫入右側歷史。可選擇是否保留生成中繼資料：保留便於日後反查，關閉則導出「乾淨」圖片便於分享。",
-    "onboarding.card5.badge": "標籤庫",
-    "onboarding.card5.title": "下載中文標籤庫（可選）",
-    "onboarding.card5.desc":
-      "下載後，提示詞補全與靈感膠囊將使用上萬條帶中文的 Danbooru 標籤（按熱度）。不下載則使用內置精簡詞庫。",
-    "onboarding.card6.badge": "介面",
-    "onboarding.card6.title": "了解主介面",
-    "onboarding.card6.desc":
-      "左側參數、中間畫布、右側歷史；英文輸入會自動推測 tag。",
-    "onboarding.card7.badge": "完成",
-    "onboarding.card7.title": "一切就緒",
-    "onboarding.card7.desc":
-      "之後可隨時在設定中修改 API、輸出目錄和偏好，也能重新查看本向導。",
-    "onboarding.text2imgTitle": "文生圖 / 圖生圖",
-    "onboarding.text2imgDesc": "提示詞、參考圖、批量與佇列",
-    "onboarding.redrawTitle": "重繪 / 超分",
-    "onboarding.redrawDesc": "局部重繪、2×/4× 雲端放大",
-    "onboarding.directorTitle": "導演工具 / 漫畫",
-    "onboarding.directorDesc": "去背景、線稿、上色、表情、漫畫生成",
-    "onboarding.tagsTitle": "中文標籤",
-    "onboarding.tagsDesc": "本地中文補全與靈感膠囊",
-    "onboarding.github": "GitHub 專案首頁",
-    "onboarding.language": "語言",
-    "onboarding.networkWarning":
-      "建議保持「自動跟隨系統代理 / VPN」。規則模式讀取系統實際連接埠，TUN / 虛擬網卡模式不需填寫連接埠。",
-    "onboarding.verifySave": "驗證並保存",
-    "onboarding.tokenConfigured":
-      "已設定 Token（留空保持不變，或輸入新 Token 替換）。",
-    "onboarding.tokenKeep": "已設定，留空保持不變",
-    "onboarding.currentOutputDir": "目前輸出目錄",
-    "onboarding.leftTitle": "左側",
-    "onboarding.leftDesc": "提示詞、模型、圖片輸入、功能參數",
-    "onboarding.centerTitle": "中間",
-    "onboarding.centerDesc": "生成預覽、重繪畫布、定位檔案",
-    "onboarding.rightTitle": "右側",
-    "onboarding.rightDesc": "按日期查看歷史、刪除記錄",
-    "onboarding.completeTitle": "補全",
-    "onboarding.completeDesc": "輸入 g / glo 等英文片段，Tab 或 Enter 插入 tag",
     "update.newVersion": "發現新版本 v{latest}（目前 v{current}）",
     "update.download": "前往下載",
     "update.downloadInApp": "應用內下載安裝",
@@ -3611,67 +3500,6 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "tool.loadingInpaint": "正在載入重繪…",
   },
   "en-US": {
-    "onboarding.skip": "Skip setup",
-    "onboarding.step": "Step {current}/{total}",
-    "onboarding.prev": "Back",
-    "onboarding.next": "Next",
-    "onboarding.start": "Start",
-    "onboarding.card0.badge": "Intro",
-    "onboarding.card0.title": "Welcome to NovelAI Image Desktop",
-    "onboarding.card0.desc":
-      "An API-only NovelAI image workspace: text-to-image, image-to-image, inpainting, cloud upscale, director tools, comic generation, local tag completion, and inspiration capsules.",
-    "onboarding.card1.badge": "Network",
-    "onboarding.card1.title": "Follow the system proxy and VPN automatically",
-    "onboarding.card1.desc":
-      "The default reads the system proxy and PAC. VPN/TUN adapters use direct sockets, so the app no longer requires a matching local port.",
-    "onboarding.card2.badge": "API",
-    "onboarding.card2.title": "Configure NovelAI API Token",
-    "onboarding.card2.desc":
-      "The token is stored only in the local main-process storage; the renderer never keeps it directly.",
-    "onboarding.card4.badge": "Save",
-    "onboarding.card4.title": "Choose where images are saved",
-    "onboarding.card4.desc":
-      "Generated images are saved to this folder and listed in history. You can keep metadata for later import, or export clean images for sharing.",
-    "onboarding.card5.badge": "Tags",
-    "onboarding.card5.title": "Download the Chinese tag library (optional)",
-    "onboarding.card5.desc":
-      "After download, completion and capsules use a large Danbooru tag library with Chinese labels. Without it, the built-in compact library is used.",
-    "onboarding.card6.badge": "UI",
-    "onboarding.card6.title": "Learn the workspace",
-    "onboarding.card6.desc":
-      "Parameters on the left, canvas in the middle, history on the right; English fragments can trigger tag suggestions.",
-    "onboarding.card7.badge": "Done",
-    "onboarding.card7.title": "You are ready",
-    "onboarding.card7.desc":
-      "You can change API, output, and preferences in Settings anytime, and reopen this guide later.",
-    "onboarding.text2imgTitle": "Text / Image generation",
-    "onboarding.text2imgDesc": "Prompts, references, batches, and queue",
-    "onboarding.redrawTitle": "Inpaint / Upscale",
-    "onboarding.redrawDesc": "Mask inpainting and 2×/4× cloud upscale",
-    "onboarding.directorTitle": "Director / Comics",
-    "onboarding.directorDesc":
-      "Background removal, line art, colorize, emotion, comics",
-    "onboarding.tagsTitle": "Tags",
-    "onboarding.tagsDesc": "Local completion and inspiration capsules",
-    "onboarding.github": "GitHub project",
-    "onboarding.language": "Language",
-    "onboarding.networkWarning":
-      "Keep automatic mode recommended: rules mode uses the system's actual proxy port, while VPN/TUN mode needs no port.",
-    "onboarding.verifySave": "Verify and save",
-    "onboarding.tokenConfigured":
-      "Token already configured (leave blank to keep it, or enter a new one to replace).",
-    "onboarding.tokenKeep": "Already set; leave blank to keep",
-    "onboarding.currentOutputDir": "Current output folder",
-    "onboarding.leftTitle": "Left",
-    "onboarding.leftDesc": "Prompts, models, image inputs, feature parameters",
-    "onboarding.centerTitle": "Center",
-    "onboarding.centerDesc":
-      "Generation preview, inpaint canvas, file location",
-    "onboarding.rightTitle": "Right",
-    "onboarding.rightDesc": "History by date and record deletion",
-    "onboarding.completeTitle": "Completion",
-    "onboarding.completeDesc":
-      "Type fragments like g / glo, then Tab or Enter to insert a tag",
     "update.newVersion": "New version v{latest} available (current v{current})",
     "update.download": "Download",
     "update.downloadInApp": "Download and install in-app",
@@ -3687,66 +3515,6 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "tool.loadingInpaint": "Loading inpaint…",
   },
   "ja-JP": {
-    "onboarding.skip": "ガイドをスキップ",
-    "onboarding.step": "{current}/{total} ステップ",
-    "onboarding.prev": "戻る",
-    "onboarding.next": "次へ",
-    "onboarding.start": "開始",
-    "onboarding.card0.badge": "紹介",
-    "onboarding.card0.title": "NovelAI Image Desktop へようこそ",
-    "onboarding.card0.desc":
-      "API 専用の NovelAI 画像制作ワークスペースです。txt2img、img2img、インペイント、クラウド超解像、Director ツール、漫画生成、ローカルタグ補完、インスピレーションカプセルに対応します。",
-    "onboarding.card1.badge": "ネットワーク",
-    "onboarding.card1.title": "システムプロキシと VPN に自動追従",
-    "onboarding.card1.desc":
-      "既定でシステムプロキシと PAC を読み取ります。VPN/TUN は直接ソケットを経由するため、ローカルポートを一致させる必要はありません。",
-    "onboarding.card2.badge": "API",
-    "onboarding.card2.title": "NovelAI API Token を設定",
-    "onboarding.card2.desc":
-      "Token はローカルのメインプロセス側ストレージにのみ保存され、レンダラーは直接保持しません。",
-    "onboarding.card4.badge": "保存",
-    "onboarding.card4.title": "画像の保存先を選択",
-    "onboarding.card4.desc":
-      "生成画像はこのフォルダーに保存され、履歴にも追加されます。メタデータを残すか、共有向けにクリーンな画像を出力できます。",
-    "onboarding.card5.badge": "タグ",
-    "onboarding.card5.title": "中国語タグライブラリをダウンロード（任意）",
-    "onboarding.card5.desc":
-      "ダウンロード後、補完とカプセルは中国語ラベル付きの大規模 Danbooru タグを使います。未取得時は内蔵の軽量辞書を使います。",
-    "onboarding.card6.badge": "画面",
-    "onboarding.card6.title": "ワークスペースを確認",
-    "onboarding.card6.desc":
-      "左にパラメータ、中央にキャンバス、右に履歴。英語の断片入力でタグ候補が出ます。",
-    "onboarding.card7.badge": "完了",
-    "onboarding.card7.title": "準備完了",
-    "onboarding.card7.desc":
-      "API、出力先、各種設定はいつでも設定画面から変更でき、このガイドも再表示できます。",
-    "onboarding.text2imgTitle": "文生画像 / 画像生成",
-    "onboarding.text2imgDesc": "プロンプト、参照画像、バッチ、キュー",
-    "onboarding.redrawTitle": "インペイント / 超解像",
-    "onboarding.redrawDesc": "部分インペイントと 2×/4× クラウド拡大",
-    "onboarding.directorTitle": "Director / 漫画",
-    "onboarding.directorDesc": "背景除去、線画、彩色、表情、漫画生成",
-    "onboarding.tagsTitle": "タグ",
-    "onboarding.tagsDesc": "ローカル補完とインスピレーションカプセル",
-    "onboarding.github": "GitHub プロジェクト",
-    "onboarding.language": "言語",
-    "onboarding.networkWarning":
-      "自動モードを推奨します。ルールモードはシステムの実ポートを使用し、VPN/TUN モードではポート入力は不要です。",
-    "onboarding.verifySave": "検証して保存",
-    "onboarding.tokenConfigured":
-      "Token 設定済み（空欄で維持、新しい Token を入力すると置き換え）。",
-    "onboarding.tokenKeep": "設定済み・空欄で維持",
-    "onboarding.currentOutputDir": "現在の出力フォルダー",
-    "onboarding.leftTitle": "左",
-    "onboarding.leftDesc": "プロンプト、モデル、画像入力、機能パラメータ",
-    "onboarding.centerTitle": "中央",
-    "onboarding.centerDesc":
-      "生成プレビュー、インペイントキャンバス、ファイル場所",
-    "onboarding.rightTitle": "右",
-    "onboarding.rightDesc": "日付別履歴とレコード削除",
-    "onboarding.completeTitle": "補完",
-    "onboarding.completeDesc":
-      "g / glo などを入力し、Tab または Enter でタグを挿入",
     "update.newVersion":
       "新しいバージョン v{latest} があります（現在 v{current}）",
     "update.download": "ダウンロード",
@@ -3763,65 +3531,6 @@ const DESKTOP_ONBOARDING_UI_TEXT: Record<
     "tool.loadingInpaint": "インペイントを読み込み中…",
   },
   "ko-KR": {
-    "onboarding.skip": "가이드 건너뛰기",
-    "onboarding.step": "{current}/{total} 단계",
-    "onboarding.prev": "이전",
-    "onboarding.next": "다음",
-    "onboarding.start": "시작",
-    "onboarding.card0.badge": "소개",
-    "onboarding.card0.title": "NovelAI Image Desktop에 오신 것을 환영합니다",
-    "onboarding.card0.desc":
-      "API 전용 NovelAI 이미지 작업 공간입니다. 텍스트/이미지 생성, 인페인트, 클라우드 업스케일, Director 도구, 만화 생성, 로컬 태그 완성과 영감 캡슐을 지원합니다.",
-    "onboarding.card1.badge": "네트워크",
-    "onboarding.card1.title": "시스템 프록시와 VPN 자동 사용",
-    "onboarding.card1.desc":
-      "기본적으로 시스템 프록시와 PAC를 읽습니다. VPN/TUN은 직접 소켓 경로를 사용하므로 로컬 포트를 맞출 필요가 없습니다.",
-    "onboarding.card2.badge": "API",
-    "onboarding.card2.title": "NovelAI API Token 설정",
-    "onboarding.card2.desc":
-      "Token은 로컬 메인 프로세스 저장소에만 저장되며 렌더러가 직접 보관하지 않습니다.",
-    "onboarding.card4.badge": "저장",
-    "onboarding.card4.title": "이미지 저장 위치 선택",
-    "onboarding.card4.desc":
-      "생성 이미지는 이 폴더에 저장되고 기록에도 추가됩니다. 메타데이터를 보존하거나 공유용 클린 이미지를 내보낼 수 있습니다.",
-    "onboarding.card5.badge": "태그",
-    "onboarding.card5.title": "중국어 태그 라이브러리 다운로드(선택)",
-    "onboarding.card5.desc":
-      "다운로드 후 완성과 캡슐은 중국어 라벨이 있는 대규모 Danbooru 태그를 사용합니다. 다운로드하지 않으면 내장 간단 라이브러리를 사용합니다.",
-    "onboarding.card6.badge": "화면",
-    "onboarding.card6.title": "작업 공간 알아보기",
-    "onboarding.card6.desc":
-      "왼쪽은 파라미터, 가운데는 캔버스, 오른쪽은 기록입니다. 영어 조각 입력으로 태그 후보를 볼 수 있습니다.",
-    "onboarding.card7.badge": "완료",
-    "onboarding.card7.title": "준비 완료",
-    "onboarding.card7.desc":
-      "API, 출력 폴더, 환경 설정은 언제든 설정에서 바꿀 수 있고 이 가이드도 다시 열 수 있습니다.",
-    "onboarding.text2imgTitle": "텍스트 / 이미지 생성",
-    "onboarding.text2imgDesc": "프롬프트, 참조 이미지, 배치, 큐",
-    "onboarding.redrawTitle": "인페인트 / 업스케일",
-    "onboarding.redrawDesc": "부분 인페인트와 2×/4× 클라우드 업스케일",
-    "onboarding.directorTitle": "Director / 만화",
-    "onboarding.directorDesc": "배경 제거, 선화, 채색, 표정, 만화 생성",
-    "onboarding.tagsTitle": "태그",
-    "onboarding.tagsDesc": "로컬 완성과 영감 캡슐",
-    "onboarding.github": "GitHub 프로젝트",
-    "onboarding.language": "언어",
-    "onboarding.networkWarning":
-      "자동 모드를 권장합니다. 규칙 모드는 시스템의 실제 포트를 사용하고 VPN/TUN 모드는 포트 입력이 필요 없습니다.",
-    "onboarding.verifySave": "검증 후 저장",
-    "onboarding.tokenConfigured":
-      "Token 설정됨(비워 두면 유지, 새 Token 입력 시 교체).",
-    "onboarding.tokenKeep": "설정됨, 비우면 유지",
-    "onboarding.currentOutputDir": "현재 출력 폴더",
-    "onboarding.leftTitle": "왼쪽",
-    "onboarding.leftDesc": "프롬프트, 모델, 이미지 입력, 기능 파라미터",
-    "onboarding.centerTitle": "가운데",
-    "onboarding.centerDesc": "생성 미리보기, 인페인트 캔버스, 파일 위치",
-    "onboarding.rightTitle": "오른쪽",
-    "onboarding.rightDesc": "날짜별 기록과 기록 삭제",
-    "onboarding.completeTitle": "완성",
-    "onboarding.completeDesc":
-      "g / glo 같은 조각을 입력한 뒤 Tab 또는 Enter로 태그 삽입",
     "update.newVersion": "새 버전 v{latest} 사용 가능(현재 v{current})",
     "update.download": "다운로드",
     "update.downloadInApp": "앱 내에서 다운로드 및 설치",
@@ -3901,8 +3610,8 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.keepMetadata": "保留图片元数据（提示词 / 种子 / 参数）",
     "settings.keepMetadataDesc":
       "开启：保存的 PNG 内嵌生成信息，便于日后反查或重新导入参数。关闭：保存“干净”图片、抹除内嵌的提示词/种子/参数，适合对外分享（不影响画面，无损）。",
-    "settings.onboarding": "重新查看新手引导",
     "settings.imageNameTemplate": "图片命名模板",
+    "settings.imageNamePlaceholders": "{date}（日期） {time}（时间，时分秒） {seq}（图片序号） {seed}（随机种子） {model}（模型名称） {type}（生成类型） {ts}（毫秒时间戳）",
     "settings.imageNameHint":
       "可用占位符：{placeholders}。同样应用于分组 ZIP 导出。",
     "settings.historyRetentionDays": "历史记录保留天数",
@@ -3918,18 +3627,11 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "启动时自动清理超过该天数的应用内历史记录；仅清理列表，不会删除已保存到本地的图片文件。",
     "settings.autoComplete": "标签自动补全",
     "settings.autoCompleteDesc":
-      "输入中英文关键词时显示 NovelAI / Danbooru 标签候选。",
-    "settings.tagServerEnabled": "启用 Tag/MCP 服务",
-    "settings.tagServerEnabledDesc":
-      "用于中文灵感和 Tag 补全的 Danbooru 标签增强。",
-    "settings.mcpForAutocomplete": "用于 Tag 补全",
-    "settings.mcpForAutocompleteDesc":
-      "本地词库未命中时，使用 Tag/MCP 服务补充提示词候选标签。",
-    "settings.tagServerType": "服务类型 / MCP 传输",
-    "settings.transportRest": "普通 HTTP 接口（REST /search /tags）",
+      "输入关键词时显示所选本地 CSV 和外部服务的结果，可用 ↑↓ 选择、Enter 插入。",
+    "settings.tagServerType": "服务类型",
+    "settings.transportRest": "普通 HTTP 接口",
     "settings.transportHttp":
       "MCP · Streamable HTTP（推荐，如 DanbooruSearchOnline）",
-    "settings.transportSse": "MCP · SSE（旧版 HTTP+SSE）",
     "settings.transportStdio": "MCP · stdio（本地启动子进程）",
     "settings.command": "启动命令",
     "settings.commandPlaceholder": "例如：npx 或 mcp-remote 的绝对路径",
@@ -3947,9 +3649,6 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.testSearchPlaceholder": "测试搜索，例如：蓝眼 白发 少女",
     "settings.testing": "检测中",
     "settings.test": "检测",
-    "settings.mcpForCapsule": "用于灵感胶囊",
-    "settings.mcpForCapsuleDesc":
-      "搜索时同时查询 Tag/MCP 服务与本地词库，点击标签可插入提示词。",
     "settings.close": "关闭",
     "settings.detectTagToast": "正在检测 Tag/MCP 服务...",
     "settings.aboutVersion": "当前版本 v{version}",
@@ -4028,8 +3727,8 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.keepMetadata": "保留圖片中繼資料（提示詞 / 種子 / 參數）",
     "settings.keepMetadataDesc":
       "開啟：保存的 PNG 內嵌生成資訊，便於日後反查或重新匯入參數。關閉：保存「乾淨」圖片、抹除內嵌資訊，適合對外分享（不影響畫面，無損）。",
-    "settings.onboarding": "重新查看新手引導",
     "settings.imageNameTemplate": "圖片命名範本",
+    "settings.imageNamePlaceholders": "{date}（日期） {time}（時間，時分秒） {seq}（圖片序號） {seed}（隨機種子） {model}（模型名稱） {type}（生成類型） {ts}（毫秒時間戳）",
     "settings.imageNameHint":
       "可用佔位符：{placeholders}。同樣套用於分組 ZIP 匯出。",
     "settings.historyRetentionDays": "歷史記錄保留天數",
@@ -4045,18 +3744,11 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "啟動時自動清理超過該天數的應用內歷史記錄；僅清理列表，不會刪除已保存到本地的圖片檔案。",
     "settings.autoComplete": "標籤自動補全",
     "settings.autoCompleteDesc":
-      "輸入中英文關鍵字時顯示 NovelAI / Danbooru 標籤候選。",
-    "settings.tagServerEnabled": "啟用 Tag/MCP 服務",
-    "settings.tagServerEnabledDesc":
-      "用於中文靈感和 Tag 補全的 Danbooru 標籤增強。",
-    "settings.mcpForAutocomplete": "用於 Tag 補全",
-    "settings.mcpForAutocompleteDesc":
-      "本地詞庫未命中時，使用 Tag/MCP 服務補充提示詞候選標籤。",
-    "settings.tagServerType": "服務類型 / MCP 傳輸",
-    "settings.transportRest": "普通 HTTP 介面（REST /search /tags）",
+      "輸入中英文關鍵字時顯示 Tag/MCP 標籤候選。",
+    "settings.tagServerType": "服務類型",
+    "settings.transportRest": "普通 HTTP 介面",
     "settings.transportHttp":
       "MCP · Streamable HTTP（推薦，如 DanbooruSearchOnline）",
-    "settings.transportSse": "MCP · SSE（舊版 HTTP+SSE）",
     "settings.transportStdio": "MCP · stdio（本地啟動子行程）",
     "settings.command": "啟動命令",
     "settings.commandPlaceholder": "例如：npx 或 mcp-remote 的絕對路徑",
@@ -4074,9 +3766,6 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.testSearchPlaceholder": "測試搜尋，例如：藍眼 白髮 少女",
     "settings.testing": "檢測中",
     "settings.test": "檢測",
-    "settings.mcpForCapsule": "用於靈感膠囊",
-    "settings.mcpForCapsuleDesc":
-      "搜尋時同時查詢 Tag/MCP 服務與本地詞庫，點擊標籤可插入提示詞。",
     "settings.close": "關閉",
     "settings.detectTagToast": "正在檢測 Tag/MCP 服務...",
     "settings.aboutVersion": "目前版本 v{version}",
@@ -4156,8 +3845,8 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.keepMetadata": "Keep image metadata (prompt / seed / parameters)",
     "settings.keepMetadataDesc":
       "On: saved PNGs embed generation info for later inspection or parameter import. Off: save clean images and remove embedded prompt/seed/parameters for sharing. Image pixels are unchanged.",
-    "settings.onboarding": "Show onboarding again",
     "settings.imageNameTemplate": "Image naming template",
+    "settings.imageNamePlaceholders": "{date} (date) {time} (time, HHmmss) {seq} (image sequence) {seed} (random seed) {model} (model name) {type} (generation type) {ts} (Unix timestamp in milliseconds)",
     "settings.imageNameHint":
       "Available placeholders: {placeholders}. Also used for group ZIP export.",
     "settings.historyRetentionDays": "History retention days",
@@ -4173,18 +3862,11 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "On startup, app history older than this is pruned from the list only. Saved image files are not deleted.",
     "settings.autoComplete": "Tag autocomplete",
     "settings.autoCompleteDesc":
-      "Show NovelAI / Danbooru tag suggestions for Chinese or English keywords.",
-    "settings.tagServerEnabled": "Enable Tag/MCP service",
-    "settings.tagServerEnabledDesc":
-      "Enhances inspiration capsules and tag autocomplete with Danbooru tags.",
-    "settings.mcpForAutocomplete": "Use for tag autocomplete",
-    "settings.mcpForAutocompleteDesc":
-      "Use the Tag/MCP service for prompt suggestions when the local library has no matches.",
-    "settings.tagServerType": "Service type / MCP transport",
-    "settings.transportRest": "Plain HTTP API (REST /search /tags)",
+      "Show Tag/MCP tag suggestions for Chinese or English keywords.",
+    "settings.tagServerType": "Service type",
+    "settings.transportRest": "Plain HTTP API",
     "settings.transportHttp":
       "MCP · Streamable HTTP (recommended, e.g. DanbooruSearchOnline)",
-    "settings.transportSse": "MCP · SSE (legacy HTTP+SSE)",
     "settings.transportStdio": "MCP · stdio (local subprocess)",
     "settings.command": "Command",
     "settings.commandPlaceholder":
@@ -4204,9 +3886,6 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "Test search, e.g. blue eyes white hair girl",
     "settings.testing": "Checking",
     "settings.test": "Check",
-    "settings.mcpForCapsule": "Use for inspiration capsules",
-    "settings.mcpForCapsuleDesc":
-      "Search the Tag/MCP service alongside the local library. Click a tag to insert it into the prompt.",
     "settings.close": "Close",
     "settings.detectTagToast": "Checking Tag/MCP service...",
     "settings.aboutVersion": "Current version v{version}",
@@ -4287,8 +3966,8 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "画像メタデータを保持（プロンプト / シード / パラメータ）",
     "settings.keepMetadataDesc":
       "オン：保存 PNG に生成情報を埋め込み、後で確認や再読み込みができます。オフ：共有向けに埋め込み情報を削除したクリーン画像を保存します（画質は無損失）。",
-    "settings.onboarding": "オンボーディングを再表示",
     "settings.imageNameTemplate": "画像名テンプレート",
+    "settings.imageNamePlaceholders": "{date}（日付） {time}（時刻、時分秒） {seq}（画像の連番） {seed}（シード値） {model}（モデル名） {type}（生成タイプ） {ts}（ミリ秒のタイムスタンプ）",
     "settings.imageNameHint":
       "使用可能なプレースホルダ：{placeholders}。グループ ZIP 書き出しにも使用されます。",
     "settings.historyRetentionDays": "履歴保持日数",
@@ -4304,18 +3983,11 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "起動時にこの日数を超えたアプリ内履歴を一覧から削除します。保存済み画像ファイルは削除されません。",
     "settings.autoComplete": "タグ自動補完",
     "settings.autoCompleteDesc":
-      "中国語や英語のキーワード入力時に NovelAI / Danbooru タグ候補を表示します。",
-    "settings.tagServerEnabled": "Tag/MCP サービスを有効化",
-    "settings.tagServerEnabledDesc":
-      "インスピレーションと Tag 補完を Danbooru タグで補強します。",
-    "settings.mcpForAutocomplete": "タグ補完で使用",
-    "settings.mcpForAutocompleteDesc":
-      "ローカル辞書に一致がない場合、Tag/MCP サービスからタグ候補を取得します。",
-    "settings.tagServerType": "サービス種類 / MCP 転送",
-    "settings.transportRest": "通常 HTTP API（REST /search /tags）",
+      "中国語や英語のキーワード入力時に Tag/MCP タグ候補を表示します。",
+    "settings.tagServerType": "サービス種類",
+    "settings.transportRest": "通常 HTTP API",
     "settings.transportHttp":
       "MCP · Streamable HTTP（推奨、例 DanbooruSearchOnline）",
-    "settings.transportSse": "MCP · SSE（旧 HTTP+SSE）",
     "settings.transportStdio": "MCP · stdio（ローカル子プロセス）",
     "settings.command": "起動コマンド",
     "settings.commandPlaceholder": "例：npx または mcp-remote の絶対パス",
@@ -4333,9 +4005,6 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.testSearchPlaceholder": "検索テスト例：blue eyes white hair girl",
     "settings.testing": "検出中",
     "settings.test": "検出",
-    "settings.mcpForCapsule": "カプセルで使用",
-    "settings.mcpForCapsuleDesc":
-      "Tag/MCP サービスとローカル辞書を並行検索します。タグをクリックするとプロンプトに挿入できます。",
     "settings.close": "閉じる",
     "settings.detectTagToast": "Tag/MCP サービスを検出中...",
     "settings.aboutVersion": "現在のバージョン v{version}",
@@ -4417,8 +4086,8 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "이미지 메타데이터 보존(프롬프트 / 시드 / 매개변수)",
     "settings.keepMetadataDesc":
       "켬: 저장 PNG에 생성 정보를 포함해 나중에 확인하거나 매개변수를 다시 가져올 수 있습니다. 끔: 공유용으로 포함 정보를 제거한 깨끗한 이미지를 저장합니다(화질 손실 없음).",
-    "settings.onboarding": "온보딩 다시 보기",
     "settings.imageNameTemplate": "이미지 이름 템플릿",
+    "settings.imageNamePlaceholders": "{date} (날짜) {time} (시간, 시분초) {seq} (이미지 순번) {seed} (랜덤 시드) {model} (모델 이름) {type} (생성 유형) {ts} (밀리초 타임스탬프)",
     "settings.imageNameHint":
       "사용 가능한 자리표시자: {placeholders}. 그룹 ZIP 내보내기에도 적용됩니다.",
     "settings.historyRetentionDays": "기록 보존 일수",
@@ -4434,18 +4103,11 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "시작 시 이 일수를 넘은 앱 내 기록을 목록에서만 정리합니다. 저장된 이미지 파일은 삭제하지 않습니다.",
     "settings.autoComplete": "태그 자동완성",
     "settings.autoCompleteDesc":
-      "중국어나 영어 키워드를 입력하면 NovelAI / Danbooru 태그 후보를 표시합니다.",
-    "settings.tagServerEnabled": "Tag/MCP 서비스 사용",
-    "settings.tagServerEnabledDesc":
-      "Danbooru 태그로 영감과 태그 자동완성을 보강합니다.",
-    "settings.mcpForAutocomplete": "태그 자동완성에 사용",
-    "settings.mcpForAutocompleteDesc":
-      "로컬 라이브러리에 일치 항목이 없으면 Tag/MCP 서비스에서 태그 후보를 가져옵니다.",
-    "settings.tagServerType": "서비스 유형 / MCP 전송",
-    "settings.transportRest": "일반 HTTP API(REST /search /tags)",
+      "중국어나 영어 키워드를 입력하면 Tag/MCP 태그 후보를 표시합니다.",
+    "settings.tagServerType": "서비스 유형",
+    "settings.transportRest": "일반 HTTP API",
     "settings.transportHttp":
       "MCP · Streamable HTTP(권장, 예: DanbooruSearchOnline)",
-    "settings.transportSse": "MCP · SSE(이전 HTTP+SSE)",
     "settings.transportStdio": "MCP · stdio(로컬 하위 프로세스)",
     "settings.command": "실행 명령",
     "settings.commandPlaceholder": "예: npx 또는 mcp-remote 절대 경로",
@@ -4464,9 +4126,6 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
       "검색 테스트 예: blue eyes white hair girl",
     "settings.testing": "확인 중",
     "settings.test": "확인",
-    "settings.mcpForCapsule": "영감 캡슐에 사용",
-    "settings.mcpForCapsuleDesc":
-      "Tag/MCP 서비스와 로컬 라이브러리를 함께 검색합니다. 태그를 클릭하면 프롬프트에 삽입됩니다.",
     "settings.close": "닫기",
     "settings.detectTagToast": "Tag/MCP 서비스 확인 중...",
     "settings.aboutVersion": "현재 버전 v{version}",
@@ -4551,20 +4210,20 @@ export function desktopUiText(language: unknown, key: string) {
   return (
     DESKTOP_FIX_UI_TEXT[code][key] ??
     DESKTOP_SETTINGS_UI_TEXT[code][key] ??
-    DESKTOP_ONBOARDING_UI_TEXT[code][key] ??
+    DESKTOP_WORKSPACE_UI_TEXT[code][key] ??
     DESKTOP_MAIN_UI_TEXT[code][key] ??
     DESKTOP_BATCH_UI_TEXT[code][key] ??
     DESKTOP_EXTRA_UI_TEXT[code][key] ??
     DESKTOP_UI_TEXT[code][key] ??
     DESKTOP_FIX_UI_TEXT["en-US"][key] ??
     DESKTOP_SETTINGS_UI_TEXT["en-US"][key] ??
-    DESKTOP_ONBOARDING_UI_TEXT["en-US"][key] ??
+    DESKTOP_WORKSPACE_UI_TEXT["en-US"][key] ??
     DESKTOP_MAIN_UI_TEXT["en-US"][key] ??
     DESKTOP_BATCH_UI_TEXT["en-US"][key] ??
     DESKTOP_EXTRA_UI_TEXT["en-US"][key] ??
     DESKTOP_UI_TEXT["en-US"][key] ??
     DESKTOP_SETTINGS_UI_TEXT["zh-CN"][key] ??
-    DESKTOP_ONBOARDING_UI_TEXT["zh-CN"][key] ??
+    DESKTOP_WORKSPACE_UI_TEXT["zh-CN"][key] ??
     DESKTOP_MAIN_UI_TEXT["zh-CN"][key] ??
     DESKTOP_BATCH_UI_TEXT["zh-CN"][key] ??
     DESKTOP_EXTRA_UI_TEXT["zh-CN"][key] ??

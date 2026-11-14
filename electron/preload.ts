@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createImageSaveTracker, type ImageSaveNotice } from "../src/shared/images/image-save-feedback";
-import type { AnlasQuoteRequest, AppSettings, ArtistStyleCatalogResult, ArtistStyleCatalogScope, ArtistStylePreviewResult, ArtistStylePreviewPage, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, DataBackupImportResult, DataBackupInspectResult, DataBackupOperationResult, DataBackupStatus, GenerateExtras, GenerationPreviewEvent, TagSuggestion, GenerateParams, I2IParams, NAIInpaintModel, SettingKey, UpscaleScale, UpdateProgressEvent, StylePromptPreviewImage, ReferencePresetExportRequest, ReferencePresetLibrary, ReferencePresetOperationResult, ReferencePresetSaveRequest, MetadataSnapshotPayload, ResourceDatabaseDownloadResult, ResourceDatabaseId, ResourceDatabaseOverview, ResourceDatabaseProgressEvent } from "../src/shared/types";
+import type { AnlasQuoteRequest, AppSettings, ArtistStylePreviewResult, ArtistStylePreviewPage, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, DataBackupImportResult, DataBackupInspectResult, DataBackupOperationResult, DataBackupStatus, GenerateExtras, GenerationPreviewEvent, GenerateParams, I2IParams, NAIInpaintModel, SettingKey, UpscaleScale, StylePromptPreviewImage, ReferencePresetExportRequest, ReferencePresetLibrary, ReferencePresetOperationResult, ReferencePresetSaveRequest, MetadataSnapshotPayload } from "../src/shared/types";
 import type { AitagSearchRequest } from "../src/features/tags/aitag";
 import type { PromptCodexSnapshot } from "../src/features/prompt-codex/prompt-codex";
 const imageSaves = createImageSaveTracker();
 
 contextBridge.exposeInMainWorld("naiDesktop", {
+  searchInspiration: (request: import("../src/shared/inspiration").InspirationSearchRequest) =>
+    ipcRenderer.invoke("inspiration:search", request),
   onMcpRequest: (callback: (request: import("../src/shared/mcp").McpRequest) => void) => {
     const listener = (_event: unknown, request: import("../src/shared/mcp").McpRequest) => callback(request);
     ipcRenderer.on("mcp:request", listener);
@@ -17,25 +19,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   dismissImageSaveFeedback: (id: number) => imageSaves.dismiss(id),
   platform: process.platform,
   listSystemFonts: (): Promise<string[]> => ipcRenderer.invoke("fonts:list"),
-  getResourceDatabaseOverview: (): Promise<ResourceDatabaseOverview> =>
-    ipcRenderer.invoke("resource-database:overview"),
-  downloadResourceDatabase: (id: ResourceDatabaseId, confirmReplace = false): Promise<ResourceDatabaseDownloadResult> =>
-    ipcRenderer.invoke("resource-database:download", id, confirmReplace),
-  pauseResourceDatabaseDownload: (id: ResourceDatabaseId): Promise<{ ok: boolean; message: string }> =>
-    ipcRenderer.invoke("resource-database:pause", id),
-  restorePreviousResourceDatabase: (id: ResourceDatabaseId, confirmed = false): Promise<ResourceDatabaseDownloadResult> =>
-    ipcRenderer.invoke("resource-database:restore-previous", id, confirmed),
-  openResourceDatabaseDirectory: (): Promise<{ ok: boolean; message?: string }> =>
-    ipcRenderer.invoke("resource-database:open-directory"),
-  clearResourceQueryCache: (): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke("resource-database:clear-cache"),
-  relatedResourceTags: (tags: string[], limit?: number): Promise<TagSuggestion[]> =>
-    ipcRenderer.invoke("resource-database:related-tags", tags, limit),
-  onResourceDatabaseProgress: (callback: (event: ResourceDatabaseProgressEvent) => void) => {
-    const listener = (_event: unknown, payload: ResourceDatabaseProgressEvent) => callback(payload);
-    ipcRenderer.on("resource-database:progress", listener);
-    return () => ipcRenderer.removeListener("resource-database:progress", listener);
-  },
   exportDataBackup: (request: DataBackupExportRequest): Promise<DataBackupOperationResult> =>
     ipcRenderer.invoke("dataBackup:export", request),
   inspectDataBackup: (): Promise<DataBackupInspectResult> =>
@@ -123,10 +106,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.on("nai:generationPreview", listener);
     return () => ipcRenderer.removeListener("nai:generationPreview", listener);
   },
-  generateArtistStringDraw: (
-    params: GenerateParams,
-    extras: GenerateExtras,
-  ) => ipcRenderer.invoke("nai:generateArtistStringDraw", params, extras),
   generateI2I: (
     params: GenerateParams,
     i2i: I2IParams,
@@ -162,50 +141,11 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("tagComic:deleteReference", projectId, referenceId),
   tagComicExportSelectedZip: (request: TagComicExportZipRequest) =>
     ipcRenderer.invoke("tagComic:exportSelectedZip", request),
-  testTagServer: (query: string) =>
-    ipcRenderer.invoke("nai:testTagServer", query),
-  suggestTags: (model: string, prompt: string) =>
-    ipcRenderer.invoke("nai:suggestTags", model, prompt),
-  searchTagServer: (query: string, limit?: number) =>
-    ipcRenderer.invoke("nai:searchTagServer", query, limit),
-  danbooruStatus: () =>
-    ipcRenderer.invoke("nai:danbooruStatus") as Promise<{
-      downloaded: boolean;
-      sizeBytes: number;
-      count: number;
-      catalogDownloaded: boolean;
-      bilingualDownloaded: boolean;
-      bilingualCount: number;
-    }>,
-  downloadDanbooru: () =>
-    ipcRenderer.invoke("nai:downloadDanbooru") as Promise<{
-      ok: boolean;
-      message: string;
-      count?: number;
-    }>,
-  danbooruBrowse: (category: number, offset: number, limit: number) =>
-    ipcRenderer.invoke(
-      "nai:danbooruBrowse",
-      category,
-      offset,
-      limit,
-    ) as Promise<TagSuggestion[]>,
-  danbooruSearch: (query: string, limit: number) =>
-    ipcRenderer.invoke("nai:danbooruSearch", query, limit) as Promise<
-      TagSuggestion[]
-    >,
-  artistStyleCatalog: (
-    scope: ArtistStyleCatalogScope,
-    query: string,
-    offset: number,
-    limit: number,
-  ) => ipcRenderer.invoke(
-    "nai:artistStyleCatalog",
-    scope,
-    query,
-    offset,
-    limit,
-  ) as Promise<ArtistStyleCatalogResult>,
+  testTagServer: (query: string, sourceId: string) =>
+    ipcRenderer.invoke("nai:testTagServer", query, sourceId),
+  searchExternalPromptSource: (query: string, sourceId: string, purpose: "autocomplete" | "capsules") => ipcRenderer.invoke("nai:searchExternalPromptSource", query, sourceId, purpose),
+  suggestTags: (prompt: string) =>
+    ipcRenderer.invoke("nai:suggestTags", prompt),
   readClipboardImageFiles: () => ipcRenderer.invoke("imageInput:readClipboard"),
   savePastedImageFiles: (images: Array<{name:string;bytes:Uint8Array}>) => ipcRenderer.invoke("imageInput:save", images),
   loadImage: () => ipcRenderer.invoke("nai:loadImage"),
@@ -348,19 +288,8 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.on("referenceCatalog:downloadProgress", listener);
     return () => ipcRenderer.removeListener("referenceCatalog:downloadProgress", listener);
   },
-  isFirstRun: () => ipcRenderer.invoke("settings:isFirstRun"),
-  completeSetup: () => ipcRenderer.invoke("settings:completeSetup"),
 
-  checkUpdate: () => ipcRenderer.invoke("app:checkUpdate"),
   isPortable: () => ipcRenderer.invoke("app:isPortable"),
-  downloadUpdate: () => ipcRenderer.invoke("app:downloadUpdate"),
-  installUpdate: () => ipcRenderer.invoke("app:installUpdate"),
-  onUpdateEvent: (callback: (event: UpdateProgressEvent) => void) => {
-    const listener = (_event: unknown, payload: UpdateProgressEvent) =>
-      callback(payload);
-    ipcRenderer.on("app:updateEvent", listener);
-    return () => ipcRenderer.removeListener("app:updateEvent", listener);
-  },
   openPresetImagePreview: (request: import("../src/shared/images/preset-image-preview").PresetImagePreviewRequest) => ipcRenderer.invoke("presetImagePreview:open", request),
   setTitleBarOverlay: (options: { symbolColor: string; height: number }) => ipcRenderer.invoke("window:setTitleBarOverlay", options),
   minimize: () => ipcRenderer.invoke("window:minimize"),

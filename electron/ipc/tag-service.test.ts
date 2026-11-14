@@ -3,7 +3,7 @@ import type { AppSettings } from "../../src/shared/types";
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(), getToken: vi.fn(), mcpSearch: vi.fn(),
-  searchDanbooru: vi.fn(), get: vi.fn(), post: vi.fn(),
+  get: vi.fn(), post: vi.fn(), sourceProxyConfig: vi.fn(),
 }));
 vi.mock("./store", () => ({
   getSettings: mocks.getSettings, getToken: mocks.getToken,
@@ -11,15 +11,14 @@ vi.mock("./store", () => ({
   getHistoryGroups: vi.fn(), setAccountSummary: vi.fn(), setToken: vi.fn(), updateHistoryItem: vi.fn(),
 }));
 vi.mock("./mcp-client", () => ({ mcpSearch: mocks.mcpSearch }));
-vi.mock("./danbooru-tags", () => ({ searchDanbooru: mocks.searchDanbooru }));
-vi.mock("./proxy", () => ({ proxyConfig: () => ({}) }));
+vi.mock("./proxy", () => ({ proxyConfig: () => ({}), sourceProxyConfig: mocks.sourceProxyConfig }));
 vi.mock("axios", () => ({ default: { get: mocks.get, post: mocks.post } }));
 
-import { searchTagServer, suggestTags, testTagServer } from "./nai";
+import { suggestTags, testTagServer, searchExternalPromptSource } from "./nai";
 
 function settings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
-    tagServerEnabled: true, mcpForAutocomplete: true, mcpForCapsule: true,
+    autoComplete: true,
     tagServerType: "http", tagServerUrl: "https://tags.example/mcp", tagServerApiKey: "",
     tagServerTool: "search_tags", tagServerCommand: "", tagServerArgs: "",
     apiBaseUrl: "https://api.novelai.net", ...overrides,
@@ -31,66 +30,48 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.getSettings.mockReturnValue(settings());
   mocks.getToken.mockReturnValue("");
-  mocks.searchDanbooru.mockResolvedValue([]);
   mocks.mcpSearch.mockResolvedValue(remoteTags);
 });
 
-describe("independent tag-service consumers", () => {
-  it("allows capsule searches while external autocomplete is disabled and retains Chinese labels", async () => {
-    mocks.getSettings.mockReturnValue(settings({ mcpForAutocomplete: false }));
-    await suggestTags("test-model", "白发");
-    expect(mocks.mcpSearch).not.toHaveBeenCalled();
-    expect(await searchTagServer("蓝眼 白发 少女", 150)).toEqual([
-      { tag: "white_hair", count: 0, category: 0, description: "白发,银发", source: "mcp" },
-    ]);
-    expect(mocks.mcpSearch).toHaveBeenCalledWith(expect.anything(), "蓝眼 白发 少女", 150);
+describe("independent external prompt sources", () => {
+  const source = (id: string, overrides = {}) => ({id,name:id,type:"http" as const,url:`https://${id}.example/mcp`,apiKey:"",tool:"search_tags",command:"",args:"",proxyEnabled:true,autocomplete:true,capsules:false,...overrides});
+  it("migrates the old service and ignores the removed master switch", async () => {
+    mocks.getSettings.mockReturnValue(settings({autoComplete:false}));
+    expect(await suggestTags("白发")).toMatchObject([{tag:"white_hair",source:"mcp"}]);
   });
-
-  it("allows external autocomplete while the capsule consumer is disabled", async () => {
-    mocks.getSettings.mockReturnValue(settings({ mcpForCapsule: false }));
-    expect(await searchTagServer("白发")).toEqual([]);
-    expect(mocks.mcpSearch).not.toHaveBeenCalled();
-    expect(await suggestTags("test-model", "白发")).toMatchObject([{ tag: "white_hair", source: "mcp" }]);
-    expect(mocks.mcpSearch).toHaveBeenCalledOnce();
+  it("queries only autocomplete-enabled sources with their own proxy and credentials", async () => {
+    mocks.getSettings.mockReturnValue(settings({externalPromptSources:[source("a",{proxyEnabled:false,apiKey:"key-a"}),source("b",{autocomplete:false}),source("c")]}));
+    await suggestTags("hair");
+    expect(mocks.mcpSearch).toHaveBeenCalledTimes(2);
+    expect(mocks.mcpSearch.mock.calls.map(call=>call[0])).toMatchObject([{url:"https://a.example/mcp",apiKey:"key-a",proxyEnabled:false},{url:"https://c.example/mcp",proxyEnabled:true}]);
   });
-
-  it("blocks both consumers when the master switch is off", async () => {
-    mocks.getSettings.mockReturnValue(settings({ tagServerEnabled: false }));
-    await suggestTags("test-model", "白发");
-    expect(await searchTagServer("白发")).toEqual([]);
-    expect(mocks.mcpSearch).not.toHaveBeenCalled();
+  it("uses independent capsule and completion switches and rejects unknown sources", async () => {
+    mocks.getSettings.mockReturnValue(settings({externalPromptSources:[source("a",{autocomplete:false,capsules:true})]}));
+    expect(await searchExternalPromptSource("hair","a","autocomplete")).toEqual([]);
+    expect(await searchExternalPromptSource("hair","missing","capsules")).toEqual([]);
+    expect(await searchExternalPromptSource("hair","a","capsules")).toHaveLength(1);
+    expect(mocks.mcpSearch).toHaveBeenCalledTimes(1);
+    expect(mocks.mcpSearch.mock.calls[0][2]).toBe(60);
   });
-
-  it("keeps local and NovelAI autocomplete working when external autocomplete is off", async () => {
-    mocks.getSettings.mockReturnValue(settings({ mcpForAutocomplete: false }));
-    const local = [{ tag: "white_hair", count: 100, category: 0 }];
-    mocks.searchDanbooru.mockResolvedValueOnce(local);
-    expect(await suggestTags("test-model", "白发")).toEqual(local);
-    mocks.getToken.mockReturnValue("test-token");
-    mocks.get.mockResolvedValue({ data: { tags: [{ tag: "blue_eyes", count: 50, category: 0 }] } });
-    expect(await suggestTags("test-model", "blue")).toMatchObject([{ tag: "blue_eyes" }]);
-    expect(mocks.get).toHaveBeenCalledWith("https://api.novelai.net/ai/generate-image/suggest-tags", expect.anything());
+  it("does not resurrect deleted sources from legacy settings", async () => {
+    mocks.getSettings.mockReturnValue(settings({externalPromptSources:[]}));
+    expect(await suggestTags("hair")).toEqual([]);
     expect(mocks.mcpSearch).not.toHaveBeenCalled();
   });
-
-  it("retains autocomplete behavior for older settings without the new consumer flag", async () => {
-    const legacy = settings();
-    delete (legacy as Partial<AppSettings>).mcpForAutocomplete;
-    mocks.getSettings.mockReturnValue(legacy);
-    expect(await suggestTags("test-model", "白发")).toMatchObject([{ tag: "white_hair" }]);
+  it("isolates a failed server from healthy servers", async () => {
+    mocks.getSettings.mockReturnValue(settings({externalPromptSources:[source("a"),source("b")]}));
+    mocks.mcpSearch.mockRejectedValueOnce(new Error("offline"));
+    expect(await suggestTags("hair")).toHaveLength(1);
   });
-
-  it("keeps local-dictionary suggestions if the external service is unavailable", async () => {
-    mocks.mcpSearch.mockRejectedValue(new Error("offline"));
-    expect(await suggestTags("test-model", "白发")).toEqual(expect.arrayContaining([
-      expect.objectContaining({ tag: "white hair" }),
-    ]));
-    expect(await searchTagServer("白发")).toEqual([]);
+  it("tests a selected source even when both search switches are off", async () => {
+    mocks.getSettings.mockReturnValue(settings({externalPromptSources:[source("a",{autocomplete:false,capsules:false})]}));
+    expect(await testTagServer("hair","a")).toMatchObject({ok:true});
+    expect(mocks.mcpSearch.mock.calls[0][0].url).toBe("https://a.example/mcp");
   });
-
-  it("can detect the service independently of either consumer switch", async () => {
-    mocks.getSettings.mockReturnValue(settings({ mcpForAutocomplete: false, mcpForCapsule: false }));
-    expect(await testTagServer(" ")).toMatchObject({ ok: true, tags: [{ tag: "white_hair", description: "白发,银发" }] });
-    expect(mocks.mcpSearch).toHaveBeenCalledWith(expect.anything(), "蓝眼 白发 少女", 12);
+  it("parses notes from a REST source and passes its proxy choice", async () => {
+    mocks.getSettings.mockReturnValue(settings({externalPromptSources:[source("a",{type:"rest",proxyEnabled:false})]}));
+    mocks.get.mockResolvedValue({data:[{tag:"blue_eyes",notes:"蓝眼睛"}]});
+    expect(await suggestTags("blue")).toMatchObject([{tag:"blue_eyes",description:"蓝眼睛"}]);
+    expect(mocks.sourceProxyConfig).toHaveBeenCalledWith(false,"https://a.example/mcp");
   });
 });

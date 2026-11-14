@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { desktopUiText, getGeneratePanelText } from "../shared/i18n";
+import { Icon } from "./icons";
+import { InspirationCapsules } from "./InspirationCapsules";
+import { desktopUiText } from "../shared/i18n";
 import { useAppStore } from "../app/store";
 
 const TRANSLATE_URL = "https://translate.google.com/?sl=auto&tl=en&op=translate";
 
-function GoogleTranslate({ language }: { language: unknown }) {
+function GoogleTranslate({ language, onClose }: { language: unknown; onClose: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -42,6 +44,7 @@ function GoogleTranslate({ language }: { language: unknown }) {
   }, [attempt, pageLabel]);
   return <div className="translation-panel">
     <div className="translation-toolbar">
+      <button type="button" onClick={onClose} aria-label={t("common.close")} title={t("common.close")}><Icon name="close" /></button>
       <span>{t("assistant.translate")}</span>
       <button type="button" onClick={() => setAttempt((value) => value + 1)}>{t("workbench.reload")}</button>
     </div>
@@ -55,30 +58,43 @@ function GoogleTranslate({ language }: { language: unknown }) {
   </div>;
 }
 
-export function PreviewSidebar({ children, collapsed }: { children: ReactNode; collapsed: boolean }) {
+export function TranslationPreview({ children }: { children: ReactNode }) {
   const language = useAppStore((state) => state.settings?.language);
-  const t = (key: string) => desktopUiText(language, key);
-  const [tab, setTab] = useState<"translate" | "capsule">("translate");
-  return <aside className={`preview-sidebar${collapsed ? " is-collapsed" : ""}`} aria-label={t("assistant.title")}>
-    <div className="preview-sidebar-tabs" role="tablist" aria-label={t("assistant.title")} hidden={collapsed}>
-      {([ ["translate", t("assistant.translate")], ["capsule", getGeneratePanelText(language).prompt.capsuleTitle] ] as const).map(([id, label]) =>
-        <button key={id} type="button" role="tab" id={`assistant-tab-${id}`}
-          aria-selected={tab === id} aria-controls={`assistant-panel-${id}`}
-          tabIndex={tab === id ? 0 : -1}
-          onKeyDown={(event) => {
-            if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-              event.preventDefault();
-              const next = event.key === "Home" ? "translate" : event.key === "End" ? "capsule" : tab === "translate" ? "capsule" : "translate";
-              setTab(next);
-              document.getElementById(`assistant-tab-${next}`)?.focus();
-            }
-          }} onClick={() => setTab(id)}>{label}</button>)}
+  const [activePanel, setActivePanel] = useState<"translate" | "inspiration" | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [inspirationLoaded, setInspirationLoaded] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const inspirationToggleRef = useRef<HTMLButtonElement>(null);
+  const label = desktopUiText(language, "assistant.translate");
+  const inspirationLabel = desktopUiText(language, "inspiration.title");
+  const close = () => {
+    setActivePanel(null);
+    (activePanel === "inspiration" ? inspirationToggleRef : toggleRef).current?.focus();
+  };
+  return <div className="translation-preview-workspace">
+    <div className="translation-preview-stage">
+      <div className="translation-preview-images" inert={activePanel !== null}>{children}</div>
+      {loaded && <section id="google-translate-overlay" className="translation-preview-overlay" hidden={activePanel !== "translate"} aria-label={label}>
+        <GoogleTranslate language={language} onClose={close} />
+      </section>}
+      {inspirationLoaded && <section id="inspiration-overlay" className="translation-preview-overlay" hidden={activePanel !== "inspiration"} aria-label={inspirationLabel}>
+        <InspirationCapsules active={activePanel === "inspiration"} onClose={close} />
+      </section>}
     </div>
-    <div role="tabpanel" id="assistant-panel-translate" aria-labelledby="assistant-tab-translate" hidden={collapsed || tab !== "translate"}>
-      <GoogleTranslate language={language} />
-    </div>
-    <div role="tabpanel" id="assistant-panel-capsule" aria-labelledby="assistant-tab-capsule" hidden={collapsed || tab !== "capsule"}>
-      {children}
-    </div>
-  </aside>;
+    <aside className="translation-action-rail">
+      <button ref={toggleRef} type="button" className="translation-toggle" title={label} aria-label={label}
+        aria-expanded={activePanel === "translate"} aria-controls={loaded ? "google-translate-overlay" : undefined}
+        onClick={() => { setLoaded(true); setActivePanel(value => value === "translate" ? null : "translate"); }}>
+        <Icon name="translate" />
+        <span>{label}</span>
+      </button>
+      <div className="translation-action-divider" role="separator" />
+      <button ref={inspirationToggleRef} type="button" className="translation-toggle" title={inspirationLabel} aria-label={inspirationLabel}
+        aria-expanded={activePanel === "inspiration"} aria-controls={inspirationLoaded ? "inspiration-overlay" : undefined}
+        onClick={() => { setInspirationLoaded(true); setActivePanel(value => value === "inspiration" ? null : "inspiration"); }}>
+        <Icon name="bulb" />
+        <span>{inspirationLabel}</span>
+      </button>
+    </aside>
+  </div>;
 }

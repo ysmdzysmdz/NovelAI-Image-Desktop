@@ -1,5 +1,5 @@
 // Run with: node scripts/test-workspace-sidebar.cjs
-// Check the real splitter, retained sidebar, and saved layout in Chromium.
+// Check overlay layout, retained inputs, source filtering and real CSV search in Electron.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -17,26 +17,20 @@ if (!process.versions.electron) {
           import React from 'react';
           import { createRoot } from 'react-dom/client';
           import { WorkspaceResizer } from '${root}/src/components/WorkspaceResizer.tsx';
-          import { PreviewSidebar } from '${root}/src/components/PreviewSidebar.tsx';
-          import { useAppStore, WS_RIGHT_COLLAPSED_WIDTH } from '${root}/src/app/store.ts';
-          window.sidebarStore = useAppStore;
-          window.initialCollapsed = useAppStore.getState().wsRightCollapsed;
+          import { TranslationPreview } from '${root}/src/components/PreviewSidebar.tsx';
           function Fixture() {
-            const left = useAppStore(s => s.wsLeftWidth);
-            const right = useAppStore(s => s.wsRightWidth);
-            const collapsed = useAppStore(s => s.wsRightCollapsed);
-            const expand = () => useAppStore.getState().setWsRightCollapsed(false);
             return React.createElement('div', {className:'app-shell'},
               React.createElement('header', {className:'title-bar'}),
               React.createElement('div', {className:'app-notice-slot'}),
               React.createElement('div', {className:'tab-bar'}),
-              React.createElement('div', {className:'workspace', style:{'--ws-left':left+'px','--ws-right':(collapsed?WS_RIGHT_COLLAPSED_WIDTH:right)+'px'}},
-                React.createElement('div', {className:'persistent-tools-view persistent-workbench-view'+(collapsed?' is-right-collapsed':'')},
+              React.createElement('div', {className:'workspace', style:{'--ws-left':'380px'}},
+                React.createElement('div', {className:'persistent-tools-view persistent-workbench-view'},
                   React.createElement('section', {className:'left-panel'}, 'Editor'),
                   React.createElement(WorkspaceResizer, {edge:'left'}),
-                  React.createElement('div', {className:'preview-with-strip'}, 'Image preview'),
-                  React.createElement(WorkspaceResizer, {edge:'right'}),
-                  React.createElement(PreviewSidebar, {collapsed,onExpand:expand}, React.createElement('textarea', {id:'capsule-draft',defaultValue:'Draft'})))),
+                  React.createElement(TranslationPreview, null,
+                    React.createElement('div', {className:'preview-with-strip'},
+                      React.createElement('div', {className:'canvas-area'}, 'Image preview'),
+                      React.createElement('div', null, 'Thumbnails'))))),
               React.createElement('footer', {className:'status-bar'}));
           }
           createRoot(document.getElementById('root')).render(React.createElement(Fixture));
@@ -58,10 +52,12 @@ if (!process.versions.electron) {
     }
   })().catch(error => { console.error(error); process.exitCode=1; });
 } else {
-  const { app, BrowserWindow } = require('electron');
+  const { app, BrowserWindow, ipcMain } = require('electron');
   app.setPath('userData', process.argv[3]);
   app.whenReady().then(async () => {
-    const win = new BrowserWindow({show:false,width:1600,height:900,webPreferences:{sandbox:true,backgroundThrottling:false,offscreen:true}});
+    const catalog = await require('../dist-electron/electron/ipc/inspiration-catalog.js').loadInspirationCatalog(path.join(__dirname,'../resources/inspiration'));
+    ipcMain.handle('inspiration:search', (_event, request) => catalog.search(request));
+    const win = new BrowserWindow({show:false,width:1600,height:900,webPreferences:{preload:path.join(__dirname,'../dist-electron/electron/preload.js'),sandbox:false,backgroundThrottling:false,offscreen:true}});
     win.webContents.on('console-message',event=>{if(event.level==='error')console.error(event.message);});
     const timeout = setTimeout(() => app.exit(1), 30000);
     const wait = () => new Promise(resolve => setTimeout(resolve,40));
@@ -70,11 +66,6 @@ if (!process.versions.electron) {
       if(result?.testError)throw new Error(result.testError);
       return result;
     };
-    const point = () => evaluate(`const r=document.querySelector('.ws-resizer.right').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:document.querySelector('.preview-sidebar').getBoundingClientRect().width};`);
-    const down = p => win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,x:p.x,y:p.y});
-    const move = (p,width) => win.webContents.sendInputEvent({type:'mouseMove',x:Math.round(p.x+p.width-width),y:p.y});
-    const up = (p,width) => win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,x:Math.round(p.x+p.width-width),y:p.y});
-    const drag = async width => { const p=await point(); down(p);await wait();move(p,width);await wait();up(p,width);await wait(); };
     const screenshot = async name => {
       const file=path.join(__dirname,'../.tmp/workspace-sidebar',name+'.png');
       fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -84,58 +75,60 @@ if (!process.versions.electron) {
     try {
       const load = async () => { await win.loadFile(process.argv[2]);await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname,'../src/styles/styles.css'),'utf8'));await wait(); };
       await load();
-      const expanded = await evaluate(`
-        window.pointerLog=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,event=>pointerLog.push([type,event.target.className,event.clientX,event.pointerId]),true);
-        document.querySelector('#assistant-tab-capsule').click();
-        document.querySelector('#capsule-draft').value='Unsaved draft';
+      await evaluate(`
+        check(!document.querySelector('.ws-resizer.right'),'Right resizer still present');
+        check(document.querySelectorAll('.translation-toggle').length===2,'Missing action buttons');
+        document.querySelectorAll('.translation-toggle')[1].click();
+      `); await wait();
+      await evaluate(`
+        check(!document.querySelector('#inspiration-overlay').hidden,'Capsule did not open');
+        const checks=[...document.querySelectorAll('.inspiration-sources input')];
+        check(!checks[0].checked&&checks[1].checked&&checks[2].checked,'Incorrect source defaults');
+        const input=document.querySelector('.inspiration-search-controls input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'初音 twintails');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      `);
+      for(let i=0;i<100;i++) {
+        if(await evaluate(`return !!document.querySelector('.inspiration-result-card');`))break;
+        await wait();
+      }
+      await evaluate(`
+        check(document.querySelector('.inspiration-result-card')?.textContent.includes('hatsune_miku'),'Real CSV intersection search failed');
+        check(document.querySelectorAll('.inspiration-result-group').length===1,'Empty source was displayed');
+        const stage=document.querySelector('.translation-preview-images').getBoundingClientRect();
+        const overlay=document.querySelector('#inspiration-overlay').getBoundingClientRect();
+        check(Math.abs(stage.height-overlay.height)<2&&Math.abs(stage.width-overlay.width)<2,'Overlay does not cover both preview rows');
+        document.querySelectorAll('.translation-toggle')[0].click();
+      `); await wait();
+      await evaluate(`
+        check(document.querySelector('#inspiration-overlay').hidden&&!document.querySelector('#google-translate-overlay').hidden,'Panels overlap');
         window.originalWebview=document.querySelector('webview');
-        return document.querySelector('.preview-with-strip').clientWidth;
-      `);
-      await wait();
-      await drag(180);
+        document.querySelectorAll('.translation-toggle')[1].click();
+      `); await wait();
+      await screenshot('inspiration-results');
       await evaluate(`
-        check(sidebarStore.getState().wsRightCollapsed,'Shrinking the rail did not collapse it');
-        check(document.querySelector('.preview-sidebar').clientWidth<=48,'Collapsed rail did not shrink');
-        check(document.querySelector('.preview-with-strip').clientWidth>${expanded}+100,'Preview did not reclaim sidebar space');
-        check(document.querySelector('#assistant-panel-capsule').hidden,'Collapsed content is still visible');
-        check(localStorage.getItem('langbai.ws.rightCollapsed')==='true','Collapsed state was not saved: '+JSON.stringify({events:pointerLog,saved:localStorage.getItem('langbai.ws.rightCollapsed')}));
-      `);
-      await screenshot('collapsed');
-      await evaluate(`document.querySelector('.preview-sidebar-expand').click();`);await wait();
-      await evaluate(`
-        check(!sidebarStore.getState().wsRightCollapsed,'Expand button failed');
-        check(document.querySelector('.preview-sidebar').clientWidth>200,'Expanded rail is too narrow');
-        check(document.querySelector('#assistant-tab-capsule').getAttribute('aria-selected')==='true','Expansion lost the active tab');
-        check(document.querySelector('#capsule-draft').value==='Unsaved draft','Expansion lost the draft');
-        check(document.querySelector('webview')===originalWebview,'Expansion remounted Google Translate');
-        check(localStorage.getItem('langbai.ws.rightCollapsed')==='false','Expanded state was not saved');
-      `);
-      await screenshot('expanded');
-      await drag(180);await drag(300);
-      await evaluate(`check(!sidebarStore.getState().wsRightCollapsed&&Math.abs(sidebarStore.getState().wsRightWidth-300)<2,'Dragging out the collapsed rail failed');`);
-      const p=await point();down(p);await wait();move(p,180);await wait();move(p,210);await wait();
-      await evaluate(`check(sidebarStore.getState().wsRightCollapsed,'Small movement around the threshold reopened the rail');`);
-      move(p,240);await wait();up(p,240);await wait();
-      await evaluate(`check(!sidebarStore.getState().wsRightCollapsed,'Reversing a collapse drag failed');`);
-      const cancelled=await point();down(cancelled);await wait();move(cancelled,280);await wait();
-      await evaluate(`document.querySelector('.ws-resizer.right').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:1}));`);
-      up(cancelled,280);await wait();
-      await evaluate(`check(Math.abs(Number(localStorage.getItem('langbai.ws.right'))-280)<2,'Cancelled drag was not saved');`);
-      await drag(180);
-      await load();
-      await evaluate(`check(initialCollapsed&&sidebarStore.getState().wsRightCollapsed,'Reload lost the collapsed state');check(sidebarStore.getState().wsRightWidth>220,'Reload lost the expanded width');`);
+        check(document.querySelector('.inspiration-search-controls input').value==='初音 twintails','Switching panels lost query');
+        check(document.querySelector('webview')===originalWebview,'Switching remounted translation');
+        document.querySelector('#inspiration-overlay .translation-toolbar button').click();
+      `); await wait();
+      await evaluate(`check(document.querySelector('#inspiration-overlay').hidden,'Close button failed');check(!document.querySelector('.translation-preview-images').inert,'Preview remained inert');document.querySelectorAll('.translation-toggle')[1].click();`);await wait();
+      await evaluate(`document.querySelectorAll('.inspiration-sources input')[1].click();document.querySelectorAll('.inspiration-sources input')[2].click();`);await wait();
+      await evaluate(`check(document.querySelectorAll('.inspiration-result-card').length===0,'Deselected sources still show results');check(document.querySelector('.inspiration-results').textContent.includes('请选择'),'No-source message missing');`);
       for(const width of [1280,1024,640]) {
         win.setContentSize(width,900);await wait();
         await evaluate(`
           const workspace=document.querySelector('.workspace'),view=document.querySelector('.persistent-workbench-view');
-          check(workspace.scrollWidth<=workspace.clientWidth+1,'Collapsed workspace overflows');
-          check(document.querySelector('.preview-sidebar-expand').getBoundingClientRect().height>0,'Expand button is hidden on a narrow screen');
-          check(document.querySelector('.preview-with-strip').clientWidth>120,'Collapsed layout squeezed out the preview');
+          check(workspace.scrollWidth<=workspace.clientWidth+1,'Workspace overflows');
+          check(document.querySelector('.preview-with-strip').clientWidth>120,'Preview squeezed out');
+          const overlay=document.querySelector('#inspiration-overlay');
+          check(overlay.scrollWidth<=overlay.clientWidth+1,'Capsule content overflows');
           view.scrollTop=view.scrollHeight;
-          check(document.querySelector('.preview-sidebar-expand').getBoundingClientRect().bottom<=view.getBoundingClientRect().bottom+1,'Expand button cannot be reached');
         `);
       }
-      console.log('PASS: drag-to-collapse; button/drag restoration; retained tabs, draft and webview; threshold stability; cancelled drag persistence; reload; narrow layouts');
+      await screenshot('inspiration-narrow');
+      await evaluate(`document.querySelectorAll('.translation-toggle')[1].click();`);await wait();
+      await evaluate(`check(document.querySelector('#inspiration-overlay').hidden,'Toggle did not close panel');`);
+      console.log('PASS: overlay bounds; default sources; real CSV intersection search; empty-source hiding; retained query/webview; close/toggle; deselection; narrow layouts');
     } catch(error) { console.error(error);code=1; }
     finally {clearTimeout(timeout);win.destroy();app.exit(code);}
   });
