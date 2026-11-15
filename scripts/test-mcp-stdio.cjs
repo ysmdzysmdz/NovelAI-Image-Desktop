@@ -28,7 +28,11 @@ const assert = require('node:assert/strict');
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 9);
+    assert.equal(tools.length, 11);
+    const inspiration = tools.find(tool => tool.name === 'search_inspiration');
+    assert.deepEqual(inspiration.inputSchema.properties.source.enum, ['artist', 'general', 'character']);
+    assert.deepEqual(inspiration.inputSchema.required, ['source', 'query']);
+    assert.deepEqual(inspiration.inputSchema.properties.limit.enum, [0, 3]);
     for (const name of ['set_parameters', 'quote_generation', 'enqueue_generation']) {
       const model = tools.find(tool => tool.name === name).inputSchema.properties.parameters.properties.model;
       assert(model.enum.includes('nai-diffusion-5-full-medium'));
@@ -62,6 +66,13 @@ const assert = require('node:assert/strict');
     const badCharacter = await client.callTool({ name: 'quote_generation', arguments: { charCaptions: [{ prompt: 'a', x: 2 }] } });
     assert.equal(badCharacter.isError, true);
     assert.equal(calls.length, 3);
+    const searchArgs = { source: 'character', query: 'blue_hair long_hair', limit: 0 };
+    const search = await client.callTool({ name: 'search_inspiration', arguments: searchArgs });
+    assert(!search.isError, JSON.stringify(search));
+    assert.deepEqual(search.structuredContent.arguments, searchArgs);
+    const badSearch = await client.callTool({ name: 'search_inspiration', arguments: { source: 'all', query: ' ' } });
+    assert.equal(badSearch.isError, true);
+    assert.equal(calls.length, 4);
     await app.close();
     const disconnected = await client.callTool({ name: 'get_state', arguments: {} });
     assert.equal(disconnected.isError, true);

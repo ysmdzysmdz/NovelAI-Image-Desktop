@@ -1115,7 +1115,12 @@ export interface ImportedParams {
 }
 
 export interface NaiDesktopApi {
+  updateLocalSeries: (request: import("./local-data").LocalSeriesUpdate) => Promise<void>;
+  updateLocalCategory: (request: import("./local-data").LocalCategoryUpdate) => Promise<void>;
+  listLocalData: (request: import("./local-data").LocalDataQuery) => Promise<import("./local-data").LocalDataPage>;
+  updateLocalData: (request: import("./local-data").LocalDataUpdate) => Promise<void>;
   searchInspiration: (request: import("./inspiration").InspirationSearchRequest) => Promise<import("./inspiration").InspirationSearchResult>;
+  exportInspirationData: () => Promise<string | null>;
   onMcpRequest: (callback: (request: import("./mcp").McpRequest) => void) => () => void;
   replyMcpRequest: (response: import("./mcp").McpResponse) => void;
   mcpReady: () => void;
@@ -1128,15 +1133,6 @@ export interface NaiDesktopApi {
   openBackupDirectory: () => Promise<{ ok: boolean; message?: string }>;
   onImageSaveFeedback: (callback: (notices: import("./images/image-save-feedback").ImageSaveNotice[]) => void) => () => void;
   dismissImageSaveFeedback: (id: number) => void;
-  promptCodexCache: () => Promise<
-    import("../features/prompt-codex/prompt-codex").PromptCodexSnapshot | null
-  >;
-  promptCodexBundled: () => Promise<
-    import("../features/prompt-codex/prompt-codex").PromptCodexSnapshot
-  >;
-  promptCodexUpdate: () => Promise<
-    import("../features/prompt-codex/prompt-codex").PromptCodexSnapshot
-  >;
   importStylePromptPresetImages: (
     presetId: string,
     availableSlots: number,

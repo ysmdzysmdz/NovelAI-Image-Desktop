@@ -65,6 +65,7 @@ import ReferencePresetManager, {
 import { desktopUiFormat, desktopUiText, getGeneratePanelText, getLocalizedTabItems, getSettingsSectionText, getSettingsShellText, getTokenGuideText, localizedDesktopOptionLabel, SUPPORTED_APP_LANGUAGES } from "../shared/i18n";
 import { PromptTextarea } from "../features/prompt-editor/PromptTextarea";
 import { INSPIRATION_SOURCES, promptDataSources } from "../shared/inspiration";
+import { InspirationExportButton } from "../features/settings/InspirationExportButton";
 import {
   APP_NAME,
   DIRECTOR_TOOLS,
@@ -3568,7 +3569,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
               )}
               {section === "prompt" && (
                 <div className="settings-form">
-                  <SettingsSection number={1} title={layoutText.groups.behavior}>
+                  <SettingsSection number={1} title={layoutText.groups.behavior} actions={<InspirationExportButton language={settings.language} />}>
                     <div className="toggle-list settings-span-12">
                       {INSPIRATION_SOURCES.map(source => <Toggle key={source}
                         checked={promptDataSources(settings.promptDataSources).includes(source)}

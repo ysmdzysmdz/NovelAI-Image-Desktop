@@ -1,6 +1,6 @@
 # 用 Codex 控制 NovelAI Image Desktop
 
-第一版通过 **stdio MCP** 提供 9 个工具。MCP 进程使用官方 TypeScript SDK，连接已经运行的桌面应用；所有生图任务复用界面中的文生图队列。手机继续连接电脑上的 Codex，MCP 在电脑本机运行。
+通过 **stdio MCP** 提供 11 个工具。MCP 进程使用官方 TypeScript SDK，连接已经运行的桌面应用；所有生图任务复用界面中的文生图队列。手机继续连接电脑上的 Codex，MCP 在电脑本机运行。
 
 ## 启动与连接
 
@@ -46,6 +46,7 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 
 | 工具 | 用途 |
 | --- | --- |
+| `search_inspiration` | 选择 artist/general/character，按空格分隔关键词取交集，默认最多返回 3 条灵感胶囊数据，limit=0 返回全部，附匹配总数 |
 | `get_state` | 当前参数、账户摘要、共享队列、最近 50 个 MCP 任务；不返回 API Token、代理设置或参考图字节 |
 | `set_parameters` | 修改桌面参数；可同时设置 `batchCount`，不会触发生图 |
 | `quote_generation` | 根据当前参考图、角色和可选参数覆盖，报价 1–20 张文生图；不会发送生图请求 |
@@ -62,6 +63,30 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 调用 `roll_random_artist_string` 前，先在桌面“工具 → 随机画师串”中勾选分组并设置条件。它与主界面风格预设旁的 Roll 按钮共用当前会话配置，包含固定提示词、数量和权重范围；这些配置不参与备份。各分组的“默认勾选”开关单独写入本地配置文件，启动和重置时恢复，且不参与备份；启动后无需打开工具页，MCP 即可使用这些默认分组。主界面 Roll 将结果填入风格提示词，MCP 仅返回结果。
 
 参数修改采用与界面相同的模型、尺寸和范围约束。宽高必须为 64 的倍数、总面积不超过 3,145,728 像素；不会悄悄调整错误的尺寸。参数覆盖会更新可见工作台，同时提交任务保留自己的不可变快照。之后修改界面提示词不会改变已提交任务。
+
+## 灵感胶囊搜索
+
+主要用于锁定 character tag 的 `looks`（外观）和 `outfit`（服装），以及查询 general tag 是否收录为标准 Danbooru tag。查询依据是本地数据，不是实时 Danbooru 校验；未命中不代表该标签一定不标准。
+
+Agent 调用示例：
+
+```json
+{ "source": "character", "query": "blue_hair long_hair" }
+```
+
+`search_inspiration` 的 `source`、`query` 必填。一次选择一个来源，多词标签保留下划线，多个关键词用空格分隔。匹配不区分大小写，每个关键词都必须在同一条记录的可搜索字段中出现（子串匹配，可以跨字段）；不是跨来源求交集。`count` 不参与搜索，空白查询会报错。
+
+可提供的数据已写入 MCP 工具说明，agent 发现工具时即可读取：
+
+| 来源 | 返回字段 |
+| --- | --- |
+| artist | tag（标签）、aliases（别名）、count（计数）、notes（备注） |
+| general | tag、aliases、zh（中文）、count、notes、category_l1（一级分类）、category_l2（二级分类） |
+| character | tag、aliases、zh、count、notes、series（作品系列）、looks（外观）、outfit（服装） |
+
+返回值仅包含 `entries: [{ tag, fields }]` 和 `total`（全部匹配数）。可选参数 `limit` 仅接受 `0` 或 `3`，默认 `3`：`3` 最多返回前 3 条，`0` 返回全部匹配记录（不受界面每页 60 条限制）；无匹配时返回 `entries: []`、`total: 0`。`fields` 保留 CSV 原始字符串（包括 count），空字符串表示未记录。不提供分页，agent 可增加关键词缩小范围。可用字段说明保留在工具描述中，不在每次结果中重复返回。Agent 应优先使用 `limit: 3`，避免返回数据过多挤占上下文；仅在确实需要全部匹配数据时使用 `limit: 0`。
+
+搜索复用桌面的当前本地数据索引，编辑保存后即时生效，无需打开灵感胶囊面板。此工具不修改提示词，也不触发生图。更新构建后重启桌面应用并刷新 MCP 连接即可发现工具。
 
 ## 手机指令示例
 

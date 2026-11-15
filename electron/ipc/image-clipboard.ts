@@ -62,7 +62,7 @@ export async function savePastedImageFiles(raw: unknown) {
   });
   if (inputs.reduce((sum,b)=>sum+b.length,0) > 64 * 1024 * 1024) throw new Error("Clipboard images exceed 64 MB");
   const metadata = await Promise.all(inputs.map(validateImage));
-  // Persistent app-managed inputs: do not remove files still used by a task.
+  // Keep inputs available throughout the session; main clears them on will-quit.
   const directory = path.join(app.getPath("userData"), "image-inputs");
   await fs.mkdir(directory, {recursive:true});
   const saved: string[] = [];

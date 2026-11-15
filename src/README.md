@@ -19,7 +19,6 @@ src/
 │   ├── metadata/           图片元数据读取与参数恢复
 │   ├── online-gallery/     在线图库浏览与下载
 │   ├── presets/            提示词、角色与参考图预设
-│   ├── prompt-codex/       提示词法典浏览与检索
 │   ├── prompt-editor/      提示词编辑与文本处理
 │   ├── settings/           设置界面与数据备份
 │   └── tags/               标签检索与 QuickTag
@@ -38,7 +37,6 @@ src/
 | `features/presets/` | `PositivePromptPresets.tsx`、`positive-prompt-presets.ts` 管理正面提示词预设；`character-presets.ts` 处理角色提示词；`ReferencePresetManager.tsx` 管理参考图预设；`ReferenceCatalogPanel.tsx`、`referenceCatalog.ts` 浏览与读取在线参考图目录；其余组件处理质量预设和风格导出。 |
 | `features/artists/` | `RandomArtistString.tsx` 提供随机画师串界面；`artist-lab.ts` 定义画师库数据和随机数工具；`artist-recipe.ts`、`artist-string-weights.ts` 处理画师串与权重；`weight-distribution.ts` 控制权重分布；收藏、自定义画师池与状态组件也集中在此。 |
 | `features/tags/` | `AitagGallery.tsx`、`aitag.ts` 提供 Aitag 浏览和数据处理；`QuickTagNavigation.tsx`、`quicktag.ts` 提供 QuickTag 导航；`prompt-data.ts` 保存共用标签分类、翻译和提示词工具数据。 |
-| `features/prompt-codex/` | `PromptCodex.tsx` 是法典页面；`prompt-codex.ts` 定义书目、分类、数据结构和搜索逻辑，离线数据从 `public/` 读取。 |
 | `features/metadata/` | `MetadataInspector.tsx` 查看图片原数据；`MetadataApplyPanel.tsx` 选择要恢复的参数；`png-meta.ts` 解析图片元数据；`metadata-selection.ts`、`metadata-replay.ts` 处理选择和恢复；`metadata-snapshot.ts` 保存与载入元数据快照。 |
 | `features/inpaint/` | `InpaintCanvas.tsx` 提供重绘画布；`inpaint-brush.ts`、`inpaint-mask.ts` 处理画笔和蒙版；`inpaint-export.ts` 跟踪与发起导出；`inpaint-export.worker.ts` 在 Worker 中处理导出任务。 |
 | `features/generation/` | `anlas.ts` 估算生图及其他图片操作消耗；`nai-dimensions.ts` 约束和调整图片尺寸；`nai-endpoint.ts` 规范化 NovelAI 服务地址。实际 API 调用在 `electron/ipc/nai.ts` 中。 |

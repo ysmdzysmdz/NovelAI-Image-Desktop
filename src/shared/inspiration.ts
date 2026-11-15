@@ -8,6 +8,10 @@ export interface InspirationSearchRequest {
   query: string;
   sources: InspirationSource[];
   pages?: Partial<Record<InspirationSource, number>>;
+  /** null matches empty fields; undefined or an empty string leaves the field unrestricted. */
+  categoryL1?: string | null;
+  categoryL2?: string | null;
+  series?: string | null;
 }
 export interface InspirationSearchGroup {
   source: InspirationSource;

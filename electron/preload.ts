@@ -2,10 +2,14 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createImageSaveTracker, type ImageSaveNotice } from "../src/shared/images/image-save-feedback";
 import type { AnlasQuoteRequest, AppSettings, ArtistStylePreviewResult, ArtistStylePreviewPage, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, DataBackupImportResult, DataBackupInspectResult, DataBackupOperationResult, DataBackupStatus, GenerateExtras, GenerationPreviewEvent, GenerateParams, I2IParams, NAIInpaintModel, SettingKey, UpscaleScale, StylePromptPreviewImage, ReferencePresetExportRequest, ReferencePresetLibrary, ReferencePresetOperationResult, ReferencePresetSaveRequest, MetadataSnapshotPayload } from "../src/shared/types";
 import type { AitagSearchRequest } from "../src/features/tags/aitag";
-import type { PromptCodexSnapshot } from "../src/features/prompt-codex/prompt-codex";
 const imageSaves = createImageSaveTracker();
 
 contextBridge.exposeInMainWorld("naiDesktop", {
+  updateLocalSeries: (request: import("../src/shared/local-data").LocalSeriesUpdate) => ipcRenderer.invoke("localData:series", request),
+  updateLocalCategory: (request: import("../src/shared/local-data").LocalCategoryUpdate) => ipcRenderer.invoke("localData:category", request),
+  listLocalData: (request: import("../src/shared/local-data").LocalDataQuery) => ipcRenderer.invoke("localData:list", request),
+  updateLocalData: (request: import("../src/shared/local-data").LocalDataUpdate) => ipcRenderer.invoke("localData:update", request),
+  exportInspirationData: () => ipcRenderer.invoke("inspiration:export"),
   searchInspiration: (request: import("../src/shared/inspiration").InspirationSearchRequest) =>
     ipcRenderer.invoke("inspiration:search", request),
   onMcpRequest: (callback: (request: import("../src/shared/mcp").McpRequest) => void) => {
@@ -31,12 +35,6 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("dataBackup:selectDirectory"),
   openBackupDirectory: (): Promise<{ ok: boolean; message?: string }> =>
     ipcRenderer.invoke("dataBackup:openDirectory"),
-  promptCodexCache: (): Promise<PromptCodexSnapshot | null> =>
-    ipcRenderer.invoke("promptCodex:cache"),
-  promptCodexBundled: (): Promise<PromptCodexSnapshot> =>
-    ipcRenderer.invoke("promptCodex:bundled"),
-  promptCodexUpdate: (): Promise<PromptCodexSnapshot> =>
-    ipcRenderer.invoke("promptCodex:update"),
   artistLabSearchArtists: (query?: string, limit?: number) =>
     ipcRenderer.invoke("artistLab:searchArtists", query, limit),
   artistLabPopularArtists: (limit?: number, force?: boolean) =>

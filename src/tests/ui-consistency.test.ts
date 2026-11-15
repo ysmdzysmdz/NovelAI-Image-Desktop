@@ -385,7 +385,6 @@ describe("desktop UI consistency guards", () => {
     const files = [
       "src/app/App.tsx",
       "src/features/tags/AitagGallery.tsx",
-      "src/features/prompt-codex/PromptCodex.tsx",
       "src/features/comic/TagComicGenerator.tsx",
     ];
     for (const file of files) {
@@ -516,17 +515,6 @@ describe("desktop UI consistency guards", () => {
     }
   });
 
-  it("keeps Prompt Codex active while excluding its retired request enhancer", () => {
-    const tools = fs.readFileSync(path.join(projectRoot, "src", "app/ToolsHub.tsx"), "utf8");
-    const component = fs.readFileSync(path.join(projectRoot, "src", "features/prompt-codex/PromptCodex.tsx"), "utf8");
-    const nai = fs.readFileSync(path.join(projectRoot, "electron", "ipc", "nai.ts"), "utf8");
-    expect(tools).toContain('setActiveTool("promptCodex")');
-    expect(component).toContain("promptCodexBundled()");
-    expect(fs.existsSync(path.join(projectRoot, "public", "prompt-codex.json.gz"))).toBe(true);
-    expect(fs.existsSync(path.join(projectRoot, "src", "data", "prompt-codex.json"))).toBe(false);
-    expect(fs.existsSync(path.join(projectRoot, "src", "prompt-codex-retrieval.ts"))).toBe(false);
-    expect(nai).not.toMatch(/codexEnabled|ruleRepairEnabled|PromptCodexMatch/);
-  });
 
   it("keeps typography, radii, stacking and breakpoints on bounded scales", () => {
     const css = fs.readFileSync(path.join(projectRoot, "src", "styles/styles.css"), "utf8");

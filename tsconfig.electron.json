@@ -30,8 +30,6 @@
     "src/features/generation/anlas.ts",
     "src/features/tags/aitag.ts",
     "src/shared/utils/error-message.ts",
-    "src/features/prompt-codex/prompt-codex.ts",
-    "src/prompt-codex-retrieval.ts",
     "electron/bootstrap.ts",
     "electron/credential-helper.ts"
   ],

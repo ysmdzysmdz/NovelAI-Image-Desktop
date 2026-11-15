@@ -6,6 +6,12 @@ import { useAppStore } from "../app/store";
 import { desktopUiText } from "../shared/i18n";
 import { INSPIRATION_SOURCES, promptDataSources, type InspirationSource, type InspirationSearchResult } from "../shared/inspiration";
 import { Icon } from "./icons";
+import { InspirationEditMenu } from "./InspirationEditMenu";
+import { SelectMenu } from "./ui";
+import type { LocalDataCategory, LocalDataFilterCounts } from "../shared/local-data";
+
+const EMPTY_FILTER = "\0empty";
+const searchFilter = (value: string) => value === EMPTY_FILTER ? null : value || undefined;
 
 export function InspirationCapsules({ onClose, active = true }: { onClose: () => void; active?: boolean }) {
   const searchRef = useRef<HTMLInputElement>(null);
@@ -27,19 +33,57 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [attempt, setAttempt] = useState(0);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [editMenu, setEditMenu] = useState<{ x: number; y: number; source: InspirationSource; values: string[] } | null>(null);
+  useEffect(() => { if (!active) setEditMenu(null); }, [active]);
+  const [categories, setCategories] = useState<LocalDataCategory[]>([]);
+  const [seriesOptions, setSeriesOptions] = useState<{ name: string; count: number }[]>([]);
+  const [generalCounts, setGeneralCounts] = useState<LocalDataFilterCounts | null>(null);
+  const [characterCounts, setCharacterCounts] = useState<LocalDataFilterCounts | null>(null);
+  const [categoryL1, setCategoryL1] = useState("");
+  const [categoryL2, setCategoryL2] = useState("");
+  const [series, setSeries] = useState("");
+  const categoryL1Ref = useRef(categoryL1);
+  categoryL1Ref.current = categoryL1;
+  const [filtersStatus, setFiltersStatus] = useState<"loading" | "ready" | "error">("loading");
+  const secondCounts = categoryL1
+    ? generalCounts?.categoryL2ByParent.find(item => item.name === (categoryL1 === EMPTY_FILTER ? "" : categoryL1))
+    : { total: generalCounts?.total ?? 0, empty: generalCounts?.emptyCategoryL2 ?? 0 };
+  const countLabel = (key: string, count: number | undefined) => `${t(key)} (${count ?? 0})`;
+  const hasFilter = (sources.includes("general") && !!(categoryL1 || categoryL2)) || (sources.includes("character") && !!series);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    setFiltersStatus("loading");
+    void Promise.all([
+      window.naiDesktop.listLocalData({ source: "general", query: "", page: 0 }),
+      window.naiDesktop.listLocalData({ source: "character", query: "", page: 0 }),
+    ]).then(([general, character]) => {
+      if (cancelled) return;
+      const nextCategories = general.categories ?? [];
+      const nextSeries = character.seriesDetails ?? [];
+      setCategories(nextCategories); setSeriesOptions(nextSeries);
+      setGeneralCounts(general.filterCounts); setCharacterCounts(character.filterCounts);
+      setCategoryL1(current => current === EMPTY_FILTER || nextCategories.some(item => item.name === current) ? current : "");
+      setCategoryL2(current => current === EMPTY_FILTER || nextCategories.find(item => item.name === categoryL1Ref.current)?.children.some(item => item.name === current) ? current : "");
+      setSeries(current => current === EMPTY_FILTER || nextSeries.some(item => item.name === current) ? current : "");
+      setPages({}); setFiltersStatus("ready");
+    }).catch(() => { if (!cancelled) setFiltersStatus("error"); });
+    return () => { cancelled = true; };
+  }, [active, attempt]);
 
   useEffect(() => {
     let cancelled = false;
     setResult(null);
-    if (isComposing || !query.trim() || !sources.length) { setStatus("idle"); return; }
+    if (!active || isComposing || (!query.trim() && !hasFilter) || !sources.length) { setStatus("idle"); return; }
     setStatus("loading");
     const timer = window.setTimeout(() => {
-      void window.naiDesktop.searchInspiration({ query, sources, pages }).then(value => {
+      void window.naiDesktop.searchInspiration({ query, sources, pages, categoryL1: searchFilter(categoryL1), categoryL2: searchFilter(categoryL2), series: searchFilter(series) }).then(value => {
         if (!cancelled) { setResult(value); setStatus("ready"); }
       }).catch(() => { if (!cancelled) setStatus("error"); });
     }, 180);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [query, isComposing, sources, pages, attempt]);
+  }, [query, isComposing, sources, pages, attempt, categoryL1, categoryL2, series, hasFilter, active]);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,14 +141,29 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
           }}/>{source.name || "未命名数据源"}
         </label>)}
       </div>
+      <div className="inspiration-filters">
+        {sources.includes("general") && <>
+          <label><span>{t("inspiration.categoryL1")}</span><SelectMenu ariaLabel={t("inspiration.categoryL1")} value={categoryL1} disabled={filtersStatus !== "ready"}
+            options={[{ value: "", label: countLabel("inspiration.all", generalCounts?.total) }, { value: EMPTY_FILTER, label: countLabel("inspiration.uncategorized", generalCounts?.emptyCategoryL1) }, ...categories.map(item => ({ value: item.name, label: `${item.name} (${item.count})` }))]}
+            onChange={value => { setCategoryL1(value); setCategoryL2(""); setPages({}); }} /></label>
+          <label><span>{t("inspiration.categoryL2")}</span><SelectMenu ariaLabel={t("inspiration.categoryL2")} value={categoryL2} disabled={filtersStatus !== "ready"}
+            options={[{ value: "", label: countLabel("inspiration.all", secondCounts?.total) }, { value: EMPTY_FILTER, label: countLabel("inspiration.uncategorized", secondCounts?.empty) }, ...(categories.find(item => item.name === categoryL1)?.children ?? []).map(item => ({ value: item.name, label: `${item.name} (${item.count})` }))]}
+            onChange={value => { setCategoryL2(value); setPages({}); }} /></label>
+        </>}
+        {sources.includes("character") && <label><span>{t("inspiration.series")}</span><SelectMenu ariaLabel={t("inspiration.series")} value={series} disabled={filtersStatus !== "ready"}
+          options={[{ value: "", label: countLabel("inspiration.all", characterCounts?.total) }, { value: EMPTY_FILTER, label: countLabel("inspiration.noSeries", characterCounts?.emptySeries) }, ...seriesOptions.map(item => ({ value: item.name, label: `${item.name} (${item.count})` }))]}
+          onChange={value => { setSeries(value); setPages({}); }} /></label>}
+        {hasFilter && <button type="button" onClick={() => { setCategoryL1(""); setCategoryL2(""); setSeries(""); setPages({}); }}>{t("inspiration.clearFilters")}</button>}
+      </div>
+      {filtersStatus === "error" && <div role="alert">{t("inspiration.filtersError")} <button type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></div>}
       {copyNotice && <span role="status">{t(copyNotice)}</span>}
     </div>
     <div className="inspiration-results" aria-busy={status === "loading"}>
       {!sources.length && !external.some(source => source.capsules) ? <p role="status">{t("inspiration.noSources")}</p>
-        : !query.trim() ? <p role="status">{t("inspiration.empty")}</p>
+        : !query.trim() && !hasFilter ? <p role="status">{t("inspiration.empty")}</p>
         : status === "loading" ? <p role="status">{t("inspiration.loading")}</p>
         : status === "error" ? <div role="alert"><p>{t("inspiration.error")}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></div>
-        : result?.groups.length === 0 && !external.some(source => source.capsules) ? <p role="status">{t("inspiration.noResults")}</p> : null}
+        : result?.groups.length === 0 && (!query.trim() || !external.some(source => source.capsules)) ? <p role="status">{t("inspiration.noResults")}</p> : null}
       {result?.groups.map(group => <section key={group.source} className="inspiration-result-group" aria-label={t(`inspiration.${group.source}`)}>
         <header>
           <h3>{t(`inspiration.${group.source}`)} <small>{group.total.toLocaleString()}</small></h3>
@@ -115,7 +174,13 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
           </div>
         </header>
         <div className="inspiration-result-grid">
-          {group.entries.map(entry => <article key={entry.tag} className="inspiration-result-card">
+          {group.entries.map(entry => <article key={entry.tag} className="inspiration-result-card" tabIndex={0}
+            onContextMenu={event => {
+              event.preventDefault(); event.stopPropagation();
+              event.currentTarget.focus({ preventScroll: true });
+              const bounds = event.currentTarget.getBoundingClientRect();
+              setEditMenu({ x: event.clientX || bounds.left, y: event.clientY || bounds.top, source: group.source, values: Object.values(entry.fields) });
+            }}>
             <div className="inspiration-result-title"><strong>{entry.fields.zh || entry.tag}</strong>
               <button type="button" title={t("inspiration.copy")} aria-label={`${t("inspiration.copy")}: ${entry.tag}`} onClick={() => void copyTag(entry.tag)}><Icon name="copy" /></button>
             </div>
@@ -142,5 +207,10 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
         </section>;
       })}
     </div>
+    {active && editMenu && <InspirationEditMenu x={editMenu.x} y={editMenu.y} label={t("inspiration.edit")} onClose={() => setEditMenu(null)}
+      onEdit={() => {
+        useAppStore.setState({ activeTab: "tools", localDataRequest: { source: editMenu.source, values: editMenu.values } });
+        setEditMenu(null); onClose();
+      }} />}
   </div>;
 }

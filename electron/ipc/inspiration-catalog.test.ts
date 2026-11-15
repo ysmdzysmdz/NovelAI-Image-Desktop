@@ -8,6 +8,45 @@ function entry(tag: string, fields: Record<string, string> = {}): InspirationEnt
 }
 
 describe("bundled inspiration catalog", () => {
+  it("filters empty fields independently, combines them with parents and keywords, and paginates", () => {
+    const uncategorized = entry("missing");
+    const parentOnly = entry("parent_only", { category_l1: "A", category_l2: " " });
+    const characters = Array.from({ length: 61 }, (_, i) => entry(`hero_${i}`, { series: "" }));
+    const catalog = new InspirationCatalog({ artist: [],
+      general: [uncategorized, parentOnly, entry("complete", { category_l1: "A", category_l2: "B" })],
+      character: [...characters, entry("named", { series: "作品" })],
+    });
+    expect(catalog.search({ query: "", sources: ["general"], categoryL1: null }).groups[0].entries).toEqual([uncategorized]);
+    expect(catalog.search({ query: "", sources: ["general"], categoryL2: null }).groups[0].entries).toEqual([uncategorized, parentOnly]);
+    expect(catalog.search({ query: "", sources: ["general"], categoryL1: "A", categoryL2: null }).groups[0].entries).toEqual([parentOnly]);
+    expect(catalog.search({ query: "complete", sources: ["general"], categoryL2: null }).groups).toEqual([]);
+    expect(catalog.search({ query: "", sources: ["character"], series: null, pages: { character: 1 } }).groups[0])
+      .toMatchObject({ total: 61, page: 1, entries: [characters[60]] });
+    expect(catalog.search({ query: "hero_60", sources: ["character"], series: null }).groups[0].entries).toEqual([characters[60]]);
+    expect(catalog.search({ query: "", sources: ["general"], categoryL1: "", categoryL2: "" }).groups).toEqual([]);
+  });
+
+  it("browses exact categories and series without keywords and combines filters with search", () => {
+    const filtered = new InspirationCatalog({
+      artist: [entry("artist")],
+      general: [entry("blue", { category_l1: "外观", category_l2: "头发" }), entry("red", { category_l1: "服饰", category_l2: "头发" })],
+      character: [entry("alice", { series: "作品A" }), entry("bob", { series: "作品AB" })],
+    });
+    const sources = ["artist", "general", "character"] as const;
+    expect(filtered.search({ query: "", sources: [...sources], categoryL1: "外观", categoryL2: "头发" }).groups.map(group => group.entries.map(item => item.tag))).toEqual([["blue"]]);
+    expect(filtered.search({ query: "", sources: [...sources], series: "作品A" }).groups.map(group => group.entries.map(item => item.tag))).toEqual([["alice"]]);
+    expect(filtered.search({ query: "red", sources: ["general"], categoryL1: "外观" }).groups).toEqual([]);
+    expect(filtered.search({ query: "blue", sources: ["general"], categoryL1: "外观" }).groups[0].total).toBe(1);
+    expect(filtered.search({ query: "", sources: ["artist"], categoryL1: "外观", series: "作品A" }).groups).toEqual([]);
+  });
+
+  it("paginates after category filtering", () => {
+    const items = Array.from({ length: 125 }, (_, i) => entry(`tag_${i}`, { category_l1: i < 61 ? "A" : "B" }));
+    const filtered = new InspirationCatalog({ artist: [], general: items, character: [] });
+    const result = filtered.search({ query: "", sources: ["general"], categoryL1: "A", pages: { general: 9 } });
+    expect(result.groups[0]).toMatchObject({ total: 61, page: 1, entries: [items[60]] });
+  });
+
   it("reads BOM, CRLF, quoted commas, escaped quotes and multiline fields", () => {
     expect(parseInspirationCsv('\uFEFFtag,zh,notes\r\nblue_hair,蓝发,"blue, long\r\nhair with ""ribbon"""\r\n\r\n'))
       .toEqual([entry("blue_hair", { zh: "蓝发", notes: 'blue, long\r\nhair with "ribbon"' })]);

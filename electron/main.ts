@@ -1,10 +1,14 @@
 import { recoverLegacyCredentials } from "./ipc/credential-recovery";
+import { LocalDataService } from "./ipc/local-data";
+import type { LocalSeriesUpdate, LocalCategoryUpdate, LocalDataQuery, LocalDataUpdate } from "../src/shared/local-data";
 import { loadInspirationCatalog } from "./ipc/inspiration-catalog";
+import { exportInspirationData } from "./ipc/inspiration-export";
 import type { InspirationSearchRequest } from "../src/shared/inspiration";
 import { listSystemFonts } from "./ipc/system-fonts";
 import { createTranslationProxySync, TRANSLATION_PARTITION } from "./ipc/translation-session-proxy";
 import { isTranslationNavigation } from "./ipc/translation-navigation";
 import { copyImageToClipboard, readClipboardImageFiles, savePastedImageFiles } from "./ipc/image-clipboard";
+import { clearImageInputs } from "./ipc/image-input-cleanup";
 import {
   app,
   BrowserWindow,
@@ -20,6 +24,7 @@ import fs from "fs";
 import { startMcpControlServer } from "./mcp/control-server";
 import { createMcpRendererBridge } from "./mcp/renderer-bridge";
 import { callMcpOutputTool } from "./mcp/output-tools";
+import { callMcpInspirationTool } from "./mcp/inspiration-tools";
 import { fileURLToPath } from "url";
 import { openImage } from "./ipc/open-image";
 import { resolveComicProjectMedia } from "./ipc/comic-project-backup";
@@ -58,11 +63,6 @@ import { artistStylePreview, artistStylePreviewPage, loadPopularArtistRanking, l
 import { createArtistPoolSyncManager } from "./ipc/artist-pool-sync";
 import { createArtistCatalogService } from "./ipc/artist-catalog-service";
 import { createSelectedArtistPoolManager, createArtistPoolTotalService } from "./ipc/artist-pool-selected";
-import {
-  loadPromptCodexCache,
-  loadBundledPromptCodex,
-  updatePromptCodex,
-} from "./ipc/prompt-codex";
 import {
   loadMetadataSnapshotFile,
   readMetadataSnapshotFromPath,
@@ -160,6 +160,28 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+const pendingImageInputSaves = new Set<Promise<string[]>>();
+let imageInputCleanupStarted = false;
+let imageInputCleanupFinished = false;
+// will-quit runs after windows have closed, so cancelling a window close never
+// deletes inputs. Prevent exit until in-flight saves and cleanup have finished.
+app.on("will-quit", event => {
+  if (imageInputCleanupFinished) return;
+  event.preventDefault();
+  if (imageInputCleanupStarted) return;
+  imageInputCleanupStarted = true;
+  void (async () => {
+    try {
+      await Promise.allSettled([...pendingImageInputSaves]);
+      await clearImageInputs(app.getPath("userData"));
+    } catch (error) {
+      console.warn("[image-inputs] Exit cleanup failed; remaining files were retained.", error);
+    } finally {
+      imageInputCleanupFinished = true;
+      app.quit();
+    }
+  })();
+});
 let mcpBridge: ReturnType<typeof createMcpRendererBridge> | undefined;
 let syncTranslationProxy: ReturnType<typeof createTranslationProxySync>;
 
@@ -521,10 +543,39 @@ function createWindow() {
 }
 
 function registerIpc() {
-  // Load the bundled CSVs once at startup; searches reuse this in-memory index.
-  const inspirationCatalog = loadInspirationCatalog(app.isPackaged
+  // Editable copies survive updates and work in read-only installation directories.
+  const inspirationDirectory = app.isPackaged
     ? path.join(process.resourcesPath, "inspiration")
-    : path.join(app.getAppPath(), "resources", "inspiration"));
+    : path.join(app.getAppPath(), "resources", "inspiration");
+  const localData = new LocalDataService(path.join(app.getPath("userData"), "inspiration"));
+  const localDataReady = localData.initialize(inspirationDirectory);
+  let inspirationCatalog = localDataReady.then(() => loadInspirationCatalog(localData.directory));
+  ipcMain.handle("inspiration:export", async () => {
+    await localDataReady;
+    return exportInspirationData(localData.directory);
+  });
+  ipcMain.handle("localData:list", async (_event, request: LocalDataQuery) => {
+    await localDataReady;
+    return localData.list(request);
+  });
+  ipcMain.handle("localData:series", async (_event, request: LocalSeriesUpdate) => {
+    await localDataReady;
+    await localData.updateSeries(request);
+    inspirationCatalog = loadInspirationCatalog(localData.directory);
+    await inspirationCatalog;
+  });
+  ipcMain.handle("localData:category", async (_event, request: LocalCategoryUpdate) => {
+    await localDataReady;
+    await localData.updateCategory(request);
+    inspirationCatalog = loadInspirationCatalog(localData.directory);
+    await inspirationCatalog;
+  });
+  ipcMain.handle("localData:update", async (_event, request: LocalDataUpdate) => {
+    await localDataReady;
+    await localData.update(request);
+    inspirationCatalog = loadInspirationCatalog(localData.directory);
+    await inspirationCatalog;
+  });
   void inspirationCatalog.catch(error => console.error("[inspiration] Failed to load bundled CSVs", error));
   ipcMain.handle("inspiration:search", async (_event, request: InspirationSearchRequest) =>
     (await inspirationCatalog).search(request));
@@ -536,9 +587,6 @@ function registerIpc() {
     devServerUrl: process.env.VITE_DEV_SERVER_URL,
   });
   ipcMain.handle("fonts:list", () => listSystemFonts());
-  ipcMain.handle("promptCodex:cache", () => loadPromptCodexCache());
-  ipcMain.handle("promptCodex:bundled", () => loadBundledPromptCodex());
-  ipcMain.handle("promptCodex:update", () => updatePromptCodex());
   ipcMain.handle(
     "artistLab:searchArtists",
     (_event, query: unknown, limit: unknown) => searchArtistTags(query, limit),
@@ -687,7 +735,13 @@ function registerIpc() {
   );
   ipcMain.handle("imageInput:readClipboard", () => readClipboardImageFiles());
   ipcMain.handle("image:copyToClipboard", (_event, filePath: string) => copyImageToClipboard(filePath));
-  ipcMain.handle("imageInput:save", (_event, images: unknown) => savePastedImageFiles(images));
+  ipcMain.handle("imageInput:save", async (_event, images: unknown) => {
+    if (imageInputCleanupStarted) throw new Error("应用正在退出，无法粘贴图片。");
+    const pending = savePastedImageFiles(images);
+    pendingImageInputSaves.add(pending);
+    try { return await pending; }
+    finally { pendingImageInputSaves.delete(pending); }
+  });
   ipcMain.handle("nai:loadImage", () => loadImageFile());
   ipcMain.handle("nai:loadImageFromPath", (_event, filePath: string) =>
     loadImageFromPath(filePath),
@@ -988,6 +1042,7 @@ function registerIpc() {
     return { ok: true };
   });
   ipcMain.handle("app:isPortable", () => isPortableBuild());
+  return { searchInspiration: async (args: Record<string, unknown>) => callMcpInspirationTool(args, await inspirationCatalog) };
 }
 
 app.whenReady().then(async () => {
@@ -1006,13 +1061,15 @@ app.whenReady().then(async () => {
     void refreshSystemProxy();
   }, 30_000);
   proxyRefreshTimer.unref();
-  registerIpc();
+  const localTools = registerIpc();
   if (process.env.NAI_DESKTOP_MCP_DISABLED !== "1") {
     mcpBridge = createMcpRendererBridge(() => mainWindow);
     try {
       const control = await startMcpControlServer({
         connectionFile: path.join(app.getPath("userData"), "mcp-connection.json"),
-        call: (name, args) => name === "list_outputs" || name === "get_output_preview"
+        call: (name, args) => name === "search_inspiration"
+          ? localTools.searchInspiration(args)
+          : name === "list_outputs" || name === "get_output_preview"
           ? callMcpOutputTool(name, args, getHistory)
           : mcpBridge!.request(name, args),
       });

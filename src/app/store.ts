@@ -438,6 +438,7 @@ interface AppState {
   deleteHistoryGroup: (id: string) => Promise<void>;
   exportHistoryGroup: (groupId: string) => Promise<void>;
   setHistoryItemGroup: (id: string, groupId?: string) => Promise<void>;
+  localDataRequest: { source: import("../shared/inspiration").InspirationSource; values: string[] } | null;
   metadataRequest: { filePath: string } | null;
   refreshHistory: (date?: string, resetOrder?: boolean) => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -963,6 +964,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   params: { ...DEFAULT_PARAMS },
   settings: null,
   account: { hasToken: false },
+  localDataRequest: null,
   metadataRequest: null,
   history: [],
   historyDates: [],

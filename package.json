@@ -18,7 +18,6 @@
     "dev:renderer": "vite --host 127.0.0.1",
     "dev:electron": "wait-on http://127.0.0.1:5173 && npm run build:electron && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
     "build": "npm run build:renderer && npm run build:electron",
-    "build:prompt-codex": "node scripts/build-prompt-codex.mjs",
     "build:renderer": "vite build",
     "build:electron": "node scripts/clean-electron-build.mjs && tsc -p tsconfig.electron.json",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",

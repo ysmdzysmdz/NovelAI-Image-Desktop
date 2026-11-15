@@ -4,7 +4,7 @@ import { useAppStore } from "./store";
 import { Button } from "../components/ui";
 import { Icon, type IconName } from "../components/icons";
 
-type ToolScreenProps = { onBack: () => void };
+type ToolScreenProps = { onBack: () => void; onDirtyChange?: (dirty: boolean) => void };
 
 /** Unlike React.lazy alone, this wrapper remembers the resolved component when
  * preload() runs. Rendering after the splash is therefore synchronous rather
@@ -31,25 +31,25 @@ function createPreloadedTool(
   return { Component: PreloadedTool, preload };
 }
 
+const localDataTool = createPreloadedTool(() => import("../features/local-data/LocalDataEditor"));
+const LocalDataEditor = localDataTool.Component;
 const comicTool = createPreloadedTool(() => import("../features/comic/TagComicGenerator").then((module) => ({ default: module.TagComicGenerator })));
-const promptCodexTool = createPreloadedTool(() => import("../features/prompt-codex/PromptCodex"));
 const randomArtistStringTool = createPreloadedTool(() => import("../features/artists/RandomArtistString"));
 const RandomArtistString = randomArtistStringTool.Component;
 
 const TagComicGenerator = comicTool.Component;
-const PromptCodex = promptCodexTool.Component;
 
-type ToolId = "hub" | "comic" | "promptCodex" | "randomArtistString";
+type ToolId = "hub" | "comic" | "randomArtistString" | "localData";
 
 const TOOL_ICONS: Record<Exclude<ToolId, "hub">, IconName> = {
+  localData: "code",
   comic: "collections",
-  promptCodex: "code",
   randomArtistString: "dice",
 };
 
 const TOOL_LOADERS: Partial<Record<ToolId, () => Promise<void>>> = {
+  localData: localDataTool.preload,
   comic: comicTool.preload,
-  promptCodex: promptCodexTool.preload,
   randomArtistString: randomArtistStringTool.preload,
 };
 
@@ -80,22 +80,6 @@ export async function preloadToolScreens() {
   return results;
 }
 
-function promptCodexCardText(language: unknown) {
-  const text = {
-    "zh-CN": ["所长 NovelAI 个人法典", "三套法典离线收录、原章节与统一分类检索、提示词一键复制，并可手动更新。"],
-    "zh-TW": ["所長 NovelAI 個人法典", "三套法典離線收錄、原章節與統一分類搜尋、提示詞一鍵複製，並可手動更新。"],
-    "en-US": ["NovelAI Personal Codex", "Three offline codices with section/category search, one-click copy, and manual updates."],
-    "ja-JP": ["NovelAI 個人プロンプト法典", "3冊をオフライン収録。章・分類検索、ワンクリックコピー、手動更新に対応。"],
-    "ko-KR": ["NovelAI 개인 프롬프트 법전", "세 법전을 오프라인 제공하며 장·분류 검색, 원클릭 복사, 수동 업데이트를 지원합니다."],
-  } as const;
-  const [title, desc] = text[
-    typeof language === "string" && language in text
-      ? (language as keyof typeof text)
-      : "zh-CN"
-  ];
-  return { title, desc };
-}
-
 function ToolLoading({ title }: { title: string }) {
   return (
     <main className="tools-hub tools-hub-loading" aria-busy="true">
@@ -108,7 +92,6 @@ function ToolLoading({ title }: { title: string }) {
 export default function ToolsHub() {
   const language = useAppStore((state) => state.settings?.language);
   const text = useMemo(() => getToolsHubText(language), [language]);
-  const codexText = useMemo(() => promptCodexCardText(language), [language]);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
   const [redirectLegacyAitag] = useState(() =>
     localStorage.getItem("langbai.tools.active.v1") === "aitag",
@@ -142,7 +125,16 @@ export default function ToolsHub() {
     onPointerDown: () => warmTool(tool),
   }), [warmTool]);
 
-  const back = useCallback(() => setActiveTool("hub"), []);
+  const [localDataDirty, setLocalDataDirty] = useState(false);
+  const localDataRequest = useAppStore(state => state.localDataRequest);
+  useEffect(() => {
+    if (localDataRequest) setActiveTool("localData");
+  }, [localDataRequest]);
+  const back = useCallback(() => {
+    if (localDataDirty && !window.confirm("有未保存的修改，确定放弃并返回工具首页？")) return;
+    setLocalDataDirty(false);
+    setActiveTool("hub");
+  }, [localDataDirty]);
   useEffect(() => {
     if (activeTool === "hub") return;
     const handleBack = (event: MouseEvent) => {
@@ -167,16 +159,15 @@ export default function ToolsHub() {
     : language === "ja-JP" ? "ツール一覧に戻る"
     : language === "ko-KR" ? "도구 홈으로" : "返回工具首页";
   if (activeTool !== "hub") {
-    const title = activeTool === "promptCodex" ? codexText.title : text.title;
     return (
       <div className="tool-screen-shell">
       <div className="tool-screen-navigation">
         <Button className="tool-home-back" onClick={back}>← {backLabel}</Button>
       </div>
       <div className="tool-screen-content">
-      <Suspense fallback={<ToolLoading title={title} />}>
+      <Suspense fallback={<ToolLoading title={text.title} />}>
+        {activeTool === "localData" ? <LocalDataEditor onBack={back} onDirtyChange={setLocalDataDirty} /> : null}
         {activeTool === "comic" ? <TagComicGenerator onBack={back} /> : null}
-        {activeTool === "promptCodex" ? <PromptCodex onBack={back} /> : null}
         {activeTool === "randomArtistString" ? <RandomArtistString onBack={back} /> : null}
       </Suspense>
       </div>
@@ -190,9 +181,9 @@ export default function ToolsHub() {
         <div><span className="eyebrow">{text.eyebrow}</span><h2>{text.title}</h2><p>{text.subtitle}</p></div>
       </section>
       <section className="tool-card-grid">
+        <button type="button" className="tool-card ready" {...toolCardHandlers("localData")} onClick={() => setActiveTool("localData")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.localData} /></i><b>编辑本地数据</b></span><span>选择画师、通用或角色 CSV，搜索条目并编辑字段，保存后立即用于检索。</span><small>{text.ready}</small></button>
         <button type="button" className="tool-card ready" {...toolCardHandlers("randomArtistString")} onClick={() => setActiveTool("randomArtistString")}><span className="tool-card-heading"><i><Icon name="dice" /></i><b>随机画师串</b></span><span>按分组、评分和关键词筛选风格预设，随机抽取并加权拼接画师串。</span><small>{text.ready}</small></button>
         <button type="button" className="tool-card ready" {...toolCardHandlers("comic")} onClick={() => setActiveTool("comic")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.comic} /></i><b>{text.comicTitle}</b></span><span>{text.comicDesc}</span><small>{text.ready}</small></button>
-        <button type="button" className="tool-card ready" {...toolCardHandlers("promptCodex")} onClick={() => setActiveTool("promptCodex")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.promptCodex} /></i><b>{codexText.title}</b></span><span>{codexText.desc}</span><small>{text.ready}</small></button>
       </section>
     </main>
   );

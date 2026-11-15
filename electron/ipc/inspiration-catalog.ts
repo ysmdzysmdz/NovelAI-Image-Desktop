@@ -43,27 +43,35 @@ export class InspirationCatalog {
     }))])) as Record<InspirationSource, IndexedEntry[]>;
   }
 
-  search(request: InspirationSearchRequest): InspirationSearchResult {
+  search(request: InspirationSearchRequest, options: { allResults?: boolean } = {}): InspirationSearchResult {
     if (!request || typeof request.query !== "string" || !Array.isArray(request.sources)
-      || request.sources.some(source => !INSPIRATION_SOURCES.includes(source))) {
+      || request.sources.some(source => !INSPIRATION_SOURCES.includes(source))
+      || [request.categoryL1, request.categoryL2, request.series].some(value => value !== undefined && value !== null && typeof value !== "string")) {
       throw new Error("Invalid inspiration search request");
     }
+    const isFiltered = (value: string | null | undefined) => value === null || !!value;
+    const matchesField = (field: string | undefined, filter: string | null | undefined) =>
+      !isFiltered(filter) || (filter === null ? !field?.trim() : field === filter);
     const keywords = [...new Set(request.query.toLowerCase().trim().split(/\s+/).filter(Boolean))];
     const pageSize = 60;
-    if (!keywords.length) return { groups: [], pageSize };
     const seen = new Set<string>();
     const groups: InspirationSearchResult["groups"] = [];
     for (const source of INSPIRATION_SOURCES) {
       if (!request.sources.includes(source)) continue;
-      const matches = this.sources[source].filter(({ text, key }) => {
+      const hasFilter = source === "general" ? (isFiltered(request.categoryL1) || isFiltered(request.categoryL2)) : source === "character" && isFiltered(request.series);
+      if (!keywords.length && !hasFilter) continue;
+      const matches = this.sources[source].filter(({ text, key, entry }) => {
+        if (source === "general" && (!matchesField(entry.fields.category_l1, request.categoryL1)
+          || !matchesField(entry.fields.category_l2, request.categoryL2))) return false;
+        if (source === "character" && !matchesField(entry.fields.series, request.series)) return false;
         if (seen.has(key) || !keywords.every(keyword => text.includes(keyword))) return false;
         seen.add(key);
         return true;
       });
       if (!matches.length) continue;
-      const requestedPage = request.pages?.[source];
+      const requestedPage = options.allResults ? 0 : request.pages?.[source];
       const page = Math.min(Number.isSafeInteger(requestedPage) ? Math.max(0, requestedPage!) : 0, Math.ceil(matches.length / pageSize) - 1);
-      groups.push({ source, total: matches.length, page, entries: matches.slice(page * pageSize, (page + 1) * pageSize).map(item => item.entry) });
+      groups.push({ source, total: matches.length, page, entries: (options.allResults ? matches : matches.slice(page * pageSize, (page + 1) * pageSize)).map(item => item.entry) });
     }
     return { groups, pageSize };
   }
