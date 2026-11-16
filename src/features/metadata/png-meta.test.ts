@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  DESKTOP_PNG_PROMPTS_KEY,
   inspectImageMetadata,
   parseImageMeta,
   parsePngMeta,
@@ -295,6 +296,38 @@ describe("NovelAI preset separation", () => {
   const parse = (prompt: string, uc: string, extra = {}) => parseImportedParams({
     Software: "NovelAI", Source: "NovelAI Diffusion V5 0ADF9AB7",
     Comment: JSON.stringify({ prompt, uc, ...extra }),
+  });
+  it.each([
+    undefined,
+    "{",
+    JSON.stringify({ version: 2, stylePrompt: "artist:a", positivePrompt: "forest" }),
+    JSON.stringify({ version: 1, stylePrompt: 3, positivePrompt: "forest" }),
+    JSON.stringify({ version: 1, stylePrompt: "artist:a" }),
+  ])("falls back to NovelAI metadata when the desktop fields are unavailable (%s)", raw => {
+    const meta = {
+      Software: "NovelAI", Source: "NovelAI Diffusion V5",
+      Comment: JSON.stringify({ prompt: `artist:a\nforest, ${standard}`, seed: 12 }),
+      ...(raw === undefined ? {} : { [DESKTOP_PNG_PROMPTS_KEY]: raw }),
+    };
+    expect(inspectImageMetadata(meta).imported).toMatchObject({
+      positivePrompt: "artist:a\nforest", stylePrompt: "", preservePromptText: true, qualityPreset: "standard", seed: 12,
+    });
+  });
+  it("shows the desktop prompt JSON first with the same indentation as Comment", () => {
+    const desktop = { version: 1, stylePrompt: "artist:a", positivePrompt: "{forest|city}", characterCaptions: [{ prompt: "1girl" }] };
+    const comment = { prompt: "forest", seed: 12 };
+    const meta = {
+      Title: "AI generated image",
+      Comment: JSON.stringify(comment),
+      [DESKTOP_PNG_PROMPTS_KEY]: JSON.stringify(desktop),
+    };
+    const report = inspectImageMetadata(meta);
+    expect(report.rawText).toBe([
+      `${DESKTOP_PNG_PROMPTS_KEY}\n${JSON.stringify(desktop, null, 4)}`,
+      "Title\nAI generated image",
+      `Comment\n${JSON.stringify(comment, null, 4)}`,
+    ].join("\n\n"));
+    expect(report.rawMetadata).toEqual(meta);
   });
   it("separates the screenshot's Standard quality and Light negative preset", () => {
     expect(parse(`artist:shimashima, 1girl, ${standard}`, light)).toMatchObject({

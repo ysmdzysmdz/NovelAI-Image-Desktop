@@ -150,8 +150,8 @@ export function defaultSettings(): AppSettings {
     modelMode: "anime" as const,
     imageNameTemplate: "{date}_{seq}_{model}",
     standbyBackgroundImage: "",
+    standbyEnabled: true,
     autoNormalizeStylePrompt: true,
-    autoNormalizePromptEnd: true,
     stylePromptPresets: [],
     stylePromptPresetGroups: ["Default"],
     randomArtistDefaultGroups: [],
@@ -171,6 +171,14 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  // Collapse legacy switches once: a previously disabled feature stays disabled.
+  const legacyStandby = rawSettings as Record<string, unknown>;
+  settings.standbyEnabled = typeof rawSettings.standbyEnabled === "boolean"
+    ? rawSettings.standbyEnabled
+    : !["standbyOnMinimize", "standbyOnTaskView", "standbySystemPreview"].some(key => legacyStandby[key] === false);
+  for (const key of ["standbyOnMinimize", "standbyOnTaskView", "standbySystemPreview"]) {
+    delete (settings as unknown as Record<string, unknown>)[key];
+  }
   settings.externalPromptSources = externalPromptSources(rawSettings);
   settings.wallpaperDir = typeof settings.wallpaperDir === "string" && settings.wallpaperDir.trim()
     ? settings.wallpaperDir.trim() : defaults.wallpaperDir;
@@ -395,6 +403,7 @@ export function readStore(): PersistedData {
 // Compatibility cleanup for old stores and backup archives. Keep this list
 // explicit so optional shared settings, such as output recovery, stay intact.
 const RETIRED_SETTING_KEYS = new Set<string>([
+  "autoNormalizePromptEnd", "autoNormalizeWeightSpacing",
   "proxyForUpdate", "updateSource",
   "tagServerEnabled", "mcpForAutocomplete", "mcpForCapsule",
   "autoBackupEnabled", "autoBackupIntervalHours", "autoBackupRetentionCount",

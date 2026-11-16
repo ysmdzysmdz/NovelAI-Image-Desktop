@@ -5,6 +5,10 @@ import { isNAIMediumModel } from "../../src/shared/types";
 import { trackGenerationDelivery } from "./generation-delivery";
 import { generationAnlasSpent } from "./generation-log";
 import { stripPromptComments } from "../../src/features/prompt-editor/prompt-comments";
+import { mapCharacterPrompts } from "../../src/features/prompt-editor/prompt-normalize";
+import { expandWildcards } from "../../src/features/prompt-editor/wildcards";
+import { resolvePromptRequestOptions } from "../../src/shared/prompt-request-options";
+import type { CharCaptionItem } from "../../src/shared/types";
 import {normalizeNovelAiEndpoint} from '../../src/features/generation/nai-endpoint';
 import { processableImage } from "./image-codec";
 import { app, nativeImage } from "electron";
@@ -16,9 +20,10 @@ import { PNG } from "pngjs";
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { crc32 } from "node:zlib";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { DEFAULT_PARAMS, isNAIV4PlusModel, isNAIV5Model, maxNAICharacterPrompts, MAX_NAI_SEED, normalizeGenerateParams, NAI_INPAINT_MODELS, supportsNAIPreciseReference, supportsNAIVibeTransfer, supportsNAIVariety, MAX_NAI_DIRECTOR_INPUT_PIXELS, MAX_NAI_UPSCALE_INPUT_PIXELS, MAX_NAI_UPSCALE_OUTPUT_DIMENSION, type AccountSummary, type AnlasQuoteRequest, type AnlasQuoteResult, type AugmentOptions, type TagComicExportZipRequest, type TagComicGenerateRequest, type TagComicReferenceImportRequest, type TagComicReferenceImportResult, type DirectorTool, type GenerateExtras, type GenerateParams, type GenerateResult, type GenerationPreviewEvent, type HistoryItem, type I2IParams, type LoadImageResult, type NAIInpaintModel, type PreciseReferenceItem, type SingleImageResult, type TagSuggestion, type TokenStatus, type UpscaleScale, type WorkingImage } from "../../src/shared/types";
-import { inspectImageMetadata, parseImageMeta } from "../../src/features/metadata/png-meta";
+import { DESKTOP_PNG_PROMPTS_KEY, inspectImageMetadata, parseImageMeta, type DesktopPngPrompts } from "../../src/features/metadata/png-meta";
 import { calculateFeatureAnlasQuote } from "../../src/features/generation/anlas";
 import { compactRemoteErrorText } from "../../src/shared/utils/error-message";
 import {
@@ -319,27 +324,42 @@ function isInpaintModelCompatibilityError(error: any): boolean {
   const status = error?.response?.status;
   if (status !== 400 && status !== 422) return false;
   const detail = responseErrorText(error) || error?.message || "";
-  return /(?:doesn'?t|does not|not)\s+support|unsupported|invalid\s+model|action\s+infill/i.test(
-    detail,
-  );
+  if (/character|char_captions/i.test(detail)) return false;
+  return /invalid\s+model|action\s+infill/i.test(detail) ||
+    /model|checkpoint|infill|inpainting/i.test(detail) &&
+    /(?:doesn'?t|does not|not)\s+support|unsupported/i.test(detail);
 }
 
-function mergePrompt(...segments: string[]) {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const segment of segments) {
-    for (const part of stripPromptComments(segment)
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean)) {
-      const key = part.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push(part);
-      }
-    }
-  }
-  return result.join(", ");
+function mergePrompt(...segments: string[]): string {
+  return segments.filter(Boolean).join(", ");
+}
+
+/** Resolve wildcards once per image so every transport attempt uses the same prompts. */
+function prepareRequestPrompts(params: GenerateParams, extras?: GenerateExtras) {
+  const options = resolvePromptRequestOptions(params, getSettings().autoNormalizeStylePrompt);
+  const desktopPrompts: DesktopPngPrompts = {
+    stylePrompt: params.stylePrompt,
+    positivePrompt: params.positivePrompt,
+    negativePrompt: params.negativePrompt,
+    promptRequestOptions: options,
+    qualityPreset: params.qualityPreset,
+    ucPreset: params.ucPreset,
+    characterCaptions: (extras?.charCaptions ?? []).map(({ prompt, negativePrompt, useCoords, x, y }) => ({
+      prompt, negativePrompt, useCoords, x, y,
+    })),
+  };
+  const requestParams = { ...params, promptRequestOptions: options };
+  if (!options.expandWildcards) return { params: requestParams, extras, desktopPrompts };
+  return {
+    desktopPrompts,
+    params: {
+      ...requestParams,
+      stylePrompt: expandWildcards(params.stylePrompt),
+      positivePrompt: expandWildcards(params.positivePrompt),
+      negativePrompt: expandWildcards(params.negativePrompt),
+    },
+    extras: extras && { ...extras, charCaptions: mapCharacterPrompts(extras.charCaptions ?? [], expandWildcards) },
+  };
 }
 
 type CharCaptionMode = "structured" | "pipe";
@@ -348,35 +368,39 @@ function finiteClamped(value: number, fallback: number) {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
 }
 
-function normalizedCharCaptions(extras: GenerateExtras | undefined, model: string, preserveText = false) {
+function normalizedCharCaptions(extras: GenerateExtras | undefined, model: string) {
   return (extras?.charCaptions ?? [])
     .map((c) => ({
-      prompt: preserveText ? stripPromptComments(c.prompt) : stripPromptComments(c.prompt).trim(),
-      negativePrompt: preserveText ? stripPromptComments(c.negativePrompt ?? "") : stripPromptComments(c.negativePrompt ?? "").trim(),
+      prompt: stripPromptComments(c.prompt),
+      negativePrompt: stripPromptComments(c.negativePrompt ?? ""),
       useCoords: Boolean(c.useCoords),
       x: finiteClamped(Number(c.x), 0.5),
       y: finiteClamped(Number(c.y), 0.5),
     }))
-    .filter((c) => c.prompt.length > 0)
+    .filter((c) => c.prompt.trim().length > 0)
     .slice(0, maxNAICharacterPrompts(model));
 }
 
-function hasCharCaptions(extras: GenerateExtras | undefined, model: string) {
-  return normalizedCharCaptions(extras, model).length > 0;
-}
-
-function shouldRetryCharCaptionsAsPipe(
-  error: any,
-  params: GenerateParams,
-  extras?: GenerateExtras,
+async function postWithCharacterPromptFallback(
+  params: PayloadParams,
+  extras: GenerateExtras | undefined,
+  send: (mode: CharCaptionMode) => Promise<Buffer[]>,
+  isModelError?: (error: unknown) => boolean,
 ) {
-  const status = error?.response?.status;
-  return (
-    !params.preservePromptText &&
-    isV4Plus(params.model) &&
-    hasCharCaptions(extras, params.model) &&
-    (status === 400 || status === 422)
-  );
+  try {
+    return await send("structured");
+  } catch (error: any) {
+    const status = error?.response?.status;
+    if (error?.streamPreviewStarted || (status !== 400 && status !== 422) ||
+        !isV4Plus(params.model) || !normalizedCharCaptions(extras, params.model).length || isModelError?.(error)) {
+      throw error;
+    }
+    if (!resolvePromptRequestOptions(params).retryCharacterPrompts) {
+      error.characterPromptRetryDisabled = true;
+      throw error;
+    }
+    return send("pipe");
+  }
 }
 
 function withPipeCharCaptions(
@@ -407,37 +431,35 @@ export function buildPayload(
     ...(inpaintModel ? { model: inpaintModel } : {}),
   } as PayloadParams;
   actualSeed = Math.min(MAX_NAI_SEED, Math.max(0, Math.round(Number.isFinite(Number(actualSeed)) && Number(actualSeed) >= 0 ? Number(actualSeed) : 1)));
-  const merge = params.preservePromptText
-    ? (...segments: string[]) => segments.filter(segment => segment !== "").join(", ")
-    : mergePrompt;
+  const options = resolvePromptRequestOptions(params);
   const replay = params.metadataReplay?.model === params.model ? params.metadataReplay : undefined;
-  // The style editor owns its separator (normally a trailing newline).
-  // Do not inject a comma between style and positive prompts.
-  const basePrompt = stripPromptComments(params.stylePrompt) + stripPromptComments(params.positivePrompt);
+  const style = stripPromptComments(params.stylePrompt);
+  const separator = options.appendStyleNewline && style.trim() && !/[\r\n\u2028\u2029]$/.test(style) ? "\n" : "";
+  const basePrompt = style + separator + stripPromptComments(params.positivePrompt);
   // In the official client, Furry is a mode for every V4+ checkpoint rather
   // than a separate V4/V5 model. It is represented by placing `fur dataset,`
   // at the very start of the prompt. Keep the dedicated Furry V3 unchanged.
   const modePrompt =
     extras?.modelMode === "furry" && isV4Plus(params.model) &&
     !/(?:^|,\s*)fur dataset(?:\s*,|$)/i.test(basePrompt)
-      ? merge("fur dataset", basePrompt)
+      ? mergePrompt("fur dataset", basePrompt)
       : basePrompt;
   const qualityPreset = params.qualityPreset ?? (params.qualityToggle ? "standard" : "none");
   const transparentBackground = isNAIV5Model(params.model) && params.transparentBackground;
-  const qualityPrompt = merge(
+  const qualityPrompt = mergePrompt(
     modePrompt,
     qualityTags(params.model, qualityPreset, modePrompt),
   );
   const effectivePrompt = transparentBackground
-    ? merge(qualityPrompt, "transparent background")
+    ? mergePrompt(qualityPrompt, "transparent background")
     : qualityPrompt;
   const customNegative = isNAIMediumModel(params.model) ? "" : stripPromptComments(params.negativePrompt);
   const presetNegative = ucPresetText(params.model, params.ucPreset);
   const effectiveNegative = replay?.ucPresetPosition === "prefix"
-    ? merge(presetNegative, customNegative)
-    : merge(customNegative, presetNegative);
+    ? mergePrompt(presetNegative, customNegative)
+    : mergePrompt(customNegative, presetNegative);
   const v4Plus = isV4Plus(params.model);
-  const cleanedCharCaptions = normalizedCharCaptions(extras, params.model, params.preservePromptText);
+  const cleanedCharCaptions = normalizedCharCaptions(extras, params.model);
   const inputPrompt =
     charCaptionMode === "pipe"
       ? withPipeCharCaptions(effectivePrompt, cleanedCharCaptions)
@@ -1284,6 +1306,7 @@ async function requestOfficialGenerationPrice(
   );
   const quoteParams: GenerateParams = {
     ...params,
+    promptRequestOptions: resolvePromptRequestOptions(params, settings.autoNormalizeStylePrompt),
     stylePrompt: params.stylePrompt || "",
     positivePrompt: params.positivePrompt.trim() || "quote",
     negativePrompt: params.negativePrompt || "",
@@ -1699,6 +1722,7 @@ const PNG_SIGNATURE = Buffer.from([
 ]);
 // PNG chunk types that carry human-readable / embedded generation metadata.
 const PNG_METADATA_CHUNKS = new Set(["tEXt", "iTXt", "zTXt", "eXIf"]);
+const DESKTOP_PNG_PROMPTS_KEYWORD = Buffer.from(`${DESKTOP_PNG_PROMPTS_KEY}\0`, "ascii");
 
 /**
  * Copy already checksummed metadata chunks from one PNG into another without
@@ -1768,24 +1792,69 @@ export function stripPngMetadata(buffer: Buffer): Buffer {
   return Buffer.concat(out);
 }
 
+function writeDesktopPngPrompts(buffer: Buffer, prompts: DesktopPngPrompts): Buffer {
+  if (!buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return buffer;
+
+  const output = [buffer.subarray(0, 8)];
+  let offset = 8;
+  while (offset + 12 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString("ascii", offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const end = dataStart + length + 4;
+    if (end > buffer.length) break;
+    if (type === "IEND" && length === 0) {
+      const json = JSON.stringify({
+        version: 1,
+        stylePrompt: prompts.stylePrompt,
+        positivePrompt: prompts.positivePrompt,
+        negativePrompt: prompts.negativePrompt,
+        characterCaptions: prompts.characterCaptions,
+        ...(prompts.promptRequestOptions
+          ? { promptRequestOptions: resolvePromptRequestOptions(prompts) }
+          : { preservePromptText: prompts.preservePromptText === true }),
+        qualityPreset: prompts.qualityPreset,
+        ucPreset: prompts.ucPreset,
+      });
+      // Uncompressed iTXt with empty language and translated keyword fields.
+      const data = Buffer.from(`${DESKTOP_PNG_PROMPTS_KEY}\0\0\0\0\0${json}`, "utf8");
+      const chunk = Buffer.alloc(12 + data.length);
+      chunk.writeUInt32BE(data.length);
+      chunk.write("iTXt", 4, "ascii");
+      data.copy(chunk, 8);
+      chunk.writeUInt32BE(crc32(chunk.subarray(4, chunk.length - 4)), chunk.length - 4);
+      return Buffer.concat([...output, chunk, buffer.subarray(offset)]);
+    }
+    const isDesktopPromptChunk = (type === "iTXt" || type === "tEXt" || type === "zTXt") &&
+      length >= DESKTOP_PNG_PROMPTS_KEYWORD.length &&
+      buffer.subarray(dataStart, dataStart + DESKTOP_PNG_PROMPTS_KEYWORD.length).equals(DESKTOP_PNG_PROMPTS_KEYWORD);
+    if (!isDesktopPromptChunk) output.push(buffer.subarray(offset, end));
+    offset = end;
+  }
+  return buffer;
+}
+
 /** Apply the user's metadata preference at every image save boundary. */
 export function prepareImageBufferForSave(
   buffer: Buffer,
   keepImageMetadata: boolean,
+  prompts?: DesktopPngPrompts,
 ): Buffer {
-  return keepImageMetadata ? buffer : stripPngMetadata(buffer);
+  if (!keepImageMetadata) return stripPngMetadata(buffer);
+  return prompts ? writeDesktopPngPrompts(buffer, prompts) : buffer;
 }
 
 async function saveBuffers(
   buffers: Buffer[],
   params: GenerateParams,
   actualSeed: number,
-  prefix: string,
+  prefix: "t2i" | "i2i" | "inpaint" | `director-${DirectorTool}`,
   modelOverride?: string,
   saveOptions?: {
     ignoreActiveGroup?: boolean;
     groupOverride?: { groupId: string; folderName: string };
     outputSubdirectory?: "V5 random";
+    desktopPrompts?: DesktopPngPrompts;
   },
 ): Promise<HistoryItem[]> {
   const settings = getSettings();
@@ -1817,6 +1886,7 @@ async function saveBuffers(
     const outBuffer = prepareImageBufferForSave(
       buffers[index],
       settings.keepImageMetadata !== false,
+      saveOptions?.desktopPrompts,
     );
     await fs.writeFile(filePath, outBuffer);
     items.push({
@@ -2386,6 +2456,7 @@ export function extractEmbeddedGenerationMetadata(buffer: Buffer): LoadImageResu
     return {
       imported: report.imported,
       characterCaptions: report.characterCaptions,
+      ...(report.modelMode ? { modelMode: report.modelMode } : {}),
     };
   } catch {
     // Metadata is optional. A malformed metadata block must not prevent the
@@ -2669,7 +2740,7 @@ export async function generateTagComicCandidate(
     ...request.params,
     fileNamePrefix:
       request.params.fileNamePrefix || `comic-${request.panelIndex}`,
-    positivePrompt: mergePrompt(request.globalStylePrompt, request.panelPrompt),
+    positivePrompt: mergePrompt(stripPromptComments(request.globalStylePrompt), stripPromptComments(request.panelPrompt)),
     stylePrompt: "",
     negativePrompt: request.globalNegativePrompt,
   };
@@ -2704,7 +2775,7 @@ export async function generateTagComicCandidate(
   const result = await generateImage(
     params,
     { vibeImages: [], charCaptions: [], preciseReferences },
-    { groupOverride },
+    { groupOverride, editorPrompts: { stylePrompt: request.globalStylePrompt, positivePrompt: request.panelPrompt } },
   );
   if (result.ok && result.items.length > 0) {
     result.items = result.items.map((item) => {
@@ -2964,6 +3035,7 @@ export async function generateImage(
     ignoreActiveGroup?: boolean;
     groupOverride?: { groupId: string; folderName: string };
     outputSubdirectory?: "V5 random";
+    editorPrompts?: Pick<DesktopPngPrompts, "stylePrompt" | "positivePrompt">;
     onPreview?: GenerationPreviewCallback;
     /** Skip the extra account refresh when per-attempt Anlas logging is disabled. */
     deferAccountRefresh?: boolean;
@@ -3025,37 +3097,20 @@ export async function generateImage(
   try {
     if (measureAnlas) anlasBefore = await readBalance();
     attemptStarted = true;
-    const preparedExtras = await prepareExtras(
+    const prepared = await prepareExtras(
       params,
       extras,
       job.controller.signal,
     );
-    const payload = buildPayload(params, actualSeed, preparedExtras);
-    let buffers: Buffer[];
-    try {
-      buffers = await postGenerateImageWithOptionalPreview(
-        payload,
+    const request = prepareRequestPrompts(params, prepared);
+    params = request.params;
+    const buffers = await postWithCharacterPromptFallback(params, request.extras, mode =>
+      postGenerateImageWithOptionalPreview(
+        buildPayload(params, actualSeed, request.extras, mode),
         job.controller.signal,
         saveOptions?.onPreview,
-      );
-    } catch (error: any) {
-      if (
-        error?.streamPreviewStarted ||
-        !shouldRetryCharCaptionsAsPipe(error, params, preparedExtras)
-      )
-        throw error;
-      const pipePayload = buildPayload(
-        params,
-        actualSeed,
-        preparedExtras,
-        "pipe",
-      );
-      buffers = await postGenerateImageWithOptionalPreview(
-        pipePayload,
-        job.controller.signal,
-        saveOptions?.onPreview,
-      );
-    }
+      ),
+    );
     if (buffers.length === 0)
       return finish({
         ok: false,
@@ -3076,7 +3131,7 @@ export async function generateImage(
       actualSeed,
       "t2i",
       undefined,
-      ordinarySaveOptions,
+      { ...ordinarySaveOptions, desktopPrompts: { ...request.desktopPrompts, ...saveOptions?.editorPrompts } },
     );
     if (!measureAnlas && !saveOptions?.deferAccountRefresh) void refreshStoredAccount();
     return finish({
@@ -3115,7 +3170,7 @@ export async function generateI2I(
       ? params.seed
       : crypto.randomInt(1, 2_147_483_647);
   try {
-    const preparedExtras = await prepareExtras(
+    const prepared = await prepareExtras(
       params,
       extras,
       job.controller.signal,
@@ -3130,6 +3185,7 @@ export async function generateI2I(
       params.height,
     ).toString("base64");
     const strength = clamp01(i2i.strength, 0.7);
+    const extraNoiseSeed = i2i.extraNoiseSeed > 0 ? i2i.extraNoiseSeed : crypto.randomInt(1, 2_147_483_647);
     const applyI2I = (payload: ReturnType<typeof buildPayload>) => {
       payload.action = "img2img";
       payload.parameters.image = base64Image;
@@ -3140,30 +3196,21 @@ export async function generateI2I(
       // NOTE: the unofficial SDK's nested `img2img` descriptor was dropped — it
       // is unverified and the same change regressed inpaint. We keep the standard
       // flat strength/noise img2img payload plus the source-resize fix above.
-      payload.parameters.extra_noise_seed =
-        i2i.extraNoiseSeed > 0
-          ? i2i.extraNoiseSeed
-          : crypto.randomInt(1, 2_147_483_647);
+      payload.parameters.extra_noise_seed = extraNoiseSeed;
       return payload;
     };
 
-    let buffers: Buffer[];
-    try {
-      buffers = await postGenerateImage(
-        applyI2I(buildPayload(params, actualSeed, preparedExtras)),
+    const request = prepareRequestPrompts(params, prepared);
+    params = request.params;
+    const buffers = await postWithCharacterPromptFallback(params, request.extras, mode =>
+      postGenerateImage(
+        applyI2I(buildPayload(params, actualSeed, request.extras, mode)),
         job.controller.signal,
-      );
-    } catch (error: any) {
-      if (!shouldRetryCharCaptionsAsPipe(error, params, preparedExtras))
-        throw error;
-      buffers = await postGenerateImage(
-        applyI2I(buildPayload(params, actualSeed, preparedExtras, "pipe")),
-        job.controller.signal,
-      );
-    }
+      ),
+    );
     if (buffers.length === 0)
       return { ok: false, message: "图生图成功但无图片返回。", items: [] };
-    const items = await saveBuffers(buffers, params, actualSeed, "i2i");
+    const items = await saveBuffers(buffers, params, actualSeed, "i2i", undefined, { desktopPrompts: request.desktopPrompts });
     void refreshStoredAccount();
     return {
       ok: true,
@@ -3184,6 +3231,7 @@ export async function inpaintImage(
   maskBase64: string,
   strength = 1,
   noise = 0,
+  charCaptions: CharCaptionItem[] = [],
 ): Promise<GenerateResult> {
   params = normalizeGenerateParams(params);
   const token = getToken();
@@ -3212,19 +3260,10 @@ export async function inpaintImage(
     // intentionally pinning the removed UI control to zero.
     void noise;
     const normalizedNoise = 0;
-    const buildInpaintPayload = (model: NAIInpaintModel) => {
-      const inpaintParams: PayloadParams = {
-        ...params,
-        model,
-        width: preparedAssets.width,
-        height: preparedAssets.height,
-      };
-      const historyParams: GenerateParams = {
-        ...params,
-        width: preparedAssets.width,
-        height: preparedAssets.height,
-      };
-      const payload = buildPayload(inpaintParams, actualSeed);
+    const request = prepareRequestPrompts(params, { vibeImages: [], charCaptions });
+    const historyParams = { ...request.params, width: preparedAssets.width, height: preparedAssets.height };
+    const buildInpaintPayload = (inpaintParams: PayloadParams, mode: CharCaptionMode) => {
+      const payload = buildPayload(inpaintParams, actualSeed, request.extras, mode);
       payload.action = "infill";
       applyOfficialInpaintParameters(
         payload.parameters,
@@ -3233,19 +3272,20 @@ export async function inpaintImage(
         normalizedNoise,
         actualSeed,
       );
-      return { payload, historyParams, model };
+      return payload;
     };
 
-    let chosen: ReturnType<typeof buildInpaintPayload> | null = null;
+    let chosenModel = inpaintModel;
     let buffers: Buffer[] | null = null;
     let lastError: any = null;
     const candidates = inpaintModelCandidates(inpaintModel);
     for (let index = 0; index < candidates.length; index += 1) {
-      chosen = buildInpaintPayload(candidates[index]);
+      chosenModel = candidates[index];
+      const inpaintParams = { ...historyParams, model: chosenModel };
       try {
-        buffers = await postGenerateImage(
-          chosen.payload,
-          job.controller.signal,
+        buffers = await postWithCharacterPromptFallback(inpaintParams, request.extras, mode =>
+          postGenerateImage(buildInpaintPayload(inpaintParams, mode), job.controller.signal),
+          isInpaintModelCompatibilityError,
         );
         break;
       } catch (error: any) {
@@ -3260,17 +3300,18 @@ export async function inpaintImage(
         }
       }
     }
-    if (!chosen || !buffers)
+    if (!buffers)
       throw lastError ?? new Error("重绘请求未返回结果。");
     if (buffers.length === 0)
       return { ok: false, message: "重绘成功但无图片返回。", items: [] };
     const outputBuffers = compositeInpaintBuffers(buffers, preparedAssets);
     const items = await saveBuffers(
       outputBuffers,
-      chosen.historyParams,
+      historyParams,
       actualSeed,
       "inpaint",
-      chosen.model,
+      chosenModel,
+      { desktopPrompts: request.desktopPrompts },
     );
     void refreshStoredAccount();
     const resizedNote = preparedAssets.resized
@@ -3554,6 +3595,7 @@ function handleGenerateError(error: any, prefix: string): GenerateResult {
   }
   const status = error?.response?.status;
   const detail = responseErrorText(error) || error?.message || "未知错误";
+  const retryNote = error?.characterPromptRetryDisabled ? "，角色提示词拼接重试已关闭" : "";
   logError(`${prefix}${status ? `（HTTP ${status}）` : ""}`, detail);
   const failureKind =
     status === 401 || status === 403
@@ -3572,7 +3614,7 @@ function handleGenerateError(error: any, prefix: string): GenerateResult {
   return {
     ok: false,
     message:
-      authHint || `${prefix}${status ? `（HTTP ${status}）` : ""}：${detail}`,
+      authHint || `${prefix}${status ? `（HTTP ${status}${retryNote}）` : ""}：${detail}`,
     items: [],
     failureKind,
     statusCode: status,

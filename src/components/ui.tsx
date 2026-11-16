@@ -422,20 +422,22 @@ export function Toggle({
   onChange,
   label,
   description,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
-  description: string;
+  description?: string;
+  disabled?: boolean;
 }) {
   return (
     <label className="toggle-card">
       <span className="toggle-copy">
         <strong>{label}</strong>
-        <small>{description}</small>
+        {description && <small>{description}</small>}
       </span>
       <span className={clsx("toggle", checked && "toggle-on")}>
-        <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+        <input type="checkbox" disabled={disabled} checked={checked} onChange={(event) => onChange(event.target.checked)} />
         <span />
       </span>
     </label>

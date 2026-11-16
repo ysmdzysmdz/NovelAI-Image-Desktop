@@ -38,14 +38,18 @@ describe("main generation queue", () => {
     vi.unstubAllGlobals();
   });
 
-  it("writes all formatted editor prompts back before sending", async () => {
+  it.each([true, false])("writes editor prompts back before sending when tag normalization is %s", async normalizeTags => {
     const generate = vi.fn().mockImplementation(async (params, extras) => {
-      expect(params.stylePrompt).toBe("2::artist2 ::\n");
-      expect(params.positivePrompt).toBe("1girl");
-      expect(params.negativePrompt).toBe("bad");
+      expect(params.stylePrompt).toBe(normalizeTags ? "1GIRL., 2::artist2 ::." : "1GIRL.,2::artist2::.,");
+      expect(params.positivePrompt).toBe(normalizeTags ? "1girl., blue eyes" : " 1girl.,,blue eyes, 1GIRL.,\n");
+      expect(params.negativePrompt).toBe(normalizeTags ? "Bad" : "Bad, bad,\n");
       expect(useAppStore.getState().params.stylePrompt).toBe(params.stylePrompt);
       expect(useAppStore.getState().params.positivePrompt).toBe(params.positivePrompt);
-      expect(extras.charCaptions[0]).toMatchObject({ prompt: "2::girl2 ::", negativePrompt: "bad" });
+      expect(useAppStore.getState().params.negativePrompt).toBe(params.negativePrompt);
+      expect(extras.charCaptions[0]).toMatchObject({
+        prompt: normalizeTags ? "2::girl2 ::" : "2::girl2::, 2::GIRL2::,\n",
+        negativePrompt: normalizeTags ? "bad" : "bad, BAD\n",
+      });
       expect(useAppStore.getState().charCaptions[0]).toMatchObject(extras.charCaptions[0]);
       return generationResult("formatted", 1);
     });
@@ -55,12 +59,45 @@ describe("main generation queue", () => {
       getHistoryDates: vi.fn().mockResolvedValue([]), getHistoryGroups: vi.fn().mockResolvedValue([]), getHistory: vi.fn().mockResolvedValue([]),
     } });
     useAppStore.setState(state => ({ account: { hasToken: true, anlasBalance: 100 },
-      params: { ...state.params, stylePrompt: "2::artist2::.,", positivePrompt: "1girl.,\n", negativePrompt: "bad,.\n" },
-      charCaptions: [{ id: "char", prompt: "2::girl2::,\n", negativePrompt: "bad.\n", useCoords: false, x: 0.5, y: 0.5 }],
+      params: { ...state.params, stylePrompt: "1GIRL.,2::artist2::.,", positivePrompt: " 1girl.,,blue eyes, 1GIRL.,\n",
+        negativePrompt: "Bad, bad,\n", promptRequestOptions: { normalizeTags },
+      },
+      charCaptions: [{ id: "char", prompt: "2::girl2::, 2::GIRL2::,\n", negativePrompt: "bad, BAD\n", useCoords: false, x: 0.5, y: 0.5 }],
     }));
     await useAppStore.getState().generate();
     expect(generate).toHaveBeenCalledOnce();
     expect(useAppStore.getState().lastError).toBe("");
+  });
+
+  it("leaves transient request processing to the sender and keeps the editor text", async () => {
+    const generate = vi.fn().mockResolvedValue(generationResult("wildcards", 1));
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas: vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 }), generate,
+      getHistoryDates: vi.fn().mockResolvedValue([]), getHistoryGroups: vi.fn().mockResolvedValue([]), getHistory: vi.fn().mockResolvedValue([]),
+    } });
+    useAppStore.setState(state => ({ account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, stylePrompt: "artist", positivePrompt: "{red|red} // hint", negativePrompt: "{blur|blur} // hint",
+        promptRequestOptions: { appendStyleNewline: true, expandWildcards: true },
+      },
+    }));
+    await useAppStore.getState().generate();
+    const prompts = { stylePrompt: "artist", positivePrompt: "{red|red} // hint", negativePrompt: "{blur|blur} // hint" };
+    expect(generate.mock.calls[0][0]).toMatchObject(prompts);
+    expect(useAppStore.getState().params).toMatchObject(prompts);
+  });
+
+  it.each(["generateI2I", "inpaint"] as const)("applies the same editor rules when starting %s", async action => {
+    useAppStore.setState(state => ({
+      params: { ...state.params, stylePrompt: "artist,ARTIST", positivePrompt: "City., CITY.", negativePrompt: "blur, BLUR" },
+      inpaintPositivePrompt: "  Sky , ,blue , SKy\n\n",
+      charCaptions: [{ id: "char", prompt: "red,RED", negativePrompt: "hat,HAT", useCoords: false, x: 0.5, y: 0.5 }],
+    }));
+    await useAppStore.getState()[action]();
+    const state = useAppStore.getState();
+    expect(state.params).toMatchObject({ stylePrompt: "artist", positivePrompt: "City.", negativePrompt: "blur" });
+    expect(state.inpaintPositivePrompt).toBe("Sky, blue");
+    expect(state.charCaptions[0]).toMatchObject({ prompt: "red", negativePrompt: "hat" });
   });
 
   it.each([true, false])("rolls independently for each batch image only when enabled (%s)", async enabled => {
@@ -80,8 +117,8 @@ describe("main generation queue", () => {
     await useAppStore.getState().generate();
     expect(generate).toHaveBeenCalledTimes(2);
     expect(roll).toHaveBeenCalledTimes(enabled ? 2 : 0);
-    expect(generate.mock.calls.map(call => call[0].stylePrompt)).toEqual(enabled ? ["0.5::artist:first::\n", "0.8::artist:second::\n"] : ["original\n", "original\n"]);
-    expect(useAppStore.getState().params.stylePrompt).toBe(enabled ? "0.8::artist:second::\n" : "original\n");
+    expect(generate.mock.calls.map(call => call[0].stylePrompt)).toEqual(enabled ? ["0.5::artist:first::", "0.8::artist:second::"] : ["original", "original"]);
+    expect(useAppStore.getState().params.stylePrompt).toBe(enabled ? "0.8::artist:second::" : "original");
   });
 
   it.each(["not_sent", "unknown"] as const)("retains %s evidence after the request settles and clears it for the next run", async (deliveryFailure) => {
@@ -400,11 +437,12 @@ describe("main generation queue", () => {
     const running = useAppStore.getState().generate();
     await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
     useAppStore.setState((state) => ({
-      params: { ...state.params, positivePrompt: "queued prompt" },
+      params: { ...state.params, positivePrompt: "queued prompt, Queued Prompt" },
     }));
     await useAppStore.getState().enqueueGeneration();
     expect(useAppStore.getState().generationQueue).toHaveLength(1);
     expect(useAppStore.getState().generationQueue[0].quotePending).toBe(false);
+    expect(useAppStore.getState().params.positivePrompt).toBe("queued prompt");
 
     first.resolve(generationResult("first", 11));
     await running;

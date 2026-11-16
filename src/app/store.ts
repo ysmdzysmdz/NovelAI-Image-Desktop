@@ -1,4 +1,4 @@
-import { autoNormalizePrompt, autoNormalizeParams, autoNormalizeCharacters } from "../features/prompt-editor/prompt-normalize";
+import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
 import { waitForInpaintExport } from "../features/inpaint/inpaint-export";
 import { isNAIMediumModel } from "../shared/types";
 import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice } from "../features/artists/random-artist-session";
@@ -8,7 +8,7 @@ import { create } from "zustand";
 import type { AccountSummary, AnlasQuoteRequest, AnlasQuoteResult, AppLanguage, AppSettings, AugmentOptions, CharCaption, CharCaptionItem, DirectorTool, GenerateExtras, GenerateParams, GenerateResult, GenerationPreviewEvent, HistoryGroup, HistoryItem, I2IParams, ImageToImageSizeMode, ImportedParams, InpaintBrushShape, LastGenerationState, NAIInpaintModel, UpscaleScale, VibeTransferImage, PreciseReferenceImage, WorkingImage } from "../shared/types";
 import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS, DIRECTOR_TOOLS, EMOTION_OPTIONS, isNAIV5Model, maxNAICharacterPrompts, NAI_INPAINT_MODELS, normalizeGenerateParams, seedForBatch } from "../shared/types";
 import { normalizeAppLanguage } from "../shared/i18n";
-import { expandWildcards } from "../features/prompt-editor/wildcards";
+import { resolvePromptRequestOptions } from "../shared/prompt-request-options";
 import { adaptiveNAIImageSize } from "../features/generation/nai-dimensions";
 import { normalizeInpaintBrushSize } from "../features/inpaint/inpaint-brush";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
@@ -25,22 +25,37 @@ function withAutomaticArtistRoll(params: GenerateParams): GenerateParams {
   const notice = artistRollNotice(result);
   if (notice) useAppStore.setState({ toast: notice });
   if (!result.prompt) return params;
-  const stylePrompt = autoNormalizePrompt(result.prompt, true, state.settings);
+  const stylePrompt = resolvePromptRequestOptions(params).normalizeTags
+    ? normalizeGenerationTags(result.prompt)
+    : result.prompt;
   state.setParam("stylePrompt", stylePrompt);
-  return { ...params, stylePrompt, preservePromptText: false, metadataReplay: undefined };
+  return { ...params, stylePrompt, metadataReplay: undefined };
 }
+
+function patchGenerationParams(current: GenerateParams, patch: Partial<GenerateParams>): GenerateParams {
+  return normalizeGenerateParams({
+    ...current,
+    // A legacy metadata selection restores its full set of request defaults.
+    ...(patch.preservePromptText !== undefined ? { promptRequestOptions: undefined } : {}),
+    ...patch,
+  });
+}
+
 /** Sync authored prompts before taking the immutable request snapshot. */
 function normalizeEditorPrompts() {
   const state = useAppStore.getState();
-  const params = autoNormalizeParams(state.params, state.settings);
-  const charCaptions = autoNormalizeCharacters(state.charCaptions, state.settings);
-  if (charCaptions.some((caption, i) => caption.prompt !== state.charCaptions[i].prompt || caption.negativePrompt !== state.charCaptions[i].negativePrompt)) {
-    params.metadataReplay = undefined;
-  }
+  if (!resolvePromptRequestOptions(state.params).normalizeTags) return;
+  const params = normalizeGenerationParamsPrompts(state.params);
+  const charCaptions = mapCharacterPrompts(state.charCaptions, normalizeGenerationTags);
+  const charactersChanged = charCaptions.some((caption, i) =>
+    caption.prompt !== state.charCaptions[i].prompt || caption.negativePrompt !== state.charCaptions[i].negativePrompt,
+  );
+  const inpaintPositivePrompt = normalizeGenerationTags(state.inpaintPositivePrompt);
+  if (params === state.params && !charactersChanged && inpaintPositivePrompt === state.inpaintPositivePrompt) return;
   useAppStore.setState({
-    params,
-    charCaptions,
-    inpaintPositivePrompt: autoNormalizePrompt(state.inpaintPositivePrompt, false, state.settings),
+    params: charactersChanged ? { ...params, metadataReplay: undefined } : params,
+    charCaptions: charactersChanged ? charCaptions : state.charCaptions,
+    inpaintPositivePrompt,
   });
   persistGenerationState(useAppStore.getState);
 }
@@ -1235,7 +1250,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   applyParams(patch) {
-    set((state) => ({ params: normalizeGenerateParams({ ...state.params, ...patch }) }));
+    set((state) => ({ params: patchGenerationParams(state.params, patch) }));
     persistGenerationState(get);
   },
 
@@ -1247,7 +1262,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       id: crypto.randomUUID(),
       }));
     set((state) => ({
-      params: normalizeGenerateParams({ ...state.params, ...patch }),
+      params: patchGenerationParams(state.params, patch),
       charCaptions:
         options?.restoreCharacters === false || (options?.restoreCharacters !== true && options?.preserveMissing && restoredCaptions.length === 0)
           ? state.charCaptions
@@ -1412,7 +1427,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         get().restoreImportedMetadata(
           restoreMetadata.imported,
           restoreMetadata.characterCaptions,
-          { preserveMissing: true },
+          { preserveMissing: true, modelMode: restoreMetadata.modelMode },
         );
         const seed = restoreMetadata.imported.seed ?? 0;
         set({
@@ -1470,7 +1485,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         get().restoreImportedMetadata(
           restoreMetadata.imported,
           restoreMetadata.characterCaptions,
-          { preserveMissing: true },
+          { preserveMissing: true, modelMode: restoreMetadata.modelMode },
         );
         const seed = restoreMetadata.imported.seed ?? 0;
         set({
@@ -1727,12 +1742,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   // ── Generation ─────────────────────────────────────────────────────────────
   async enqueueGeneration() {
-    const state = get();
-    if (!state.isGenerating || !state.isGenerateQueueRunning) {
-      set({ toast: storeText(state.settings, "toast.noQueue") });
+    const current = get();
+    if (!current.isGenerating || !current.isGenerateQueueRunning) {
+      set({ toast: storeText(current.settings, "toast.noQueue") });
       return;
     }
-    if (state.queueAdding) return;
+    if (current.queueAdding) return;
+    normalizeEditorPrompts();
+    const state = get();
     if (!state.params.positivePrompt.trim()) {
       set({ toast: storeText(state.settings, "toast.queueNeedPrompt"), statusText: storeText(state.settings, "status.missingPrompt") });
       return;
@@ -2111,13 +2128,6 @@ export const useAppStore = create<AppState>((set, get) => ({
           waiting: get().generationQueue.length,
         }),
       });
-      const currentParams = {
-        ...base,
-        // Expand {a|b|c} wildcards independently per image so batches vary.
-        positivePrompt: base.preservePromptText ? base.positivePrompt : expandWildcards(base.positivePrompt),
-        negativePrompt: base.preservePromptText ? base.negativePrompt : expandWildcards(base.negativePrompt),
-      };
-
       // No renderer-side resend: a failed generate POST may already have produced
       // and charged for an image on NovelAI's side, so resending here risked
       // double-charging (up to 8 paid POSTs per image when stacked on the old
@@ -2125,7 +2135,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let result: GenerateResult;
       try {
         set({ ...(get().generationSlotId ? {} : newGenerationSlot()), generationPreview: null, generationPhase: "requesting", generationDeliveryFailure: null });
-        result = await window.naiDesktop.generate(autoNormalizeParams(withAutomaticArtistRoll(currentParams), get().settings), { ...extras, charCaptions: autoNormalizeCharacters(extras.charCaptions, get().settings) }, runId);
+        result = await window.naiDesktop.generate(withAutomaticArtistRoll(base), extras, runId);
       } catch (error) {
         // ipcRenderer.invoke can reject before the main handler returns its
         // normal GenerateResult (process restart, serialization fault, etc.).
@@ -2330,8 +2340,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       const runParams: GenerateParams = {
         ...initialParams,
         seed: seedForBatch(initialSeed, index),
-        positivePrompt: initialParams.preservePromptText ? initialParams.positivePrompt : expandWildcards(initialParams.positivePrompt),
-        negativePrompt: initialParams.preservePromptText ? initialParams.negativePrompt : expandWildcards(initialParams.negativePrompt),
       };
       set({
         ...(get().generationSlotId ? {} : newGenerationSlot()),
@@ -2348,7 +2356,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let result: GenerateResult;
       try {
         result = await window.naiDesktop.generateI2I(
-          autoNormalizeParams(withAutomaticArtistRoll(runParams), get().settings),
+          withAutomaticArtistRoll(runParams),
           initialI2IParams,
           initialExtras,
         );
@@ -2518,11 +2526,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       set,
       get,
       () => window.naiDesktop.inpaint(
-        autoNormalizeParams(withAutomaticArtistRoll(inpaintParams), get().settings),
+        withAutomaticArtistRoll(inpaintParams),
         state.inpaintModel,
         state.inpaintMask!,
         state.inpaintStrength,
         0,
+        state.charCaptions,
       ),
       anlasBefore,
       "status.inpaintFailed",

@@ -13,8 +13,8 @@ const WILDCARD = /\{([^{}]*\|[^{}]*)\}/;
  * Expand all {a|b|c} wildcards in `text`. `rand` is injectable for tests.
  * Bare {tag} (NovelAI weight) and [tag] are left untouched.
  */
-export function expandWildcards(text: string, rand: () => number = Math.random): string {
-  text = stripPromptComments(text);
+export function expandWildcards(text: string, rand: () => number = Math.random, stripComments = true): string {
+  if (stripComments) text = stripPromptComments(text);
   if (!text || text.indexOf("{") === -1) return text;
   let result = text;
   let guard = 0;

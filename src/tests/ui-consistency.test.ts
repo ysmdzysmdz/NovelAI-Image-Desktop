@@ -527,7 +527,7 @@ describe("desktop UI consistency guards", () => {
     const zValues = [...css.matchAll(/z-index:\s*([^;{}]+)/g)].map((match) => match[1].trim());
     // Save notifications require one semantic layer above fullscreen previews.
     expect(new Set(zValues)).toEqual(new Set([
-      "base", "behind", "dropdown", "floating", "help", "overlay", "overlay-raised",
+      "base", "behind", "dropdown", "floating", "help", "overlay", "overlay-menu", "overlay-raised",
       "overlay-top", "raised", "sticky", "notification", "confirm",
     ].map(name => `var(--z-${name})`)));
     expect(zValues.every((value) => /^var\(--z-[\w-]+\)$/.test(value))).toBe(true);

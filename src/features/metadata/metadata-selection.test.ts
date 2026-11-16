@@ -1,15 +1,24 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import sample from '../../../shared/fixtures/metadata-replay-v5.json';
-import {inspectImageMetadata} from './png-meta';
+import {DESKTOP_PNG_PROMPTS_KEY,inspectImageMetadata} from './png-meta';
 import {metadataApplyKeys,selectedMetadata} from './metadata-selection';
 import {useAppStore} from '../../app/store';
 import {normalizeGenerateParams,seedForBatch} from '../../shared/types';
 import {normalizeMetadataReplay} from './metadata-replay';
+import {normalizePromptRequestOptions, resolvePromptRequestOptions} from '../../shared/prompt-request-options';
 
 const report=inspectImageMetadata(sample.metadata);
 beforeEach(()=>{
  useAppStore.setState(useAppStore.getInitialState(),true);
  vi.stubGlobal('window',{naiDesktop:{setSetting:vi.fn().mockResolvedValue(undefined)}});
+});
+it('migrates the old editor switch and locks comment filtering on', () => {
+ const promptRequestOptions = normalizePromptRequestOptions({
+  deduplicateTags: false, normalizeTagSpacing: true, expandWildcards: true, stripComments: false, retryCharacterPrompts: false,
+ });
+ expect(resolvePromptRequestOptions({promptRequestOptions}, false)).toEqual({
+  normalizeTags: false, appendStyleNewline: false, expandWildcards: true, stripComments: true, retryCharacterPrompts: false,
+ });
 });
 afterEach(()=>vi.unstubAllGlobals());
 describe('selective metadata restore',()=>{
@@ -61,6 +70,49 @@ describe('selective metadata restore',()=>{
  });
  it('empty selection has an empty patch and no destructive resets',()=>{
   expect(selectedMetadata(report,new Set())).toEqual({patch:{},captions:[],options:{preserveMissing:true,restoreCharacters:false,resetReferences:false}});
+ });
+ it('applies a saved style independently of the positive prompt',()=>{
+  const stylePrompt = '1.36::artist:example::, year 2026\n';
+  const saved = inspectImageMetadata({
+   ...sample.metadata,
+   [DESKTOP_PNG_PROMPTS_KEY]: JSON.stringify({version: 1, stylePrompt, positivePrompt: 'forest'}),
+  });
+  const store = useAppStore.getState();
+  store.setParam('positivePrompt','keep my positive prompt');
+  const result = selectedMetadata(saved,new Set(['stylePrompt']));
+  store.restoreImportedMetadata(result.patch,result.captions,result.options);
+  expect(useAppStore.getState().params).toMatchObject({stylePrompt,positivePrompt:'keep my positive prompt'});
+ });
+ it('applies desktop prompts and character captions in place of the expanded server prompts',()=>{
+  const stylePrompt = '// 风格\n{ink|oil}';
+  const positivePrompt = '{forest|city} // 正面';
+  const negativePrompt = '{blur|noise} // 负面';
+  const characterCaptions = [
+   {prompt:'// 角色\n{red|blue} hair',negativePrompt:'{hat|cap} // 角色负面',useCoords:true,x:0,y:1},
+   {prompt:'',negativePrompt:'// 待补充正面',useCoords:false,x:0.5,y:0.5},
+  ];
+  const saved = inspectImageMetadata({
+   ...sample.metadata,
+   [DESKTOP_PNG_PROMPTS_KEY]: JSON.stringify({version:1,stylePrompt,positivePrompt,negativePrompt,characterCaptions}),
+  });
+  const result = selectedMetadata(saved,new Set(['stylePrompt','positivePrompt','negativePrompt','characterCaptions']));
+  useAppStore.getState().restoreImportedMetadata(result.patch,result.captions,result.options);
+  const state = useAppStore.getState();
+  expect(state.params).toMatchObject({stylePrompt,positivePrompt,negativePrompt});
+  expect(state.charCaptions.map(({id,...caption})=>caption)).toEqual(characterCaptions);
+ });
+ it('restores old prompt processing defaults when selected and keeps current rules when omitted',()=>{
+  const store = useAppStore.getState();
+  store.setParam('promptRequestOptions', { normalizeTags: true, appendStyleNewline: false });
+  const prompts = selectedMetadata(report, new Set(['positivePrompt']));
+  store.restoreImportedMetadata(prompts.patch, prompts.captions, prompts.options);
+  expect(resolvePromptRequestOptions(useAppStore.getState().params)).toMatchObject({normalizeTags:true,appendStyleNewline:false});
+
+  const rules = selectedMetadata(report, new Set(['preservePromptText']));
+  store.restoreImportedMetadata(rules.patch, rules.captions, rules.options);
+  expect(resolvePromptRequestOptions(useAppStore.getState().params)).toEqual({
+   normalizeTags:false,appendStyleNewline:true,expandWildcards:false,stripComments:true,retryCharacterPrompts:true,
+  });
  });
 });
 it.each([0,1,2147483647,2147483648,2707568019,4294967295])('preserves first uint32 seed %s',seed=>{

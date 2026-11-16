@@ -1,28 +1,20 @@
-import { hasNativeDialog } from "./standby-dialog";
+import { watchTaskView } from "./standby-task-view";
 import type { BrowserWindow } from "electron";
 
 /** Latch standby across hidden renderer frames and renderer reloads. */
-export function attachStandbyWindow(win: BrowserWindow, platform = process.platform, hasInternalFocus: () => boolean = () => false) {
+export function attachStandbyWindow(win: BrowserWindow, platform = process.platform, isEnabled: () => boolean = () => true, taskViewEnabled: () => boolean = () => true, observeTaskView = watchTaskView) {
   let active = false;
   const notify = () => {
     if (active && !win.webContents.isDestroyed()) win.webContents.send("window:standby");
   };
-  const enter = () => { active = true; notify(); };
-  let pendingBlur: ReturnType<typeof setImmediate> | undefined;
-  const checkBlur = () => {
-    if (hasNativeDialog()) return;
-    if (pendingBlur) clearImmediate(pendingBlur);
-    // Native blur precedes the new focused BrowserWindow. Check after that
-    // transition so a modal image viewer is recognized as part of this app.
-    pendingBlur = setImmediate(() => {
-      pendingBlur = undefined;
-      if (!win.isDestroyed() && !hasNativeDialog() && !hasInternalFocus()) enter();
-    });
+  const originalThrottling = win.webContents.getBackgroundThrottling();
+  const enter = () => {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+    if (!active) win.webContents.setBackgroundThrottling(false);
+    active = true; notify();
   };
-  win.once("closed", () => { if (pendingBlur) clearImmediate(pendingBlur); });
-  win.on("blur", checkBlur);
-  win.on("minimize", enter);
-  win.on("hide", enter);
+  const autoEnter = () => { if (isEnabled()) enter(); };
+  win.on("minimize", autoEnter);
   win.on("restore", notify);
   win.on("show", notify);
   win.on("focus", notify);
@@ -30,10 +22,14 @@ export function attachStandbyWindow(win: BrowserWindow, platform = process.platf
   // WM_SYSCOMMAND / SC_MINIMIZE: catch native title-bar and taskbar minimize
   // commands before Windows hides the window. The regular events remain fallbacks.
   if (platform === "win32") {
+    try {
+      const stop = observeTaskView(() => { if (taskViewEnabled()) enter(); });
+      win.once("closed", stop);
+    } catch (error) { console.error("Task View standby unavailable:", error); }
     win.hookWindowMessage(0x0112, wParam => {
-      if (wParam.length >= 4 && (wParam.readUInt32LE(0) & 0xfff0) === 0xf020) enter();
+      if (wParam.length >= 4 && (wParam.readUInt32LE(0) & 0xfff0) === 0xf020) autoEnter();
     });
   }
-  const minimize = () => { enter(); if (!win.isDestroyed()) win.minimize(); };
-  return { enter, minimize, checkBlur, isActive: () => active, dismiss: () => { active = false; } };
+  const minimize = () => { autoEnter(); if (!win.isDestroyed()) win.minimize(); };
+  return { enter, minimize, isActive: () => active, dismiss: () => { active = false; if (!win.webContents.isDestroyed()) win.webContents.setBackgroundThrottling(originalThrottling); } };
 }

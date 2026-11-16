@@ -284,7 +284,8 @@ const TEXT: Record<AppLanguage, MetadataText> = {
 };
 
 export const IMPORT_LABELS: Record<keyof ImportedParams, string> = {
-  preservePromptText: "Preserve prompt text",
+  preservePromptText: "Prompt request processing",
+  promptRequestOptions: "Prompt request processing",
   metadataReplay: "Original sampling flags",
   positivePrompt: "Positive prompt",
   negativePrompt: "Negative prompt",

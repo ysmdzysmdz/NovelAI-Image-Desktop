@@ -1,6 +1,7 @@
 import { normalizeMetadataReplay, type MetadataReplay } from "../features/metadata/metadata-replay";
 import { version as packageVersion } from "../../package.json";
 import { fitNAIImageSize } from "../features/generation/nai-dimensions";
+import { normalizePromptRequestOptions, type PromptRequestOptions } from "./prompt-request-options";
 
 // package.json is the single desktop release-version source. Keeping this
 // derived prevents the title bar/about page from showing an old hard-coded
@@ -151,8 +152,9 @@ export type QualityPreset = "standard" | "light" | "none";
 export type ImageToImageSizeMode = "adaptive" | "custom";
 
 export interface GenerateParams {
-  /** Preserve authored metadata text, including repeated tags and weight scopes. */
+  /** Legacy defaults for metadata and generation state saved before independent options. */
   preservePromptText?: boolean;
+  promptRequestOptions?: Partial<PromptRequestOptions>;
   metadataReplay?: MetadataReplay;
   model: NAIModel;
   stylePrompt: string;
@@ -253,8 +255,10 @@ export function normalizeGenerateParams(value?: Partial<GenerateParams> | null):
       ? "standard"
       : requestedQualityPreset;
   const dimensions = fitNAIImageSize(source.width, source.height, DEFAULT_PARAMS);
+  const promptRequestOptions = normalizePromptRequestOptions(source.promptRequestOptions);
   return {
     model: normalizedModel,
+    ...(promptRequestOptions ? { promptRequestOptions } : {}),
     ...(source.preservePromptText === true ? { preservePromptText: true } : {}),
     ...(normalizeMetadataReplay(source.metadataReplay) ? { metadataReplay: normalizeMetadataReplay(source.metadataReplay) } : {}),
     stylePrompt: typeof source.stylePrompt === "string" ? source.stylePrompt : "",
@@ -727,6 +731,7 @@ export interface LoadImageResult {
   metadata?: {
     imported: ImportedParams;
     characterCaptions: CharCaptionItem[];
+    modelMode?: ModelMode;
   };
   message?: string;
 }
@@ -980,8 +985,9 @@ export interface OutputMigrationNotice {
 
 export interface AppSettings {
   standbyBackgroundImage?: string;
+  standbyEnabled?: boolean;
+  /** Default for the style newline switch in settings saved before it moved to generation parameters. */
   autoNormalizeStylePrompt?: boolean;
-  autoNormalizePromptEnd?: boolean;
   /** Runtime-only fields whose original ciphertext is retained for recovery. */
   credentialIssues?: string[];
   outputMigrationNotice?: OutputMigrationNotice | null;
@@ -1094,6 +1100,7 @@ export type SettingKey = keyof AppSettings;
 /** Compatible generation parameters extracted from embedded image metadata. */
 export interface ImportedParams {
   preservePromptText?: boolean;
+  promptRequestOptions?: Partial<PromptRequestOptions>;
   metadataReplay?: MetadataReplay;
   positivePrompt?: string;
   negativePrompt?: string;
@@ -1295,6 +1302,7 @@ export interface NaiDesktopApi {
     maskBase64: string,
     strength: number,
     noise: number,
+    charCaptions?: CharCaptionItem[],
   ) => Promise<GenerateResult>;
   upscaleImage: (scale: UpscaleScale, model: string) => Promise<SingleImageResult>;
   augmentImage: (

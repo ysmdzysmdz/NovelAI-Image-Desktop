@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     maskBase64: string,
     strength: number,
     noise: number,
+    charCaptions?: GenerateExtras["charCaptions"],
   ) =>
     ipcRenderer.invoke(
       "nai:inpaint",
@@ -123,6 +124,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
       maskBase64,
       strength,
       noise,
+      charCaptions,
     ),
   upscaleImage: (scale: UpscaleScale, model: string) =>
     ipcRenderer.invoke("nai:upscale", scale, model),

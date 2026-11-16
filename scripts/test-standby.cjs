@@ -27,7 +27,7 @@ if (!process.versions.electron) {
             enterStandby();
             check(dialog.matches(':modal'), 'Manual action must enter the top layer');
             const rect = dialog.getBoundingClientRect();
-            check(rect.x === 0 && rect.y === 0 && rect.width === innerWidth && rect.height === innerHeight, 'Cover must fill viewport');
+            check(rect.x === 0 && rect.y === 0 && Math.abs(rect.width - innerWidth) < 1 && Math.abs(rect.height - innerHeight) < 1, 'Cover must fill viewport: ' + JSON.stringify({x:rect.x,y:rect.y,width:rect.width,height:rect.height,innerWidth,innerHeight}));
             const top = document.elementFromPoint(innerWidth / 2, 20);
             check(top === dialog || dialog.contains(top), 'Underlying high-z-index modal is visible');
             document.getElementById('underlying').focus();

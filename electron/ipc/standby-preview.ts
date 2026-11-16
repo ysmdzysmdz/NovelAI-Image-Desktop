@@ -1,6 +1,6 @@
 import { nativeImage, type BrowserWindow, type NativeImage } from "electron";
 
-export interface StandbyPreviewStatus { mode: "background" | "hidden" | "unsupported"; error?: string }
+export interface StandbyPreviewStatus { mode: "background" | "hidden" | "unsupported" | "disabled"; error?: string }
 export interface DwmBindings {
   attribute(hwnd: bigint, attribute: number, enabled: boolean): void;
   invalidate(hwnd: bigint): void;
@@ -67,12 +67,12 @@ export function standbyPixels(source: NativeImage | null, width: number, height:
 
 /** Always own system previews, including while the app is active. This removes
  * the minimize/Task View snapshot race entirely. Actual app content stays live. */
-export function attachStandbyPreview(win: BrowserWindow, getBackground: () => string, bindings?: DwmBindings) {
+export function attachStandbyPreview(win: BrowserWindow, getBackground: () => string, bindings?: DwmBindings, isEnabled: () => boolean = () => true) {
   let status: StandbyPreviewStatus = { mode: process.platform === "win32" || bindings ? "background" : "unsupported" };
   let thumbnailCount = 0;
   let liveCount = 0;
   if (process.platform !== "win32" && !bindings) return { refresh() {}, status: () => status, diagnostics: () => ({ thumbnailCount, liveCount }) };
-  let api: DwmBindings;
+  let api: DwmBindings | undefined;
   const handle = win.getNativeWindowHandle();
   const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE());
   let image: NativeImage | null = null;
@@ -81,7 +81,7 @@ export function attachStandbyPreview(win: BrowserWindow, getBackground: () => st
     // GetClientRect on an iconic window describes its minimized representation,
     // not its former workspace. Never let that overwrite the preview aspect.
     if (!win.isMinimized()) {
-      const size = api.clientSize(hwnd);
+      const size = api!.clientSize(hwnd);
       if (size.width > 1 && size.height > 1) lastVisibleSize = size;
     }
     if (!lastVisibleSize) {
@@ -128,7 +128,7 @@ export function attachStandbyPreview(win: BrowserWindow, getBackground: () => st
           if (pixels.length <= 32 * 1024 * 1024) cache.set(key, pixels);
         }
         try {
-          api.bitmap(hwnd, width, height, pixels, live);
+          api!.bitmap(hwnd, width, height, pixels, live);
           acceptedEdge = edge;
         } catch (error) {
           if (live || !String(error).includes("0x80070057")) throw error;
@@ -142,24 +142,38 @@ export function attachStandbyPreview(win: BrowserWindow, getBackground: () => st
     } catch (error) { fallback(error); }
   };
   const refresh = () => {
-    if (win.isDestroyed() || status.mode !== "background") return;
-    try { loadImage(); api.invalidate(hwnd); } catch (error) { fallback(error); }
+    if (win.isDestroyed()) return;
+    try {
+      if (!isEnabled()) {
+        if (api) {
+          api.attribute(hwnd, 7, false);
+          api.attribute(hwnd, 10, false);
+        }
+        win.setContentProtection(false);
+        status = { mode: "disabled" };
+        cache.clear(); image = null;
+        return;
+      }
+      api ??= bindings ?? createDwmBindings();
+      api.attribute(hwnd, 7, true);
+      api.attribute(hwnd, 10, true);
+      loadImage();
+      status = { mode: "background" };
+      api.invalidate(hwnd);
+      win.setContentProtection(false);
+    } catch (error) { fallback(error); }
   };
   try {
-    api = bindings ?? createDwmBindings();
-    previewSize();
-    loadImage();
+
     win.hookWindowMessage(0x0323, (_wParam, lParam) => {
       const requested = lParam.readUInt32LE();
       provide(false, requested >>> 16, requested & 0xffff);
     });
     win.hookWindowMessage(0x0326, () => provide(true));
-    api.attribute(hwnd, 7, true); // DWMWA_FORCE_ICONIC_REPRESENTATION
-    api.attribute(hwnd, 10, true); // DWMWA_HAS_ICONIC_BITMAP
-    api.invalidate(hwnd);
+    refresh();
     const geometryChanged = () => {
       if (win.isDestroyed() || status.mode !== "background") return;
-      try { previewSize(); api.invalidate(hwnd); } catch (error) { fallback(error); }
+      try { previewSize(); api!.invalidate(hwnd); } catch (error) { fallback(error); }
     };
     win.on("resize", geometryChanged);
     win.on("restore", geometryChanged);

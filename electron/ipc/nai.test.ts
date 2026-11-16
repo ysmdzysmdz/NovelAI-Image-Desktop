@@ -1,5 +1,6 @@
 import FormData from "form-data";
 import fs from "node:fs";
+import { crc32 } from "node:zlib";
 import { encode } from "@msgpack/msgpack";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
@@ -23,6 +24,8 @@ import {
   stripPngMetadata,
 } from "./nai";
 import { frameNaiStreamMessage } from "./nai-stream";
+import { DESKTOP_PNG_PROMPTS_KEY, inspectImageMetadata, parseImageMeta } from "../../src/features/metadata/png-meta";
+import { metadataApplyKeys, selectedMetadata } from "../../src/features/metadata/metadata-selection";
 import {
   DEFAULT_PARAMS,
   normalizeGenerateParams,
@@ -68,8 +71,7 @@ function pngChunk(type: string, data = Buffer.alloc(0)) {
   chunk.writeUInt32BE(data.length, 0);
   chunk.write(type, 4, 4, "ascii");
   data.copy(chunk, 8);
-  // stripPngMetadata only needs chunk framing; CRC contents do not affect the
-  // lossless chunk filter and are deliberately left zeroed in this fixture.
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + data.length)), 8 + data.length);
   return chunk;
 }
 
@@ -456,6 +458,68 @@ describe("image metadata save preference", () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     expect(prepareImageBufferForSave(jpeg, false)).toBe(jpeg);
   });
+
+  it("round-trips the two workspace prompts without changing the original PNG", () => {
+    const params = {
+      ...DEFAULT_PARAMS,
+      stylePrompt: String.raw`1.36::artist:ilya_kuvshinov::, 0.81::artist:noa\_(skae3323)::, year 2025,year 2026` + "\n",
+      positivePrompt: "1girl, solo, fern, 雨夜, masterpiece, masterpiece",
+      qualityPreset: "standard" as const,
+      transparentBackground: true,
+    };
+    const extras = { modelMode: "furry" as const, vibeImages: [], charCaptions: [] };
+    const payload = buildPayload(params, 123, extras);
+    const comment = JSON.stringify({ ...payload.parameters, prompt: payload.input });
+    const pixels = PNG.sync.write(solidPng(2, 2, [1, 2, 3, 255]));
+    const source = Buffer.concat([
+      pixels.subarray(0, -12),
+      pngChunk("tEXt", Buffer.from("Source\0NovelAI Diffusion V5")),
+      pngChunk("iTXt", Buffer.from(`Comment\0\0\0\0\0${comment}`)),
+      pixels.subarray(-12),
+    ]);
+    const saved = prepareImageBufferForSave(source, true, params);
+    const metadata = parseImageMeta(Uint8Array.from(saved).buffer);
+    expect(metadata.Comment).toBe(comment);
+    expect(PNG.sync.read(saved).data).toEqual(PNG.sync.read(pixels).data);
+    expect(prepareImageBufferForSave(saved, false, params)).toEqual(pixels);
+
+    const report = inspectImageMetadata(metadata);
+    const applied = selectedMetadata(report, new Set(metadataApplyKeys(report)));
+    expect(applied.patch).toMatchObject({
+      stylePrompt: params.stylePrompt,
+      positivePrompt: params.positivePrompt,
+      preservePromptText: false,
+      qualityPreset: "standard",
+      seed: 123,
+    });
+    expect(applied.options.modelMode).toBe("furry");
+    expect(extractEmbeddedGenerationMetadata(saved)?.modelMode).toBe("furry");
+    const replay = buildPayload(normalizeGenerateParams(applied.patch), 123, { ...extras, modelMode: applied.options.modelMode });
+    expect(replay.input).toBe(payload.input);
+    expect(replay.parameters.v4_prompt).toEqual(payload.parameters.v4_prompt);
+
+    const replaced = prepareImageBufferForSave(saved, true, { stylePrompt: "", positivePrompt: "", preservePromptText: true });
+    expect(replaced.toString("utf8").split(DESKTOP_PNG_PROMPTS_KEY)).toHaveLength(2);
+    expect(extractEmbeddedGenerationMetadata(replaced)?.imported).toMatchObject({
+      stylePrompt: "", positivePrompt: "", preservePromptText: true,
+    });
+    expect(extractEmbeddedGenerationMetadata(prepareImageBufferForSave(pixels, false, params))).toBeUndefined();
+  });
+
+  it("restores independent request processing options from the PNG", () => {
+    const png = prepareImageBufferForSave(pngWithGenerationMetadata(), true, {
+      stylePrompt: "artist:test\n",
+      positivePrompt: "forest, forest",
+      preservePromptText: true,
+      promptRequestOptions: { normalizeTags: true, appendStyleNewline: false, retryCharacterPrompts: false },
+    });
+    const imported = extractEmbeddedGenerationMetadata(png)?.imported;
+    expect(imported?.preservePromptText).toBeUndefined();
+    expect(imported?.promptRequestOptions).toEqual({
+      normalizeTags: true, appendStyleNewline: false, expandWildcards: false,
+      stripComments: true, retryCharacterPrompts: false,
+    });
+  });
 });
 
 describe("buildGenerateImageHttpBody", () => {
@@ -502,6 +566,29 @@ describe("buildGenerateImageHttpBody", () => {
     expect(result.useMultipart).toBe(false);
     expect(result.body).toBe(payload);
     expect(result.bodyHeaders["Content-Type"]).toBe("application/json");
+  });
+});
+
+describe("automatic generation prompt processing", () => {
+  it("preserves editor tag formatting and line breaks in the request", () => {
+    const text = "  solo , SOLO,,blue  \nSky";
+    const payload = buildPayload({
+      ...DEFAULT_PARAMS, positivePrompt: text, negativePrompt: text, qualityPreset: "none", ucPreset: 3,
+      promptRequestOptions: { normalizeTags: true },
+    }, 7);
+    expect(payload.input).toBe(text);
+    expect(payload.parameters.uc).toBe(text);
+  });
+
+  it("filters comments even when legacy stored options disable filtering", () => {
+    const payload = buildPayload({
+      ...DEFAULT_PARAMS, stylePrompt: "artist:test// style note\n", positivePrompt: "forest// note",
+      negativePrompt: "blur// note", qualityPreset: "none", ucPreset: 3,
+      preservePromptText: true, promptRequestOptions: { stripComments: false },
+    }, 7, { vibeImages: [], charCaptions: [{ prompt: "character// note", x: 0.5, y: 0.5, useCoords: false }] });
+    expect(payload.input).toBe("artist:test\nforest");
+    expect(payload.parameters.uc).toBe("blur");
+    expect(payload.parameters.v4_prompt.caption.char_captions[0].char_caption).toBe("character");
   });
 });
 
@@ -782,7 +869,7 @@ describe("resolveUpscaleOutputSize", () => {
 describe("prompt comments in generation payloads", () => {
   it.each([false, true])("filters every prompt before joining (preserve text: %s)", (preservePromptText) => {
     const params = { ...DEFAULT_PARAMS, model: "nai-diffusion-4-5-full" as const,
-      stylePrompt: "soft light// style note\n", positivePrompt: "1girl, // subject\nblue eyes",
+      stylePrompt: "soft light// style note\n", positivePrompt: "1girl, // subject\n// note\nblue eyes",
       negativePrompt: "blurry// negative note", qualityPreset: "none" as const, ucPreset: 3,
       preservePromptText };
     const extras = { vibeImages: [], charCaptions: [
@@ -790,7 +877,7 @@ describe("prompt comments in generation payloads", () => {
       { prompt: "// disabled character", useCoords: false, x: 0.5, y: 0.5 },
     ] };
     const payload = buildPayload(params, 123, extras);
-    expect(payload.input).toBe(preservePromptText ? "soft light\n1girl, \nblue eyes" : "soft light\n1girl, blue eyes");
+    expect(payload.input).toBe("soft light\n1girl, \nblue eyes");
     expect(payload.parameters.negative_prompt).toBe("blurry");
     expect(payload.parameters.v4_prompt).toMatchObject({ caption: {
       base_caption: payload.input, char_captions: [{ char_caption: "red hair" }],
@@ -824,11 +911,11 @@ describe("V5 Medium request constraints", () => {
 
 
 describe("style and positive prompt boundary", () => {
-  it.each([false, true])("does not insert a comma (preserve text: %s)", preservePromptText => {
-    const params = { ...DEFAULT_PARAMS, stylePrompt: "artist\n", positivePrompt: "1girl", qualityPreset: "none" as const, preservePromptText };
+  it.each([false, true])("adds a missing newline only when enabled (%s)", appendStyleNewline => {
+    const params = { ...DEFAULT_PARAMS, stylePrompt: "artist\n", positivePrompt: "1girl", qualityPreset: "none" as const, promptRequestOptions: { appendStyleNewline } };
     expect(buildPayload(params, 123).input).toBe("artist\n1girl");
     expect(buildPayload({ ...params, stylePrompt: "" }, 123).input).toBe("1girl");
-    expect(buildPayload({ ...params, stylePrompt: "artist " }, 123).input).toBe("artist 1girl");
+    expect(buildPayload({ ...params, stylePrompt: "artist" }, 123).input).toBe(appendStyleNewline ? "artist\n1girl" : "artist1girl");
     const withQuality = buildPayload({ ...params, qualityPreset: "standard" }, 123).input;
     expect(withQuality).toMatch(/^artist\n1girl, /);
   });

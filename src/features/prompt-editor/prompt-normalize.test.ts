@@ -1,4 +1,4 @@
-import { autoNormalizePrompt, autoNormalizeCharacters } from "./prompt-normalize";
+import { mapCharacterPrompts, normalizeGenerationTags } from "./prompt-normalize";
 import { describe, it, expect } from "vitest";
 import { normalizePrompt, DEFAULT_NORMALIZE_OPTIONS, NormalizeOptions } from "./prompt-normalize";
 
@@ -83,30 +83,32 @@ describe("normalizePrompt", () => {
  });
 
 
-describe("automatic prompt normalization", () => {
-  it("cleans only the end and keeps exactly one style newline", () => {
-    expect(autoNormalizePrompt("Artist,\nOther., \r\n", true)).toBe("Artist,\nOther\n");
-    expect(autoNormalizePrompt("Tag,\nOther., \r\n")).toBe("Tag,\nOther");
-    expect(autoNormalizePrompt("", true)).toBe("");
-    expect(autoNormalizePrompt(".,\n", true)).toBe("");
+describe("generation tag normalization", () => {
+  it("keeps lines, drops empty and duplicate tags, and preserves periods and spelling", () => {
+    const input = "  Solo , ,   blue eyes ,\r\n\r\n   SOLO, blue EYES, Tag. ,\n ,\n ,tag., .";
+    expect(normalizeGenerationTags(input)).toBe("Solo, blue eyes\nTag.\n.");
   });
-  it("only separates digit-ending content from the closing ::, even when optional rules are disabled", () => {
-    const settings = { autoNormalizeStylePrompt: false, autoNormalizePromptEnd: false };
-    const input = "1.2::tag2::, -2::other::, 3::ready3 ::, ::4::, 5::unfinished,\n";
-    const expected = "1.2::tag2 ::, -2::other::, 3::ready3 ::, ::4 ::, 5::unfinished,\n";
-    expect(autoNormalizePrompt(input, true, settings)).toBe(expected);
-    expect(autoNormalizePrompt(input, false, settings)).toBe(expected);
+
+  it("keeps comments in the editor and excludes their contents from tag comparison", () => {
+    const input = "solo,  // note, blue, blue\nSOLO, blue,  // blue\n // keep me";
+    expect(normalizeGenerationTags(input)).toBe("solo // note, blue, blue\nblue // blue\n// keep me");
   });
-  it("handles multiline and adjacent pairs while preserving opening weights", () => {
-    expect(autoNormalizePrompt("1.2::line\ntag2::-3::tag4::, 5::plain::"))
-      .toBe("1.2::line\ntag2 ::-3::tag4 ::, 5::plain::");
-    expect(autoNormalizePrompt("1.2::unfinished")).toBe("1.2::unfinished");
+
+  it("separates digits from closing weight markers across tags and lines", () => {
+    const input = "1.2::line, more\ntag2::-3::tag4::, 5::plain::, 2::unfinished";
+    const expected = "1.2::line, more\ntag2 ::-3::tag4 ::, 5::plain::, 2::unfinished";
+    expect(normalizeGenerationTags(input)).toBe(expected);
+    expect(normalizeGenerationTags(expected)).toBe(expected);
   });
-  it("is idempotent and formats both character captions without losing positions", () => {
-    const input = "2::tag2::.,\n";
-    const once = autoNormalizePrompt(input, true);
-    expect(autoNormalizePrompt(once, true)).toBe(once);
-    expect(autoNormalizeCharacters([{ prompt: input, negativePrompt: "3::bad3::,\n", useCoords: true, x: 0.2, y: 0.7 }]))
-      .toEqual([{ prompt: "2::tag2 ::", negativePrompt: "3::bad3 ::", useCoords: true, x: 0.2, y: 0.7 }]);
+
+  it("normalizes each character field independently and preserves coordinates", () => {
+    const captions = [
+      { prompt: "Blue, blue", negativePrompt: "blue, BLUE", useCoords: true, x: 0.2, y: 0.7 },
+      { prompt: "Blue", useCoords: false, x: 0.5, y: 0.5 },
+    ];
+    expect(mapCharacterPrompts(captions, normalizeGenerationTags)).toEqual([
+      { ...captions[0], prompt: "Blue", negativePrompt: "blue" },
+      captions[1],
+    ]);
   });
 });

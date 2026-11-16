@@ -30,6 +30,9 @@ if (!process.versions.electron) {
       const background = path.join(dir,'standby.png');
       fs.writeFileSync(background,nativeImage.createFromBitmap(pixels,{width:640,height:400}).toPNG());
       win = new BrowserWindow({title:'Standby preview verification',width:800,height:560,show:false,backgroundColor:'#b51230'});
+      const {watchTaskView} = require(path.resolve(__dirname, '../dist-electron/electron/ipc/standby-task-view.js'));
+      const stopTaskView = watchTaskView(() => {});
+      win.once('closed', stopTaskView);
       const api=createDwmBindings();
       if(process.argv.includes('--app-root')) {
         const root=path.resolve(process.argv[process.argv.indexOf('--app-root')+1]).toLowerCase();

@@ -12,9 +12,17 @@ import { metadataReplayFromComment } from "./metadata-replay";
 // NovelAI patch. Unsupported SD/ComfyUI values remain visible instead of being
 // silently discarded.
 import { NAI_MODELS, NAI_SAMPLERS } from "../../shared/types";
-import type { CharCaptionItem, ImportedParams, NAIModel, NAISampler } from "../../shared/types";
+import type { CharCaptionItem, GenerateParams, ImportedParams, ModelMode, NAIModel, NAISampler } from "../../shared/types";
+import { normalizePromptRequestOptions, resolvePromptRequestOptions } from "../../shared/prompt-request-options";
 
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+export const DESKTOP_PNG_PROMPTS_KEY = "NovelAIDesktopPrompts";
+export type DesktopPngPrompts = Pick<GenerateParams, "stylePrompt" | "positivePrompt" | "preservePromptText" | "promptRequestOptions"> & {
+  negativePrompt?: string;
+  characterCaptions?: CharCaptionItem[];
+  qualityPreset?: GenerateParams["qualityPreset"];
+  ucPreset?: GenerateParams["ucPreset"];
+};
 
 export type ImageMetadataKind = "novelai" | "stable-diffusion" | "comfyui" | "unknown";
 
@@ -28,6 +36,7 @@ export interface ImageMetadataReport {
   kind: ImageMetadataKind;
   software: string;
   imported: ImportedParams;
+  modelMode?: ModelMode;
   characterCaptions: CharCaptionItem[];
   entries: ImageMetadataEntry[];
   rawMetadata: Record<string, string>;
@@ -39,6 +48,48 @@ function objectValue(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+function readDesktopCharacterCaptions(value: unknown): CharCaptionItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const coordinate = (value: unknown) => Math.min(1, Math.max(0, finiteNumber(value) ?? 0.5));
+  const captions = value.slice(0, 32).flatMap(raw => {
+    const caption = objectValue(raw);
+    if (typeof caption?.prompt !== "string") return [];
+    return [{
+      prompt: caption.prompt,
+      negativePrompt: rawText(caption.negativePrompt),
+      useCoords: caption.useCoords === true,
+      x: coordinate(caption.x),
+      y: coordinate(caption.y),
+    }];
+  });
+  return value.length > 0 && captions.length === 0 ? undefined : captions;
+}
+
+function readDesktopPngPrompts(raw: string | undefined): DesktopPngPrompts | undefined {
+  if (!raw) return undefined;
+  try {
+    const data = objectValue(JSON.parse(raw));
+    if (data?.version !== 1 || typeof data.stylePrompt !== "string" || typeof data.positivePrompt !== "string") return undefined;
+    const { stylePrompt, positivePrompt, preservePromptText, qualityPreset, ucPreset } = data;
+    const options = normalizePromptRequestOptions(data.promptRequestOptions);
+    return {
+      stylePrompt,
+      positivePrompt,
+      negativePrompt: rawText(data.negativePrompt),
+      characterCaptions: readDesktopCharacterCaptions(data.characterCaptions),
+      preservePromptText: preservePromptText === true,
+      ...(options ? { promptRequestOptions: resolvePromptRequestOptions({
+        preservePromptText: preservePromptText === true,
+        promptRequestOptions: options,
+      }) } : {}),
+      ...(qualityPreset === "none" || qualityPreset === "standard" || qualityPreset === "light" ? { qualityPreset } : {}),
+      ...(ucPreset === 0 || ucPreset === 1 || ucPreset === 2 || ucPreset === 3 ? { ucPreset } : {}),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 function modelToNai(value: unknown): NAIModel | undefined {
@@ -61,12 +112,16 @@ function modelToNai(value: unknown): NAIModel | undefined {
 
 /** Extract NovelAI V4/V4.5/V5 structured positive and negative character prompts. */
 export function parseNovelAICharCaptions(meta: Record<string, string>): CharCaptionItem[] {
-  let comment: Record<string, unknown> = {};
+  const savedCaptions = readDesktopPngPrompts(meta[DESKTOP_PNG_PROMPTS_KEY])?.characterCaptions;
+  if (savedCaptions !== undefined) return savedCaptions;
   try {
-    comment = objectValue(JSON.parse(meta.Comment ?? meta.comment ?? "{}")) ?? {};
+    return novelAiCharCaptionsFromComment(objectValue(JSON.parse(meta.Comment ?? meta.comment ?? "{}")) ?? {});
   } catch {
     return [];
   }
+}
+
+function novelAiCharCaptionsFromComment(comment: Record<string, unknown>): CharCaptionItem[] {
   const prompt = objectValue(comment.v4_prompt);
   const promptCaption = objectValue(prompt?.caption);
   const negative = objectValue(comment.v4_negative_prompt);
@@ -369,13 +424,32 @@ export function parseImportedParams(meta: Record<string, string>): ImportedParam
     comment = {};
   }
 
+  return importedParamsFromComment(meta, comment, readDesktopPngPrompts(meta[DESKTOP_PNG_PROMPTS_KEY]));
+}
+
+function rawText(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function novelAiBasePrompt(comment: Record<string, unknown>, description?: string): string | undefined {
+  const caption = objectValue(objectValue(comment.v4_prompt)?.caption);
+  return rawText(caption?.base_caption) ?? rawText(comment.prompt) ?? description;
+}
+
+export function novelAiPromptModelMode(prompt: string, model: NAIModel | undefined): ModelMode {
+  return model === "nai-diffusion-furry-3" || /(?:^|,\s*)fur dataset(?:\s*,|$)/i.test(prompt) ? "furry" : "anime";
+}
+
+function importedParamsFromComment(
+  meta: Record<string, string>,
+  comment: Record<string, unknown>,
+  desktopPrompts: DesktopPngPrompts | undefined,
+): ImportedParams {
   const samplerValues = NAI_SAMPLERS.map((item) => item.value) as string[];
   const v4Prompt = objectValue(comment.v4_prompt);
-  const v4PromptCaption = objectValue(v4Prompt?.caption);
   const v4Negative = objectValue(comment.v4_negative_prompt);
   const v4NegativeCaption = objectValue(v4Negative?.caption);
-  const rawText = (value: unknown) => typeof value === "string" ? value : undefined;
-  let prompt = rawText(v4PromptCaption?.base_caption) ?? rawText(comment.prompt) ?? meta.Description;
+  let prompt = novelAiBasePrompt(comment, meta.Description);
   let negativePrompt = rawText(v4NegativeCaption?.base_caption) ?? rawText(comment.uc);
   const modelCandidate =
     (typeof comment.model === "string" ? comment.model : undefined) ?? meta.Source ?? rawText(comment.model_name);
@@ -393,8 +467,9 @@ export function parseImportedParams(meta: Record<string, string>): ImportedParam
       const stripped = stripPreset(prompt, qualityTags(model, preset, prompt), "suffix");
       if (stripped !== undefined) { prompt = stripped; qualityPreset = preset; break; }
     }
-    // Match longer presets first: Human Focus extends Heavy on some models.
-    for (const preset of [2, 0, 1] as const) {
+    // Prefer the saved preset. With older metadata, match longer presets first.
+    const candidates = desktopPrompts?.ucPreset === undefined ? [2, 0, 1] as const : [desktopPrompts.ucPreset];
+    for (const preset of candidates) {
       const tags = ucPresetText(model, preset);
       const suffix = stripPreset(negativePrompt, tags, "suffix");
       const prefix = suffix === undefined ? stripPreset(negativePrompt, tags, "prefix") : undefined;
@@ -407,13 +482,15 @@ export function parseImportedParams(meta: Record<string, string>): ImportedParam
     }
   }
 
+  const restoredQualityPreset = desktopPrompts?.qualityPreset ?? (isNovelAi ? qualityPreset : undefined);
   return cleanImported({
-    positivePrompt: prompt,
-    negativePrompt,
-    preservePromptText: isNovelAi ? true : undefined,
+    positivePrompt: desktopPrompts?.positivePrompt ?? prompt,
+    negativePrompt: desktopPrompts?.negativePrompt ?? negativePrompt,
+    preservePromptText: desktopPrompts?.promptRequestOptions ? undefined : desktopPrompts?.preservePromptText ?? (isNovelAi ? true : undefined),
+    promptRequestOptions: desktopPrompts?.promptRequestOptions,
     metadataReplay: replay,
     // Preset text is separated from authored text; clear stale local styles.
-    stylePrompt: isNovelAi ? "" : undefined,
+    stylePrompt: desktopPrompts?.stylePrompt ?? (isNovelAi ? "" : undefined),
     steps: finiteInteger(comment.steps),
     cfgScale: finiteNumber(comment.scale),
     cfgRescale: finiteNumber(comment.cfg_rescale),
@@ -428,9 +505,9 @@ export function parseImportedParams(meta: Record<string, string>): ImportedParam
     smea: typeof comment.sm === "boolean" ? comment.sm : undefined,
     smeaDyn: typeof comment.sm_dyn === "boolean" ? comment.sm_dyn : undefined,
     model,
-    ucPreset: isNovelAi ? ucPreset : undefined,
-    qualityToggle: isNovelAi ? qualityPreset !== "none" : undefined,
-    qualityPreset: isNovelAi ? qualityPreset : undefined,
+    ucPreset: desktopPrompts?.ucPreset ?? (isNovelAi ? ucPreset : undefined),
+    qualityToggle: restoredQualityPreset === undefined ? undefined : restoredQualityPreset !== "none",
+    qualityPreset: restoredQualityPreset,
     transparentBackground:
       isNovelAi ? comment.tag_hint_transparent_background === true : undefined,
     variety: isNovelAi ? comment.skip_cfg_above_sigma === 58 : undefined,
@@ -757,13 +834,16 @@ function stringifyValue(value: unknown): string {
 }
 
 function rawTextFor(meta: Record<string, string>) {
-  return Object.entries(meta)
+  const { [DESKTOP_PNG_PROMPTS_KEY]: desktopPrompts, ...remaining } = meta;
+  const entries = Object.entries(remaining);
+  if (desktopPrompts !== undefined) entries.unshift([DESKTOP_PNG_PROMPTS_KEY, desktopPrompts]);
+  return entries
     .map(([key, value]) => {
-      if (key.toLowerCase() === "comment") {
+      if (key === DESKTOP_PNG_PROMPTS_KEY || key.toLowerCase() === "comment") {
         try {
           return key + "\n" + JSON.stringify(JSON.parse(value), null, 4);
         } catch {
-          // Non-JSON or malformed comments remain readable in their original form.
+          // Leave unparseable metadata in its original form.
         }
       }
       return key + "\n" + value;
@@ -838,7 +918,9 @@ export function inspectImageMetadata(meta: Record<string, string>): ImageMetadat
   } catch {
     if (meta.Comment || meta.comment) warnings.push("NovelAI Comment JSON is malformed.");
   }
+  const desktopPrompts = readDesktopPngPrompts(meta[DESKTOP_PNG_PROMPTS_KEY]);
   const looksNovelAi =
+    desktopPrompts !== undefined ||
     /novelai/i.test(software) ||
     Boolean(meta.Description ?? meta.description) ||
     Boolean(meta.Comment ?? meta.comment) ||
@@ -846,6 +928,12 @@ export function inspectImageMetadata(meta: Record<string, string>): ImageMetadat
   if (looksNovelAi) {
     const description = meta.Description ?? meta.description;
     const source = meta.Source ?? meta.source;
+    const originalPrompt = novelAiBasePrompt(comment, description);
+    const imported = importedParamsFromComment({
+      ...meta,
+      Description: description ?? "",
+      Source: source ?? "",
+    }, comment, desktopPrompts);
     const entries: ImageMetadataEntry[] = [
       description ? { key: "Description", value: description, group: "generation" } : null,
       source ? { key: "Source", value: source, group: "model" } : null,
@@ -862,16 +950,9 @@ export function inspectImageMetadata(meta: Record<string, string>): ImageMetadat
     return {
       kind: "novelai",
       software: software || "NovelAI",
-      imported: parseImportedParams({
-        ...meta,
-        Description: description ?? "",
-        Comment: meta.Comment ?? meta.comment ?? "{}",
-        Source: source ?? "",
-      }),
-      characterCaptions: parseNovelAICharCaptions({
-        ...meta,
-        Comment: meta.Comment ?? meta.comment ?? "{}",
-      }),
+      imported,
+      ...(desktopPrompts && originalPrompt !== undefined ? { modelMode: novelAiPromptModelMode(originalPrompt, imported.model) } : {}),
+      characterCaptions: desktopPrompts?.characterCaptions ?? novelAiCharCaptionsFromComment(comment),
       entries,
       rawMetadata: meta,
       rawText: rawTextFor(meta),

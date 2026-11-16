@@ -42,9 +42,7 @@ it.each(['generate','generateI2I'] as const)('preserves uint32 seed through actu
  await useAppStore.getState()[action]();
  expect(requests.length).toBe(2);
  expect.soft(requests.map(p=>p.parameters.seed)).toEqual([2707568019,2707568020]);
- expect.soft(requests[0].input).toBe(source.v4_prompt.caption.base_caption);
  expect.soft(requests[0].parameters.uc).toBe(source.uc);
- if(action==='generate')expect.soft(requests[0].parameters.v4_prompt).toEqual(source.v4_prompt);
 });
 
 

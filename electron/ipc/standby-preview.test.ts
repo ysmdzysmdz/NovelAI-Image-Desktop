@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 const native = vi.hoisted(() => ({ createFromPath: vi.fn(() => ({ isEmpty: () => true })) }));
 vi.mock("electron", () => ({ nativeImage: native }));
 import { attachStandbyPreview, standbyPixels, type DwmBindings } from "./standby-preview";
-function fixture() {
+function fixture(enabled = () => true) {
   const hooks = new Map<number, (w: Buffer, l: Buffer) => void>();
   const handle = Buffer.alloc(8); handle.writeBigUInt64LE(123n);
   const win = Object.assign(new EventEmitter(), {
@@ -13,10 +13,26 @@ function fixture() {
   });
   const api = { attribute: vi.fn(), invalidate: vi.fn(), clientSize: vi.fn(() => ({ width: 800, height: 600 })), bitmap: vi.fn() } satisfies DwmBindings;
   let background = "";
-  const preview = attachStandbyPreview(win as unknown as BrowserWindow, () => background, api);
+  const preview = attachStandbyPreview(win as unknown as BrowserWindow, () => background, api, enabled);
   return { win, hooks, api, preview, setBackground: (value: string) => { background = value; } };
 }
 describe("Windows standby previews", () => {
+  it("disables native overrides and can re-enable them without restarting", () => {
+    let enabled = false;
+    const { preview, api, hooks, win } = fixture(() => enabled);
+    expect(preview.status().mode).toBe("disabled");
+    hooks.get(0x0326)!(Buffer.alloc(8), Buffer.alloc(8));
+    expect(api.bitmap).not.toHaveBeenCalled();
+    enabled = true; preview.refresh();
+    expect(preview.status().mode).toBe("background");
+    hooks.get(0x0326)!(Buffer.alloc(8), Buffer.alloc(8));
+    expect(api.bitmap).toHaveBeenCalledOnce();
+    enabled = false; preview.refresh();
+    expect(api.attribute.mock.calls.slice(-2)).toEqual([[123n, 7, false], [123n, 10, false]]);
+    expect(win.setContentProtection).toHaveBeenLastCalledWith(false);
+    hooks.get(0x0326)!(Buffer.alloc(8), Buffer.alloc(8));
+    expect(api.bitmap).toHaveBeenCalledOnce();
+  });
   it("preserves the last visible aspect ratio through minimized resize and refresh", () => {
     const { win, api, hooks, preview } = fixture();
     api.clientSize.mockReturnValue({ width: 1600, height: 900 });

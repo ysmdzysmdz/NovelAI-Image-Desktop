@@ -104,7 +104,7 @@ import {
   openBackupDirectory,
   selectBackupDirectory,
 } from "./ipc/data-backup";
-import type { AnlasQuoteRequest, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, GenerationPreviewEvent, I2IParams, MetadataSnapshotPayload, NAIInpaintModel, StylePromptPreviewImage, UpscaleScale } from "../src/shared/types";
+import type { AnlasQuoteRequest, AugmentOptions, BatchExportFile, TagComicExportZipRequest, TagComicGenerateRequest, TagComicReferenceImportRequest, CharCaptionItem, DirectorTool, DataBackupExportRequest, DataBackupImportRequest, GenerationPreviewEvent, I2IParams, MetadataSnapshotPayload, NAIInpaintModel, StylePromptPreviewImage, UpscaleScale } from "../src/shared/types";
 import {
   clearToken,
   getAccountSummary,
@@ -279,21 +279,8 @@ function createWindow() {
     },
   });
 
-  standbyPreview = attachStandbyPreview(mainWindow, () => getSetting("standbyBackgroundImage") ?? "");
-  const standbyParent = mainWindow;
-  standbyWindowState = attachStandbyWindow(mainWindow, process.platform, () => {
-    let focused = BrowserWindow.getFocusedWindow();
-    while (focused) {
-      if (focused === standbyParent) return true;
-      focused = focused.getParentWindow();
-    }
-    return false;
-  });
-  const childBlur = (_event: Electron.Event, child: BrowserWindow) => {
-    if (child !== standbyParent && child.getParentWindow() === standbyParent) standbyWindowState?.checkBlur();
-  };
-  app.on("browser-window-blur", childBlur);
-  standbyParent.once("closed", () => app.removeListener("browser-window-blur", childBlur));
+  standbyPreview = attachStandbyPreview(mainWindow, () => getSetting("standbyBackgroundImage") ?? "", undefined, () => getSetting("standbyEnabled") !== false);
+  standbyWindowState = attachStandbyWindow(mainWindow, process.platform, () => getSetting("standbyEnabled") !== false, () => getSetting("standbyEnabled") !== false);
   attachEditContextMenu(mainWindow);
   mainWindow.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) mcpBridge?.reset(); });
   mainWindow.webContents.on("render-process-gone", () => mcpBridge?.reset());
@@ -743,7 +730,8 @@ function registerIpc() {
       maskBase64: string,
       strength: number,
       noise: number,
-    ) => inpaintImage(params, inpaintModel, maskBase64, strength, noise),
+      charCaptions?: CharCaptionItem[],
+    ) => inpaintImage(params, inpaintModel, maskBase64, strength, noise, charCaptions),
   );
     ipcMain.handle("nai:upscale", (_event, scale: UpscaleScale, model: string) =>
       upscaleImg(scale, model),
@@ -909,7 +897,7 @@ function registerIpc() {
   ipcMain.handle("settings:get", (_event, key) => getSetting(key));
   ipcMain.handle("settings:set", async (_event, key, value) => {
     const saved = setSetting(key, value);
-    if (key === "standbyBackgroundImage") standbyPreview?.refresh();
+    if (key === "standbyBackgroundImage" || key === "standbyEnabled") standbyPreview?.refresh();
     if (["proxyMode", "proxyUrl", "proxyForTranslate"].includes(String(key))) {
       await syncTranslationProxy(getSettings());
       const translationSession = session.fromPartition(TRANSLATION_PARTITION);

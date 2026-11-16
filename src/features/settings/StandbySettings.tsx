@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, Toggle } from "../../components/ui";
 import { useAppStore } from "../../app/store";
 import { enterStandby } from "../../app/StandbyDisplay";
 
 export function StandbySettings() {
+  const settings = useAppStore(state => state.settings);
   const path = useAppStore(state => state.settings?.standbyBackgroundImage);
   const refreshSettings = useAppStore(state => state.refreshSettings);
   const [url, setUrl] = useState("");
@@ -15,7 +16,7 @@ export function StandbySettings() {
     void window.naiDesktop.getStandbyPreviewStatus().then(status => { if (active) setPreviewMode(status.mode); }).catch(() => { if (active) setPreviewMode("hidden"); });
     void window.naiDesktop.getStandbyBackground().then(value => { if (active) setUrl(value); }).catch(() => { if (active) setUrl(""); });
     return () => { active = false; };
-  }, [path]);
+  }, [path, settings?.standbyEnabled]);
   async function change(clear: boolean) {
     setBusy(true); setError("");
     try {
@@ -25,9 +26,14 @@ export function StandbySettings() {
     } catch (error) { setError(String(error)); }
     finally { setBusy(false); }
   }
+  async function toggle(value: boolean) {
+    setBusy(true); setError("");
+    try { await window.naiDesktop.setSetting("standbyEnabled", value); await refreshSettings(); }
+    catch (error) { setError(String(error)); }
+    finally { setBusy(false); }
+  }
   return <div className="settings-span-12 field">
-    <p className="field-hint">点击顶部“待机显示”、最小化窗口（含 Win+D）或窗口失焦（含 Win+Tab、切换应用）时遮住应用内容。点击“返回应用”解除，后台生图继续运行。</p>
-    <p className="field-hint">Windows 任务栏、Alt+Tab 和任务视图的系统预览始终使用待机背景，不显示工作区内容。文件选择器和应用内大图预览不会触发失焦待机。</p>
+    <Toggle label="启用待机显示" checked={settings?.standbyEnabled !== false} disabled={busy} onChange={value => void toggle(value)} />
     {previewMode === "hidden" && <p role="status">系统预览背景暂不可用，已改为隐藏窗口预览。</p>}
     {url && <img className="standby-settings-preview" src={url} alt="待机背景预览" onError={() => setUrl("")} />}
     <div className="row-actions">

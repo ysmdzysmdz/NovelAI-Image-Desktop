@@ -1,4 +1,4 @@
-import type { ImageMetadataReport } from './png-meta';
+import { novelAiPromptModelMode, type ImageMetadataReport } from './png-meta';
 import type { CharCaptionItem, ImportedParams, ModelMode } from '../../shared/types';
 
 export type MetadataApplyKey = keyof ImportedParams | 'characterCaptions' | 'referenceImages' | 'modelMode';
@@ -14,6 +14,10 @@ export function metadataApplyKeys(report: ImageMetadataReport): MetadataApplyKey
     && !(key === 'qualityToggle' && report.imported.qualityPreset !== undefined));
   return report.kind === 'novelai' ? [...keys, 'characterCaptions', 'referenceImages', 'modelMode'] : keys;
 }
+export function metadataModelMode(report: ImageMetadataReport): ModelMode {
+  const { stylePrompt = '', positivePrompt = '', model } = report.imported;
+  return report.modelMode ?? novelAiPromptModelMode(stylePrompt + positivePrompt, model);
+}
 export function selectedMetadata(report: ImageMetadataReport, selected: ReadonlySet<MetadataApplyKey>): {
   patch: ImportedParams; captions: CharCaptionItem[]; options: MetadataRestoreOptions;
 } {
@@ -28,7 +32,7 @@ export function selectedMetadata(report: ImageMetadataReport, selected: Readonly
       preserveMissing: true,
       restoreCharacters: selected.has('characterCaptions'),
       resetReferences: selected.has('referenceImages'),
-      ...(selected.has('modelMode') ? { modelMode: /(?:^|,\s*)fur dataset(?:\s*,|$)/i.test(report.imported.positivePrompt ?? '') ? 'furry' : 'anime' } : {}),
+      ...(selected.has('modelMode') ? { modelMode: metadataModelMode(report) } : {}),
     },
   };
 }

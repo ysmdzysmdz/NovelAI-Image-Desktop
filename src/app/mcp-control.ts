@@ -1,5 +1,7 @@
 import { useAppStore, buildExtras, type QueuedGenerationJob } from "./store";
 import { rollCurrentArtistString, useRandomArtistSession } from "../features/artists/random-artist-session";
+import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
+import { resolvePromptRequestOptions } from "../shared/prompt-request-options";
 import { subscribeGenerationQueue } from "./generation-events";
 import { mcpParameters, mcpResult, validateMcpCall, validateMcpParameters, type McpJob, type McpRequest, type McpToolResult } from "../shared/mcp";
 import { maxNAICharacterPrompts, normalizeGenerateParams, seedForBatch, type CharCaptionItem, type GenerateParams } from "../shared/types";
@@ -60,7 +62,7 @@ export function createMcpController() {
     const current = useAppStore.getState().params;
     validateMcpParameters(current, patch);
     // A metadata replay payload must not silently override remotely edited fields.
-    return normalizeGenerateParams({ ...current, ...patch, preservePromptText: false, metadataReplay: undefined });
+    return normalizeGenerateParams({ ...current, ...patch, metadataReplay: undefined });
   }
 
   async function prepareJob(job: McpJob, extras: ReturnType<typeof buildExtras>, queueVersion: number) {
@@ -181,9 +183,12 @@ export function createMcpController() {
         if (jobs.size >= 500) throw new Error("This desktop session has reached its 500 MCP job limit. Existing job IDs remain queryable.");
         if (!state.account.hasToken) throw new Error("Configure the NovelAI API token in the desktop app first.");
         if (state.isGenerating && !state.isGenerateQueueRunning) throw new Error("Another image operation is running.");
-        const params = paramsFor(args.parameters as Record<string, unknown> | undefined);
+        const inputParams = paramsFor(args.parameters as Record<string, unknown> | undefined);
+        const { normalizeTags } = resolvePromptRequestOptions(inputParams);
+        const params = normalizeTags ? normalizeGenerationParamsPrompts(inputParams) : inputParams;
         if (!params.positivePrompt.trim()) throw new Error("A positive prompt is required.");
         const extras = extrasFor(state, params, args);
+        if (normalizeTags) extras.charCaptions = mapCharacterPrompts(extras.charCaptions, normalizeGenerationTags);
         const now = new Date().toISOString();
         const job: McpJob = {
           id: crypto.randomUUID(), requestId, status: "quoting", count: Number(args.count ?? 1),

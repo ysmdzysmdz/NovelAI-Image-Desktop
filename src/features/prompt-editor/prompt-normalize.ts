@@ -1,4 +1,4 @@
-import type { AppSettings, GenerateParams, CharCaptionItem } from "../../shared/types";
+import type { GenerateParams, CharCaptionItem } from "../../shared/types";
 // Prompt standardization ("提示词标准化"), modeled on common NovelAI tag hygiene
 // (see https://docs.novelai.net/en/image/ ). Tags are comma-separated; the
 // weight syntax `{}` / `[]` and grouping `()` are part of NovelAI's prompt
@@ -144,32 +144,46 @@ export const NORMALIZE_LABELS: { key: keyof NormalizeOptions; label: string }[] 
   { key: "keepWildcards", label: "保留 Wildcards 语法" },
 ];
 
-/** Automatic rules are independent of manual normalization. Empty style stays empty. */
-export function autoNormalizePrompt(input: string, style = false, settings?: Partial<AppSettings> | null): string {
-  // Only the closing delimiter of a complete ::content:: pair is eligible.
-  // Keep the opening numeric weight (e.g. 1.2::) untouched.
-  let text = input.replace(/::([\s\S]*?)::/g, (pair, content: string) =>
-    /[0-9]$/.test(content) ? `::${content} ::` : pair,
-  );
-  const trim = style ? settings?.autoNormalizeStylePrompt !== false : settings?.autoNormalizePromptEnd !== false;
-  if (trim) {
-    text = text.replace(/[,.\s]+$/u, "");
-    if (style && text) text += "\n";
+/** Normalize the tags in one field, preserving the first occurrence and its spelling. */
+export function normalizeGenerationTags(input: string): string {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  let weightOpen = false;
+  for (const line of input.split(/\r\n|[\r\n\u2028\u2029]/)) {
+    const commentIndex = line.indexOf("//");
+    const comment = commentIndex < 0 ? "" : line.slice(commentIndex);
+    const text = commentIndex < 0 ? line : line.slice(0, commentIndex);
+    const tags: string[] = [];
+    for (const part of text.split(",")) {
+      const tag = part.trim();
+      const key = tag.toLowerCase();
+      if (!tag || seen.has(key)) continue;
+      seen.add(key);
+      tags.push(tag.replace(/::/g, (delimiter, index: number) => {
+        const closing = weightOpen;
+        weightOpen = !weightOpen;
+        return closing && index > 0 && /[0-9]/.test(tag[index - 1]) ? " ::" : delimiter;
+      }));
+    }
+    if (tags.length || comment) lines.push([tags.join(", "), comment].filter(Boolean).join(" "));
   }
-  return text;
+  return lines.join("\n");
 }
-export function autoNormalizeParams(params: GenerateParams, settings?: Partial<AppSettings> | null): GenerateParams {
-  const next = { ...params,
-    stylePrompt: autoNormalizePrompt(params.stylePrompt, true, settings),
-    positivePrompt: autoNormalizePrompt(params.positivePrompt, false, settings),
-    negativePrompt: autoNormalizePrompt(params.negativePrompt, false, settings),
-  };
-  if (next.stylePrompt !== params.stylePrompt || next.positivePrompt !== params.positivePrompt || next.negativePrompt !== params.negativePrompt) next.metadataReplay = undefined;
-  return next;
+
+export function normalizeGenerationParamsPrompts(params: GenerateParams): GenerateParams {
+  const stylePrompt = normalizeGenerationTags(params.stylePrompt);
+  const positivePrompt = normalizeGenerationTags(params.positivePrompt);
+  const negativePrompt = normalizeGenerationTags(params.negativePrompt);
+  if (stylePrompt === params.stylePrompt && positivePrompt === params.positivePrompt && negativePrompt === params.negativePrompt) {
+    return params;
+  }
+  return { ...params, stylePrompt, positivePrompt, negativePrompt, metadataReplay: undefined };
 }
-export function autoNormalizeCharacters<T extends CharCaptionItem>(captions: T[], settings?: Partial<AppSettings> | null): T[] {
-  return captions.map(caption => ({ ...caption,
-    prompt: autoNormalizePrompt(caption.prompt, false, settings),
-    ...(caption.negativePrompt === undefined ? {} : { negativePrompt: autoNormalizePrompt(caption.negativePrompt, false, settings) }),
+
+export function mapCharacterPrompts<T extends CharCaptionItem>(captions: T[], transform: (text: string) => string): T[] {
+  return captions.map(caption => ({
+    ...caption,
+    prompt: transform(caption.prompt),
+    ...(caption.negativePrompt === undefined ? {} : { negativePrompt: transform(caption.negativePrompt) }),
   }));
 }

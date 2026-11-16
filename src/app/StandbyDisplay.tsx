@@ -31,8 +31,7 @@ export function StandbyDisplay() {
         if (!disposed && active && requestedRevision === revision.current) show();
       }).catch(() => undefined);
     };
-    // The main process distinguishes external focus from native file dialogs
-    // and owned preview windows. DOM blur alone cannot make that distinction.
+    // Focus changes only sync state; they never trigger standby.
     const visibility = sync;
     window.addEventListener(STANDBY_EVENT, show);
     window.addEventListener("blur", sync);

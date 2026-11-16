@@ -5,6 +5,7 @@ import { isNAIMediumModel } from "../shared/types";
 import { WeightStepButton } from "../features/prompt-editor/WeightStepButton";
 import { PromptColorSettings } from "../features/settings/PromptColorSettings";
 import { applyPromptColors } from "../features/prompt-editor/prompt-colors";
+import { PROMPT_REQUEST_OPTION_KEYS, resolvePromptRequestOptions } from "../shared/prompt-request-options";
 import { TranslationPreview } from "../components/PreviewSidebar";
 import { WorkspaceResizer } from "../components/WorkspaceResizer";
 import { TypographySettings } from "../features/settings/TypographySettings";
@@ -1199,17 +1200,10 @@ function PromptNormalizeModal({
   onClose: () => void;
 }) {
   const language = useAppStore((state) => state.settings?.language);
-  const settings = useAppStore((state) => state.settings);
-  const refreshSettings = useAppStore((state) => state.refreshSettings);
-  const [saving, setSaving] = useState(false);
-  async function setAutomatic(key: "autoNormalizeStylePrompt" | "autoNormalizePromptEnd", value: boolean) {
-    setSaving(true);
-    try {
-      await window.naiDesktop.setSetting(key, value);
-      await refreshSettings();
-    } catch (error) { useAppStore.getState().setToast(String(error)); }
-    finally { setSaving(false); }
-  }
+  const defaultStyleNewline = useAppStore((state) => state.settings?.autoNormalizeStylePrompt);
+  const params = useAppStore((state) => state.params);
+  const setParam = useAppStore((state) => state.setParam);
+  const requestOptions = resolvePromptRequestOptions(params, defaultStyleNewline);
   const [opts, setOpts] = useState<NormalizeOptions>(DEFAULT_NORMALIZE_OPTIONS);
   const preview = useMemo(() => normalizePrompt(value, opts), [value, opts]);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
@@ -1223,17 +1217,24 @@ function PromptNormalizeModal({
           </header>
           <div className="normalize-body">
             <h3 className="normalize-section-title">{t("normalize.automatic")}</h3>
-            <div className="normalize-auto-options">
-              {(["autoNormalizeStylePrompt", "autoNormalizePromptEnd"] as const).map(key => (
+            <small className="muted">{t("normalize.automaticHint")}</small>
+            <div className="normalize-auto-options" role="group" aria-label={t("normalize.editorRules")}>
+              <strong>{t("normalize.editorRules")}</strong>
+              <label className="checkbox-line">
+                <input type="checkbox" checked={requestOptions.normalizeTags}
+                  onChange={e => setParam("promptRequestOptions", { ...requestOptions, normalizeTags: e.target.checked })} />
+                <span>{t("normalize.normalizeTags")}</span>
+              </label>
+            </div>
+            <div className="normalize-auto-options" role="group" aria-label={t("normalize.requestRules")}>
+              <strong>{t("normalize.requestRules")}</strong>
+              {PROMPT_REQUEST_OPTION_KEYS.map(key => (
                 <label key={key} className="checkbox-line">
-                  <input type="checkbox" checked={settings?.[key] !== false} disabled={saving} onChange={e => void setAutomatic(key, e.target.checked)} />
-                  <span>{t(`normalize.${key}`)}</span>
+                  <input type="checkbox" checked={requestOptions[key]} disabled={key === "stripComments"}
+                    onChange={e => setParam("promptRequestOptions", { ...requestOptions, [key]: e.target.checked })} />
+                  <span>{t(`normalize.request.${key}`)}</span>
                 </label>
               ))}
-              <label className="checkbox-line">
-                <input type="checkbox" checked disabled />
-                <span>{t("normalize.autoSpaceWeight")}</span>
-              </label>
             </div>
             <h3 className="normalize-section-title">{t("normalize.manual")}</h3>
             <div className="normalize-options">

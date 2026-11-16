@@ -4,7 +4,9 @@ import { Icon } from '../../components/icons';
 import type { ImageMetadataReport } from './png-meta';
 import { NAI_UC_PRESETS } from '../../shared/types';
 import type { AppLanguage } from '../../shared/types';
-import { metadataApplyKeys, selectedMetadata, type MetadataApplyKey } from './metadata-selection';
+import { desktopUiText } from '../../shared/i18n';
+import { PROMPT_REQUEST_OPTION_KEYS, resolvePromptRequestOptions } from '../../shared/prompt-request-options';
+import { metadataApplyKeys, metadataModelMode, selectedMetadata, type MetadataApplyKey } from './metadata-selection';
 import { useAppStore } from '../../app/store';
 
 const TEXT = {
@@ -16,7 +18,7 @@ const TEXT = {
 } satisfies Record<AppLanguage, string[]>;
 const LABELS: Record<string, [string,string]> = {
   positivePrompt:['正面提示词','Positive prompt'], negativePrompt:['负面提示词','Negative prompt'],stylePrompt:['风格提示词','Style prompt'],
-  model:['模型','Model'],steps:['步数','Steps'],cfgScale:['CFG 强度','CFG scale'],cfgRescale:['CFG 重缩放','CFG rescale'],sampler:['采样器','Sampler'],noiseSchedule:['噪声调度','Noise schedule'],seed:['种子（固定）','Seed (fixed)'],seedMode:['种子模式','Seed mode'],width:['宽度','Width'],height:['高度','Height'],smea:['SMEA','SMEA'],smeaDyn:['动态 SMEA','SMEA Dyn'],ucPreset:['负面预设','UC preset'],qualityPreset:['质量预设','Quality preset'],qualityToggle:['质量增强','Quality toggle'],transparentBackground:['透明背景','Transparent background'],variety:['多样化','Variety+'],preservePromptText:['保留提示词原文与重复 Tag','Preserve exact prompt text'],metadataReplay:['原图高级采样参数','Original sampling flags'],characterCaptions:['独立角色提示词与位置','Character prompts and positions'],referenceImages:['清空当前参考图','Clear current reference images'],modelMode:['动漫 / Furry 模式','Anime / Furry mode'],
+  model:['模型','Model'],steps:['步数','Steps'],cfgScale:['CFG 强度','CFG scale'],cfgRescale:['CFG 重缩放','CFG rescale'],sampler:['采样器','Sampler'],noiseSchedule:['噪声调度','Noise schedule'],seed:['种子（固定）','Seed (fixed)'],seedMode:['种子模式','Seed mode'],width:['宽度','Width'],height:['高度','Height'],smea:['SMEA','SMEA'],smeaDyn:['动态 SMEA','SMEA Dyn'],ucPreset:['负面预设','UC preset'],qualityPreset:['质量预设','Quality preset'],qualityToggle:['质量增强','Quality toggle'],transparentBackground:['透明背景','Transparent background'],variety:['多样化','Variety+'],metadataReplay:['原图高级采样参数','Original sampling flags'],characterCaptions:['独立角色提示词与位置','Character prompts and positions'],referenceImages:['清空当前参考图','Clear current reference images'],modelMode:['动漫 / Furry 模式','Anime / Furry mode'],
 };
 export function MetadataApplyPanel({report,language}: {report:ImageMetadataReport;language:AppLanguage}) {
   // Remount on a new report; returning to the same image preserves the user's selection.
@@ -44,17 +46,27 @@ function MetadataApplyPanelInner({report,language}: {report:ImageMetadataReport;
     <p className="muted">{text[4]}</p>
     <div className="metadata-compatible-grid">
       {keys.map(key=>{
+        const isPromptRules = key === 'preservePromptText' || key === 'promptRequestOptions';
+        const label = isPromptRules ? desktopUiText(language, 'normalize.title') : LABELS[key]?.[chinese ? 0 : 1] ?? key;
         const value=key==='characterCaptions' ? report.characterCaptions.length
-          : key==='referenceImages' ? '0' : key==='modelMode' ? (/fur dataset/i.test(report.imported.positivePrompt??'')?'Furry':'Anime') : key==='ucPreset' ? NAI_UC_PRESETS.find(preset=>preset.value===report.imported.ucPreset)?.label.split('（')[0].toLowerCase() : report.imported[key];
-        const display=value===''?'∅':typeof value==='object'?JSON.stringify(value):String(value);
+          : key==='referenceImages' ? '0' : key==='modelMode' ? (metadataModelMode(report)==='furry'?'Furry':'Anime') : key==='ucPreset' ? NAI_UC_PRESETS.find(preset=>preset.value===report.imported.ucPreset)?.label.split('（')[0].toLowerCase() : report.imported[key];
+        const display = isPromptRules ? promptRulesSummary(report, language) : value===''?'∅':typeof value==='object'?JSON.stringify(value):String(value);
         return <button key={key} type="button" role="checkbox" aria-checked={selected.has(key)}
-          aria-label={LABELS[key]?.[chinese?0:1]??key} className="metadata-select-item"
+          aria-label={label} className="metadata-select-item"
           onClick={()=>setSelected(previous=>{const next=new Set(previous);if(next.has(key))next.delete(key);else next.add(key);return next;})}>
           <span className="metadata-select-check"><Icon name="check"/></span>
-          <span><strong>{LABELS[key]?.[chinese?0:1]??key}</strong><small title={display}>{display}</small></span>
+          <span><strong>{label}</strong><small title={display}>{display}</small></span>
         </button>;
       })}
     </div>
     {report.kind==='novelai'&&<p className="muted">{text[6]} {text[7]}</p>}
   </section>;
+}
+
+function promptRulesSummary(report: ImageMetadataReport, language: AppLanguage): string {
+  const options = resolvePromptRequestOptions(report.imported);
+  return [
+    `${options.normalizeTags ? '✓' : '✕'} ${desktopUiText(language, 'normalize.normalizeTags')}`,
+    ...PROMPT_REQUEST_OPTION_KEYS.map(key => `${options[key] ? '✓' : '✕'} ${desktopUiText(language, `normalize.request.${key}`)}`),
+  ].join('\n');
 }
