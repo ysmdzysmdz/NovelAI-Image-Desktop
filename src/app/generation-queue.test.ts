@@ -38,6 +38,31 @@ describe("main generation queue", () => {
     vi.unstubAllGlobals();
   });
 
+  it("writes all formatted editor prompts back before sending", async () => {
+    const generate = vi.fn().mockImplementation(async (params, extras) => {
+      expect(params.stylePrompt).toBe("2::artist2 ::\n");
+      expect(params.positivePrompt).toBe("1girl");
+      expect(params.negativePrompt).toBe("bad");
+      expect(useAppStore.getState().params.stylePrompt).toBe(params.stylePrompt);
+      expect(useAppStore.getState().params.positivePrompt).toBe(params.positivePrompt);
+      expect(extras.charCaptions[0]).toMatchObject({ prompt: "2::girl2 ::", negativePrompt: "bad" });
+      expect(useAppStore.getState().charCaptions[0]).toMatchObject(extras.charCaptions[0]);
+      return generationResult("formatted", 1);
+    });
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas: vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 }), generate,
+      getHistoryDates: vi.fn().mockResolvedValue([]), getHistoryGroups: vi.fn().mockResolvedValue([]), getHistory: vi.fn().mockResolvedValue([]),
+    } });
+    useAppStore.setState(state => ({ account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, stylePrompt: "2::artist2::.,", positivePrompt: "1girl.,\n", negativePrompt: "bad,.\n" },
+      charCaptions: [{ id: "char", prompt: "2::girl2::,\n", negativePrompt: "bad.\n", useCoords: false, x: 0.5, y: 0.5 }],
+    }));
+    await useAppStore.getState().generate();
+    expect(generate).toHaveBeenCalledOnce();
+    expect(useAppStore.getState().lastError).toBe("");
+  });
+
   it.each([true, false])("rolls independently for each batch image only when enabled (%s)", async enabled => {
     const roll = vi.spyOn(artistSession, "rollCurrentArtistString")
       .mockReturnValueOnce({ prompt: "0.5::artist:first::", count: 1, shortages: [] })
@@ -55,8 +80,8 @@ describe("main generation queue", () => {
     await useAppStore.getState().generate();
     expect(generate).toHaveBeenCalledTimes(2);
     expect(roll).toHaveBeenCalledTimes(enabled ? 2 : 0);
-    expect(generate.mock.calls.map(call => call[0].stylePrompt)).toEqual(enabled ? ["0.5::artist:first::", "0.8::artist:second::"] : ["original", "original"]);
-    expect(useAppStore.getState().params.stylePrompt).toBe(enabled ? "0.8::artist:second::" : "original");
+    expect(generate.mock.calls.map(call => call[0].stylePrompt)).toEqual(enabled ? ["0.5::artist:first::\n", "0.8::artist:second::\n"] : ["original\n", "original\n"]);
+    expect(useAppStore.getState().params.stylePrompt).toBe(enabled ? "0.8::artist:second::\n" : "original\n");
   });
 
   it.each(["not_sent", "unknown"] as const)("retains %s evidence after the request settles and clears it for the next run", async (deliveryFailure) => {

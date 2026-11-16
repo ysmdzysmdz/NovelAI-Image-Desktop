@@ -1,4 +1,5 @@
-import { dialog, shell } from "electron";
+import { shell } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";

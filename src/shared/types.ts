@@ -979,6 +979,9 @@ export interface OutputMigrationNotice {
 }
 
 export interface AppSettings {
+  standbyBackgroundImage?: string;
+  autoNormalizeStylePrompt?: boolean;
+  autoNormalizePromptEnd?: boolean;
   /** Runtime-only fields whose original ciphertext is retained for recovery. */
   credentialIssues?: string[];
   outputMigrationNotice?: OutputMigrationNotice | null;
@@ -1372,6 +1375,13 @@ export interface NaiDesktopApi {
   isPortable: () => Promise<boolean>;
   openPresetImagePreview: (request: import("./images/preset-image-preview").PresetImagePreviewRequest) => Promise<void>;
   setTitleBarOverlay: (options: { symbolColor: string; height: number }) => Promise<void>;
+  onStandby: (callback: () => void) => () => void;
+  enterStandby: () => Promise<void>;
+  getStandbyPreviewStatus: () => Promise<{ mode: "background" | "hidden" | "unsupported" }>;
+  getStandbyState: () => Promise<boolean>;
+  dismissStandby: () => Promise<void>;
+  getStandbyBackground: () => Promise<string>;
+  selectStandbyBackground: () => Promise<string | null>;
   minimize: () => Promise<void>;
   maximize: () => Promise<void>;
   close: () => Promise<void>;

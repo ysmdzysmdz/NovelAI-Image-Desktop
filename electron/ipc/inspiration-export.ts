@@ -1,4 +1,4 @@
-import { dialog } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { INSPIRATION_SOURCES } from "../../src/shared/inspiration";

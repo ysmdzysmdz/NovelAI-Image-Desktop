@@ -4887,7 +4887,9 @@ button.prompt-chip-head {
 
 /* ── Prompt standardization modal ────────────────────────────────────────────── */
 .normalize-modal { width: 520px; max-width: 94vw; }
-.normalize-body { display: grid; gap: 14px; padding: 16px 18px 6px; }
+.normalize-body { display: grid; gap: 14px; padding: 16px 18px 6px; overflow-y: auto; }
+.normalize-section-title { margin: 0; font-size: 13px; }
+.normalize-auto-options { display: grid; gap: 8px; font-size: 13px; }
 .normalize-options {
   display: grid;
   grid-template-columns: 1fr 1fr;

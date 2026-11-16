@@ -7,7 +7,8 @@ import { generationAnlasSpent } from "./generation-log";
 import { stripPromptComments } from "../../src/features/prompt-editor/prompt-comments";
 import {normalizeNovelAiEndpoint} from '../../src/features/generation/nai-endpoint';
 import { processableImage } from "./image-codec";
-import { app, dialog, nativeImage } from "electron";
+import { app, nativeImage } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import axios from "axios";
 import FormData from "form-data";
 import JSZip from "jszip";
@@ -410,7 +411,9 @@ export function buildPayload(
     ? (...segments: string[]) => segments.filter(segment => segment !== "").join(", ")
     : mergePrompt;
   const replay = params.metadataReplay?.model === params.model ? params.metadataReplay : undefined;
-  const basePrompt = merge(stripPromptComments(params.stylePrompt), stripPromptComments(params.positivePrompt));
+  // The style editor owns its separator (normally a trailing newline).
+  // Do not inject a comma between style and positive prompts.
+  const basePrompt = stripPromptComments(params.stylePrompt) + stripPromptComments(params.positivePrompt);
   // In the official client, Furry is a mode for every V4+ checkpoint rather
   // than a separate V4/V5 model. It is represented by placing `fur dataset,`
   // at the very start of the prompt. Keep the dedicated Furry V3 unchanged.

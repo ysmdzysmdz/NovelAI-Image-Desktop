@@ -1,4 +1,5 @@
-import { app, dialog } from "electron";
+import { app} from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import fs from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";

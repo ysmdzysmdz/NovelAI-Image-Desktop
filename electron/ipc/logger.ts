@@ -8,7 +8,8 @@
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
-import { app, dialog, shell } from "electron";
+import { app, shell } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import { getSettings } from "./store";
 import type { GenerationLogRecord } from "../../src/shared/types";
 import { parseGenerationLogLine } from "./generation-log";

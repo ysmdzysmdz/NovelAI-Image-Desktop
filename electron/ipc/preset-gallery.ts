@@ -1,4 +1,5 @@
-import { app, dialog, ipcMain, shell } from "electron";
+import { app, ipcMain, shell } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import fs from "node:fs";
 import path from "node:path";
 import { getSetting, setSetting } from "./store";

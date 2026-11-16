@@ -1,4 +1,5 @@
-import { dialog, shell } from "electron";
+import { shell } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import fs from "fs/promises";
 import path from "path";
 import JSZip from "jszip";

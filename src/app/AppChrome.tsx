@@ -6,6 +6,8 @@ import { desktopUiText, getChromeText } from "../shared/i18n";
 import { useAppStore } from "./store";
 import { GenerationLogDialog } from "../features/generation/GenerationLogDialog";
 
+import { enterStandby } from "./StandbyDisplay";
+
 const DOCS_URL = "https://docs.novelai.net/en/image/";
 
 export function AppTitleBar({ openSettings }: { openSettings: () => void }) {
@@ -112,6 +114,9 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
         </button>
         <button className="menu-action" onClick={() => window.naiDesktop.openExternal(DOCS_URL)}>
           <IconText icon={<Icon name="help" />}>{chromeText.docs}</IconText>
+        </button>
+        <button className="menu-action" onClick={enterStandby}>
+          <IconText icon={<Icon name="eyeOff" />}>待机显示</IconText>
         </button>
       </div>
     </nav>

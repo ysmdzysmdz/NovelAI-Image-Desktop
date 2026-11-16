@@ -1,3 +1,5 @@
+import { StandbyDisplay } from "./StandbyDisplay";
+import { StandbySettings } from "../features/settings/StandbySettings";
 import { ExternalPromptSources } from "../features/settings/ExternalPromptSources";
 import { isNAIMediumModel } from "../shared/types";
 import { WeightStepButton } from "../features/prompt-editor/WeightStepButton";
@@ -560,7 +562,7 @@ function PromptTools({ promptValue, setPromptValue, positiveValue, negativeValue
           <Icon name="sliders" />
           <span>{generateText.prompt.weightAdjust}{weightTagCount ? ` (${weightTagCount})` : ""}</span>
         </button>
-        <button type="button" className="prompt-tool-btn" onClick={() => setShowNormalize(true)} disabled={!promptValue.trim()}>
+        <button type="button" className="prompt-tool-btn" onClick={() => setShowNormalize(true)}>
           <Icon name="sparkles" /> {generateText.prompt.normalize}
         </button>
     </div>
@@ -1197,6 +1199,17 @@ function PromptNormalizeModal({
   onClose: () => void;
 }) {
   const language = useAppStore((state) => state.settings?.language);
+  const settings = useAppStore((state) => state.settings);
+  const refreshSettings = useAppStore((state) => state.refreshSettings);
+  const [saving, setSaving] = useState(false);
+  async function setAutomatic(key: "autoNormalizeStylePrompt" | "autoNormalizePromptEnd", value: boolean) {
+    setSaving(true);
+    try {
+      await window.naiDesktop.setSetting(key, value);
+      await refreshSettings();
+    } catch (error) { useAppStore.getState().setToast(String(error)); }
+    finally { setSaving(false); }
+  }
   const [opts, setOpts] = useState<NormalizeOptions>(DEFAULT_NORMALIZE_OPTIONS);
   const preview = useMemo(() => normalizePrompt(value, opts), [value, opts]);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
@@ -1209,6 +1222,20 @@ function PromptNormalizeModal({
             <button aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
           </header>
           <div className="normalize-body">
+            <h3 className="normalize-section-title">{t("normalize.automatic")}</h3>
+            <div className="normalize-auto-options">
+              {(["autoNormalizeStylePrompt", "autoNormalizePromptEnd"] as const).map(key => (
+                <label key={key} className="checkbox-line">
+                  <input type="checkbox" checked={settings?.[key] !== false} disabled={saving} onChange={e => void setAutomatic(key, e.target.checked)} />
+                  <span>{t(`normalize.${key}`)}</span>
+                </label>
+              ))}
+              <label className="checkbox-line">
+                <input type="checkbox" checked disabled />
+                <span>{t("normalize.autoSpaceWeight")}</span>
+              </label>
+            </div>
+            <h3 className="normalize-section-title">{t("normalize.manual")}</h3>
             <div className="normalize-options">
               {NORMALIZE_LABELS.map(({ key, label }) => (
                 <label key={key} className="checkbox-line">
@@ -3545,6 +3572,9 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                   <SettingsSection number={3} title={layoutText.groups.colors}>
                       <div className="settings-span-12"><PromptColorSettings settings={settings} update={update} /></div>
                   </SettingsSection>
+                  <SettingsSection number={4} title="待机显示">
+                    <StandbySettings />
+                  </SettingsSection>
                 </div>
               )}
               {section === "language" && (
@@ -3814,6 +3844,7 @@ function MainPage() {
 
   return (
     <div className="app-shell">
+      <StandbyDisplay />
       <AppTitleBar openSettings={() => setShowSettings(true)} />
       <div className="app-notice-slot">
         <div className="update-banner-slot" />

@@ -21,3 +21,10 @@ distributed with the corresponding packages in `node_modules`.
   the image-analysis and prompt-conversion routes.
 
 These projects are not affiliated with or endorsed by NovelAI Image Desktop.
+
+## Koffi
+
+- Project: https://github.com/Koromix/koffi
+- Copyright: Niels Martignène and contributors
+- License: MIT
+- Use: main-process Windows DWM thumbnail and Peek preview integration.

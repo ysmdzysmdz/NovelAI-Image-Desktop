@@ -290,6 +290,17 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   isPortable: () => ipcRenderer.invoke("app:isPortable"),
   openPresetImagePreview: (request: import("../src/shared/images/preset-image-preview").PresetImagePreviewRequest) => ipcRenderer.invoke("presetImagePreview:open", request),
   setTitleBarOverlay: (options: { symbolColor: string; height: number }) => ipcRenderer.invoke("window:setTitleBarOverlay", options),
+  onStandby: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("window:standby", listener);
+    return () => ipcRenderer.removeListener("window:standby", listener);
+  },
+  enterStandby: () => ipcRenderer.invoke("standby:enter"),
+  getStandbyPreviewStatus: () => ipcRenderer.invoke("standby:previewStatus"),
+  getStandbyState: () => ipcRenderer.invoke("standby:state"),
+  dismissStandby: () => ipcRenderer.invoke("standby:dismiss"),
+  getStandbyBackground: () => ipcRenderer.invoke("standby:background"),
+  selectStandbyBackground: () => ipcRenderer.invoke("standby:selectBackground"),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   maximize: () => ipcRenderer.invoke("window:maximize"),
   close: () => ipcRenderer.invoke("window:close"),

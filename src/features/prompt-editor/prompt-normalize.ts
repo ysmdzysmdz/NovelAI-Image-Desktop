@@ -1,3 +1,4 @@
+import type { AppSettings, GenerateParams, CharCaptionItem } from "../../shared/types";
 // Prompt standardization ("提示词标准化"), modeled on common NovelAI tag hygiene
 // (see https://docs.novelai.net/en/image/ ). Tags are comma-separated; the
 // weight syntax `{}` / `[]` and grouping `()` are part of NovelAI's prompt
@@ -142,3 +143,33 @@ export const NORMALIZE_LABELS: { key: keyof NormalizeOptions; label: string }[] 
   { key: "dedupe", label: "去除重复标签" },
   { key: "keepWildcards", label: "保留 Wildcards 语法" },
 ];
+
+/** Automatic rules are independent of manual normalization. Empty style stays empty. */
+export function autoNormalizePrompt(input: string, style = false, settings?: Partial<AppSettings> | null): string {
+  // Only the closing delimiter of a complete ::content:: pair is eligible.
+  // Keep the opening numeric weight (e.g. 1.2::) untouched.
+  let text = input.replace(/::([\s\S]*?)::/g, (pair, content: string) =>
+    /[0-9]$/.test(content) ? `::${content} ::` : pair,
+  );
+  const trim = style ? settings?.autoNormalizeStylePrompt !== false : settings?.autoNormalizePromptEnd !== false;
+  if (trim) {
+    text = text.replace(/[,.\s]+$/u, "");
+    if (style && text) text += "\n";
+  }
+  return text;
+}
+export function autoNormalizeParams(params: GenerateParams, settings?: Partial<AppSettings> | null): GenerateParams {
+  const next = { ...params,
+    stylePrompt: autoNormalizePrompt(params.stylePrompt, true, settings),
+    positivePrompt: autoNormalizePrompt(params.positivePrompt, false, settings),
+    negativePrompt: autoNormalizePrompt(params.negativePrompt, false, settings),
+  };
+  if (next.stylePrompt !== params.stylePrompt || next.positivePrompt !== params.positivePrompt || next.negativePrompt !== params.negativePrompt) next.metadataReplay = undefined;
+  return next;
+}
+export function autoNormalizeCharacters<T extends CharCaptionItem>(captions: T[], settings?: Partial<AppSettings> | null): T[] {
+  return captions.map(caption => ({ ...caption,
+    prompt: autoNormalizePrompt(caption.prompt, false, settings),
+    ...(caption.negativePrompt === undefined ? {} : { negativePrompt: autoNormalizePrompt(caption.negativePrompt, false, settings) }),
+  }));
+}

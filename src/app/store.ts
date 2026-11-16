@@ -1,3 +1,4 @@
+import { autoNormalizePrompt, autoNormalizeParams, autoNormalizeCharacters } from "../features/prompt-editor/prompt-normalize";
 import { waitForInpaintExport } from "../features/inpaint/inpaint-export";
 import { isNAIMediumModel } from "../shared/types";
 import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice } from "../features/artists/random-artist-session";
@@ -24,9 +25,26 @@ function withAutomaticArtistRoll(params: GenerateParams): GenerateParams {
   const notice = artistRollNotice(result);
   if (notice) useAppStore.setState({ toast: notice });
   if (!result.prompt) return params;
-  state.setParam("stylePrompt", result.prompt);
-  return { ...params, stylePrompt: result.prompt, preservePromptText: false, metadataReplay: undefined };
+  const stylePrompt = autoNormalizePrompt(result.prompt, true, state.settings);
+  state.setParam("stylePrompt", stylePrompt);
+  return { ...params, stylePrompt, preservePromptText: false, metadataReplay: undefined };
 }
+/** Sync authored prompts before taking the immutable request snapshot. */
+function normalizeEditorPrompts() {
+  const state = useAppStore.getState();
+  const params = autoNormalizeParams(state.params, state.settings);
+  const charCaptions = autoNormalizeCharacters(state.charCaptions, state.settings);
+  if (charCaptions.some((caption, i) => caption.prompt !== state.charCaptions[i].prompt || caption.negativePrompt !== state.charCaptions[i].negativePrompt)) {
+    params.metadataReplay = undefined;
+  }
+  useAppStore.setState({
+    params,
+    charCaptions,
+    inpaintPositivePrompt: autoNormalizePrompt(state.inpaintPositivePrompt, false, state.settings),
+  });
+  persistGenerationState(useAppStore.getState);
+}
+
 type BrushMode = "paint" | "erase";
 
 // Workspace column widths (left operations rail / right assistant rail) — persisted
@@ -1884,6 +1902,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async generate(queuedOnly = false) {
+    if (!get().isGenerating && !queuedOnly) normalizeEditorPrompts();
     const state = get();
     if (state.isGenerating || queuedOnly && state.generationQueue.length === 0) return;
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
@@ -2106,7 +2125,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let result: GenerateResult;
       try {
         set({ ...(get().generationSlotId ? {} : newGenerationSlot()), generationPreview: null, generationPhase: "requesting", generationDeliveryFailure: null });
-        result = await window.naiDesktop.generate(withAutomaticArtistRoll(currentParams), extras, runId);
+        result = await window.naiDesktop.generate(autoNormalizeParams(withAutomaticArtistRoll(currentParams), get().settings), { ...extras, charCaptions: autoNormalizeCharacters(extras.charCaptions, get().settings) }, runId);
       } catch (error) {
         // ipcRenderer.invoke can reject before the main handler returns its
         // normal GenerateResult (process restart, serialization fault, etc.).
@@ -2208,6 +2227,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async generateI2I() {
+    if (get().isGenerating) return;
+    normalizeEditorPrompts();
     const state = get();
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
     if (!state.workbenchImage) {
@@ -2327,7 +2348,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let result: GenerateResult;
       try {
         result = await window.naiDesktop.generateI2I(
-          withAutomaticArtistRoll(runParams),
+          autoNormalizeParams(withAutomaticArtistRoll(runParams), get().settings),
           initialI2IParams,
           initialExtras,
         );
@@ -2405,6 +2426,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async inpaint() {
     await waitForInpaintExport();
+    if (get().isGenerating) return;
+    normalizeEditorPrompts();
     const state = get();
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
     if (!state.workbenchImage) {
@@ -2495,7 +2518,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set,
       get,
       () => window.naiDesktop.inpaint(
-        withAutomaticArtistRoll(inpaintParams),
+        autoNormalizeParams(withAutomaticArtistRoll(inpaintParams), get().settings),
         state.inpaintModel,
         state.inpaintMask!,
         state.inpaintStrength,

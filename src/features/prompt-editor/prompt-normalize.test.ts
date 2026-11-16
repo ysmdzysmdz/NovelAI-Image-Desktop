@@ -1,3 +1,4 @@
+import { autoNormalizePrompt, autoNormalizeCharacters } from "./prompt-normalize";
 import { describe, it, expect } from "vitest";
 import { normalizePrompt, DEFAULT_NORMALIZE_OPTIONS, NormalizeOptions } from "./prompt-normalize";
 
@@ -80,3 +81,32 @@ describe("normalizePrompt", () => {
    expect(normalizePrompt("{RED|\nBLUE}\nLong_Hair", opts())).toBe("{RED|\nBLUE}\nlong hair");
    expect(normalizePrompt("solo\nblue eyes", opts())).toBe("solo\nblue eyes");
  });
+
+
+describe("automatic prompt normalization", () => {
+  it("cleans only the end and keeps exactly one style newline", () => {
+    expect(autoNormalizePrompt("Artist,\nOther., \r\n", true)).toBe("Artist,\nOther\n");
+    expect(autoNormalizePrompt("Tag,\nOther., \r\n")).toBe("Tag,\nOther");
+    expect(autoNormalizePrompt("", true)).toBe("");
+    expect(autoNormalizePrompt(".,\n", true)).toBe("");
+  });
+  it("only separates digit-ending content from the closing ::, even when optional rules are disabled", () => {
+    const settings = { autoNormalizeStylePrompt: false, autoNormalizePromptEnd: false };
+    const input = "1.2::tag2::, -2::other::, 3::ready3 ::, ::4::, 5::unfinished,\n";
+    const expected = "1.2::tag2 ::, -2::other::, 3::ready3 ::, ::4 ::, 5::unfinished,\n";
+    expect(autoNormalizePrompt(input, true, settings)).toBe(expected);
+    expect(autoNormalizePrompt(input, false, settings)).toBe(expected);
+  });
+  it("handles multiline and adjacent pairs while preserving opening weights", () => {
+    expect(autoNormalizePrompt("1.2::line\ntag2::-3::tag4::, 5::plain::"))
+      .toBe("1.2::line\ntag2 ::-3::tag4 ::, 5::plain::");
+    expect(autoNormalizePrompt("1.2::unfinished")).toBe("1.2::unfinished");
+  });
+  it("is idempotent and formats both character captions without losing positions", () => {
+    const input = "2::tag2::.,\n";
+    const once = autoNormalizePrompt(input, true);
+    expect(autoNormalizePrompt(once, true)).toBe(once);
+    expect(autoNormalizeCharacters([{ prompt: input, negativePrompt: "3::bad3::,\n", useCoords: true, x: 0.2, y: 0.7 }]))
+      .toEqual([{ prompt: "2::tag2 ::", negativePrompt: "3::bad3 ::", useCoords: true, x: 0.2, y: 0.7 }]);
+  });
+});

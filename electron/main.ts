@@ -1,3 +1,6 @@
+import { attachStandbyPreview } from "./ipc/standby-preview";
+import { attachStandbyWindow } from "./ipc/standby-window";
+import { getStandbyBackground, selectStandbyBackground } from "./ipc/standby";
 import { recoverLegacyCredentials } from "./ipc/credential-recovery";
 import { LocalDataService } from "./ipc/local-data";
 import type { LocalSeriesUpdate, LocalCategoryUpdate, LocalDataQuery, LocalDataUpdate } from "../src/shared/local-data";
@@ -160,6 +163,8 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let standbyPreview: ReturnType<typeof attachStandbyPreview> | null = null;
+let standbyWindowState: ReturnType<typeof attachStandbyWindow> | null = null;
 const pendingImageInputSaves = new Set<Promise<string[]>>();
 let imageInputCleanupStarted = false;
 let imageInputCleanupFinished = false;
@@ -274,6 +279,21 @@ function createWindow() {
     },
   });
 
+  standbyPreview = attachStandbyPreview(mainWindow, () => getSetting("standbyBackgroundImage") ?? "");
+  const standbyParent = mainWindow;
+  standbyWindowState = attachStandbyWindow(mainWindow, process.platform, () => {
+    let focused = BrowserWindow.getFocusedWindow();
+    while (focused) {
+      if (focused === standbyParent) return true;
+      focused = focused.getParentWindow();
+    }
+    return false;
+  });
+  const childBlur = (_event: Electron.Event, child: BrowserWindow) => {
+    if (child !== standbyParent && child.getParentWindow() === standbyParent) standbyWindowState?.checkBlur();
+  };
+  app.on("browser-window-blur", childBlur);
+  standbyParent.once("closed", () => app.removeListener("browser-window-blur", childBlur));
   attachEditContextMenu(mainWindow);
   mainWindow.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) mcpBridge?.reset(); });
   mainWindow.webContents.on("render-process-gone", () => mcpBridge?.reset());
@@ -889,6 +909,7 @@ function registerIpc() {
   ipcMain.handle("settings:get", (_event, key) => getSetting(key));
   ipcMain.handle("settings:set", async (_event, key, value) => {
     const saved = setSetting(key, value);
+    if (key === "standbyBackgroundImage") standbyPreview?.refresh();
     if (["proxyMode", "proxyUrl", "proxyForTranslate"].includes(String(key))) {
       await syncTranslationProxy(getSettings());
       const translationSession = session.fromPartition(TRANSLATION_PARTITION);
@@ -1020,7 +1041,18 @@ function registerIpc() {
       || !Number.isInteger(options.height) || options.height < 24 || options.height > 100) return;
     mainWindow.setTitleBarOverlay({ color: "#00000000", symbolColor: options.symbolColor, height: options.height });
   });
-  ipcMain.handle("window:minimize", () => mainWindow?.minimize());
+  ipcMain.handle("standby:background", () => getStandbyBackground());
+  ipcMain.handle("standby:selectBackground", async () => {
+    if (!mainWindow) return null;
+    const result = await selectStandbyBackground(mainWindow);
+    if (result !== null) standbyPreview?.refresh();
+    return result;
+  });
+  ipcMain.handle("standby:enter", () => standbyWindowState?.enter());
+  ipcMain.handle("standby:previewStatus", () => ({ mode: standbyPreview?.status().mode ?? "unsupported" }));
+  ipcMain.handle("standby:state", () => standbyWindowState?.isActive() ?? false);
+  ipcMain.handle("standby:dismiss", () => standbyWindowState?.dismiss());
+  ipcMain.handle("window:minimize", () => standbyWindowState?.minimize());
   ipcMain.handle("window:maximize", () => {
     if (!mainWindow) return;
     if (mainWindow.isMaximized()) mainWindow.unmaximize();

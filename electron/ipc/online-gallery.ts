@@ -2,7 +2,7 @@ import { galleryImageHeaders, validateGalleryImage, MAX_GALLERY_IMAGE_BYTES } fr
 import { quickCatalogNavigation, quickResolveCollection, quickCollectionType, quickCategories, quickLink, quickMatch, quickSafe, quickSourceUrl } from "../../src/features/tags/quicktag";
 import axios, { type AxiosRequestConfig } from "axios";
 import { createHash } from "crypto";
-import { dialog } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import { mkdir, open, rm } from "fs/promises";
 import path from "path";
 import type {

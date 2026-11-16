@@ -1,5 +1,6 @@
 import { externalPromptSources } from "../../src/shared/external-prompt-sources";
-import { app, dialog, shell } from "electron";
+import { app, shell } from "electron";
+import { standbyDialog as dialog } from "./standby-dialog";
 import crypto, { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
