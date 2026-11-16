@@ -48,17 +48,77 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 export const MCP_TOOLS = [
-  { name: "search_inspiration", description: "Search the desktop Inspiration Capsules local data. Primarily used to identify the looks and outfit associated with a character tag, and to look up whether a general tag is recorded as a standard Danbooru tag in the local catalog. Local lookup is not live Danbooru verification; no match does not prove a tag is nonstandard. Select artist, general or character. Space-separated keywords are intersected (AND), case-insensitive substring matching across all fields except count; preserve underscores inside tags, e.g. blue_hair long_hair. Returns tag and original string fields: artist has tag/aliases/count/notes; general adds zh/category_l1/category_l2; character adds zh/series/looks/outfit. Returns only entries (limit defaults to 3; 0 returns all matches, 3 returns at most three) and total (the full match count). Prefer limit=3 to avoid excessive results consuming agent context; use limit=0 only when all matching data is explicitly needed. Empty fields mean no recorded data. Read-only; does not change prompts or generate images.", inputSchema: object({ source: choice(["artist", "general", "character"]), query: { ...text(2000), minLength: 1, description: "One or more whitespace-separated keywords; use underscore_style within multiword tags. All keywords must match the same entry." }, limit: { type: "integer", enum: [0, 3], description: "0 returns all matching entries; 3 returns at most the first three. Defaults to 3. Prefer 3 to avoid large responses consuming context. Use 0 only when all matching records are needed. total always counts all matches." } }, ["source", "query"]), annotations: readOnly },
-  { name: "roll_random_artist_string", description: "Roll a random artist string using the Random Artist String desktop tool's current session group selections, rating/keyword filters, count/weight ranges and fixed prompt. Returns prompt, count and shortages. Configure conditions in the desktop tool first. Does not modify generation parameters or generate images.", inputSchema: object({}), annotations: { ...readOnly, idempotentHint: false } },
-  { name: "get_state", description: "Read the desktop's live parameters, account summary (never credentials), shared queue, and MCP jobs. The app must be running.", inputSchema: object({}), annotations: readOnly },
-  { name: "set_parameters", description: "Update the visible desktop generation parameters. Dimensions must be multiples of 64 with total area <= 3145728. Does not generate images.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, batchCount: integer(1, 20) }, ["parameters"]), annotations: write },
-  { name: "quote_generation", description: "Quote a text-to-image batch with the current references and optional parameter overrides, without generating. Quotes can be estimates; actual charges may differ.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1, 20) }), annotations: readOnly },
-  { name: "enqueue_generation", description: "Submit 1-20 text-to-image images to the desktop's shared queue. Returns a job ID immediately while pricing runs. REQUIRED requestId is an idempotency key: reuse it with identical arguments after timeout/reconnect; never automatically resubmit failures with a new key. maxAnlas limits the upfront quote, not actual final charges. Does not retry paid image requests.", inputSchema: object({ requestId: identifier, parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1, 20), maxAnlas: number(0, 100_000) }, ["requestId"]), annotations: write },
-  { name: "get_job", description: "Read an MCP job's status, quoted cost, completed/failed/cancelled counts and output IDs. Job records last until the app closes or reloads.", inputSchema: object({ jobId: identifier }, ["jobId"]), annotations: readOnly },
-  { name: "cancel_job", description: "Cancel an MCP job. A waiting job is removed individually. Cancelling a running job stops the entire shared generation run and clears all its waiting jobs, including desktop jobs. Cancelling during pricing sends no images.", inputSchema: object({ jobId: identifier }, ["jobId"]), annotations: write },
-  { name: "set_queue_paused", description: "Pause/resume the shared desktop queue between images. An image already in flight finishes normally.", inputSchema: object({ paused: { type: "boolean" } }, ["paused"]), annotations: write },
-  { name: "list_outputs", description: "List saved output metadata newest first, optionally by date/group. Use output IDs with get_output_preview; no arbitrary file paths are accepted.", inputSchema: object({ date: text(10), groupId: identifier, limit: integer(1, 100), offset: integer(0, 100_000) }), annotations: readOnly },
-  { name: "get_output_preview", description: "Return a bounded PNG thumbnail of a saved output as MCP image content. Accepts only an existing history ID.", inputSchema: object({ outputId: identifier, maxSize: integer(64, 1536) }, ["outputId"]), annotations: readOnly },
+    { name: "search_inspiration", description: "Read-only search of the local Inspiration Capsules database for artist, general, or character tags, primarily used to retrieve character looks/outfits or check local Danbooru tag records. Space-separated keywords perform case-insensitive substring matching (AND logic, preserving underscores like blue_hair) across text fields, returning entries and total. It defaults to limit=3 to preserve context (0 returns all), leaves unrecorded fields empty.", inputSchema: object({ source: choice([
+                "artist",
+                "general",
+                "character"
+            ]), query: { ...text(2000), minLength: 1, description: "One or more whitespace-separated keywords; use underscore_style within multiword tags. All keywords must match the same entry."
+            }, limit: { type: "integer", enum: [
+                    0,
+                    3
+                ], description: "Prefer 3 to avoid large responses consuming context. Use 0 only when all matching records are needed."
+            }
+        },
+        [
+            "source",
+            "query"
+        ]), annotations: readOnly
+    },
+    { name: "roll_random_artist_string", description: "Roll a random artist string using the Random Artist String desktop tool's current session group selections, rating/keyword filters, count/weight ranges and fixed prompt. Returns prompt, count and shortages. Configure conditions in the desktop tool first. Does not modify generation parameters or generate images.", inputSchema: object({}), annotations: { ...readOnly, idempotentHint: false
+        }
+    },
+    { name: "get_state", description: "Read the desktop's live parameters, account summary (never credentials), shared queue, and MCP jobs. The app must be running.", inputSchema: object({}), annotations: readOnly
+    },
+    { name: "set_parameters", description: "Update the visible desktop generation parameters. Dimensions must be multiples of 64 with total area <= 3145728. Does not generate images.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, batchCount: integer(1,
+            20)
+        },
+        [
+            "parameters"
+        ]), annotations: write
+    },
+    { name: "quote_generation", description: "Quote a text-to-image batch with the current references and optional parameter overrides, without generating. Quotes can be estimates; actual charges may differ.", inputSchema: object({ parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1,
+            20)
+        }), annotations: readOnly
+    },
+    { name: "enqueue_generation", description: "Submit 1-20 text-to-image images to the desktop's shared queue. Returns a job ID immediately while pricing runs. REQUIRED requestId is an idempotency key: reuse it with identical arguments after timeout/reconnect; never automatically resubmit failures with a new key. maxAnlas limits the upfront quote, not actual final charges. Does not retry paid image requests.", inputSchema: object({ requestId: identifier, parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1,
+            20), maxAnlas: number(0,
+            100_000)
+        },
+        [
+            "requestId"
+        ]), annotations: write
+    },
+    { name: "get_job", description: "Read an MCP job's status, quoted cost, completed/failed/cancelled counts and output IDs. Job records last until the app closes or reloads.", inputSchema: object({ jobId: identifier
+        },
+        [
+            "jobId"
+        ]), annotations: readOnly
+    },
+    { name: "cancel_job", description: "Cancel an MCP job. A waiting job is removed individually. Cancelling a running job stops the entire shared generation run and clears all its waiting jobs, including desktop jobs. Cancelling during pricing sends no images.", inputSchema: object({ jobId: identifier
+        },
+        [
+            "jobId"
+        ]), annotations: write
+    },
+    { name: "set_queue_paused", description: "Pause/resume the shared desktop queue between images. An image already in flight finishes normally.", inputSchema: object({ paused: { type: "boolean"
+            }
+        },
+        [
+            "paused"
+        ]), annotations: write
+    },
+    { name: "list_outputs", description: "List saved output metadata newest first, optionally by date/group. Use output IDs with get_output_preview; no arbitrary file paths are accepted.", inputSchema: object({ date: text(10), groupId: identifier, limit: integer(1,
+            100), offset: integer(0,
+            100_000)
+        }), annotations: readOnly
+    },
+    { name: "get_output_preview", description: "Return a bounded PNG thumbnail of a saved output as MCP image content. Accepts only an existing history ID.", inputSchema: object({ outputId: identifier, maxSize: integer(64,
+            1536)
+        },
+        [
+            "outputId"
+        ]), annotations: readOnly
+    },
 ];
 
 export type McpToolName = typeof MCP_TOOLS[number]["name"];
