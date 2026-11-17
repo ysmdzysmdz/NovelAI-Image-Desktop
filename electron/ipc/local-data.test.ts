@@ -47,6 +47,36 @@ describe("local CSV editor", () => {
     }
   });
 
+  it("combines category and keyword filters before paging while retaining original CSV indexes", async () => {
+    const { service, directory } = await fixture();
+    await writeFile(path.join(directory, "general-done.csv"), serializeLocalCsv([
+      ["tag", "notes", "category_l1", "category_l2"],
+      ...Array.from({ length: 110 }, (_, i) => [`tag_${i}`, "match", i % 2 ? "A" : "B", "child"]),
+      ["parent_only", "match", "A", " "],
+      ["unclassified", "", " ", ""],
+      ["other", "different", "A", "child"],
+    ]));
+    const general = { source: "general" as const, query: "match", page: 0 };
+    const filtered = await service.list({ ...general, categoryL1: "A", categoryL2: "child", page: 9 });
+    expect(filtered).toMatchObject({ total: 55, page: 1, filterCounts: { total: 113 } });
+    expect(filtered.rows.map(row => row.index)).toEqual([101, 103, 105, 107, 109]);
+    expect((await service.list({ ...general, categoryL1: "A", categoryL2: null })).rows.map(row => row.index)).toEqual([110]);
+    expect((await service.list({ ...general, query: "", categoryL2: null })).rows.map(row => row.index)).toEqual([110, 111]);
+    expect((await service.list({ ...general, query: "", categoryL1: null })).rows.map(row => row.index)).toEqual([111]);
+  });
+
+  it("filters character rows by series and includes blank series when requested", async () => {
+    const { service, directory } = await fixture();
+    await writeFile(path.join(directory, "character-done.csv"), serializeLocalCsv([
+      ["tag", "series"], ["alice", "Work A"], ["bob", "Work B"], ["clara", " "], ["dave", ""],
+    ]));
+    const character = { source: "character" as const, query: "", page: 0 };
+    expect((await service.list({ ...character, series: "Work A" })).rows.map(row => row.index)).toEqual([0]);
+    expect((await service.list({ ...character, series: null })).rows.map(row => row.index)).toEqual([2, 3]);
+    expect((await service.list({ ...character, series: "Work A", query: "bob" })).total).toBe(0);
+    expect((await service.list({ ...character, series: "" })).total).toBe(4);
+  });
+
   it("inserts new rows by descending numeric count in every source, keeping ties stable", async () => {
     const { service, directory } = await fixture();
     for (const source of INSPIRATION_SOURCES) {

@@ -5,7 +5,8 @@ import { useAppStore } from "../../app/store";
 import SeriesManager from "./SeriesManager";
 import SeriesSelect from "./SeriesSelect";
 import CategoryManager from "./CategoryManager";
-import type { LocalSeriesUpdate, LocalCategoryUpdate, LocalDataPage } from "../../shared/local-data";
+import LocalDataFilterBar from "./LocalDataFilters";
+import type { LocalSeriesUpdate, LocalCategoryUpdate, LocalDataFilters, LocalDataPage } from "../../shared/local-data";
 import "./local-data.css";
 
 const LABELS: Record<string, string> = { tag: "标签", aliases: "别名", zh: "中文", count: "数量", notes: "说明", category_l1: "一级分类", category_l2: "二级分类", series: "作品系列", looks: "外观", outfit: "服装" };
@@ -15,6 +16,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
   const [source, setSource] = useState<InspirationSource>("artist");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<LocalDataFilters>({});
   const [page, setPage] = useState(0);
   const [reload, setReload] = useState(0);
   const [dataDirectory, setDataDirectory] = useState("");
@@ -40,7 +42,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
     const nextQuery = navigation.values.map(value => value.trim()).filter(Boolean).join(" ").replace(/\s+/g, " ");
     pendingNavigation.current = { source: navigation.source, query: nextQuery };
     setScreen("entries"); setCategoryDirty(false); setSelected(null); setMessage("");
-    setSource(navigation.source); setSearch(nextQuery); setQuery(nextQuery); setPage(0);
+    setSource(navigation.source); setSearch(nextQuery); setQuery(nextQuery); setFilters({}); setPage(0);
     setReload(value => value + 1);
   }, [navigation, saving, dirty]);
   useEffect(() => {
@@ -58,8 +60,8 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
   }, [dirty, saving]);
   useEffect(() => {
     let cancelled = false;
-    setLoading(true); setError(""); setSelected(null); setData(null);
-    window.naiDesktop.listLocalData({ source, query, page }).then(result => {
+    setLoading(true); setError(""); setSelected(null);
+    window.naiDesktop.listLocalData({ source, query, page, ...filters }).then(result => {
       if (!cancelled) {
         setData(result);
         if (pendingNavigation.current?.source === source && pendingNavigation.current.query === query) {
@@ -70,25 +72,30 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
 
         setDataDirectory(result.filePath.slice(0, Math.max(result.filePath.lastIndexOf("/"), result.filePath.lastIndexOf("\\")) + 1));
       }
-    }).catch(reason => { if (!cancelled) setError(String(reason)); })
+    }).catch(reason => { if (!cancelled) { setData(null); setError(String(reason)); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [source, query, page, reload]);
+  }, [source, query, page, reload, filters]);
   function canLeave() { return !saving && (!dirty || window.confirm("有未保存的修改，确定放弃？")); }
   function changeSource(next: InspirationSource) {
     if (source === next || !canLeave()) return;
-    setSource(next); setPage(0); setSearch(""); setQuery(""); setSelected(null); setMessage("");
+    setSource(next); setPage(0); setSearch(""); setQuery(""); setFilters({}); setSelected(null); setMessage("");
+  }
+  function changeFilters(next: LocalDataFilters) {
+    if (next.categoryL1 === filters.categoryL1 && next.categoryL2 === filters.categoryL2 && next.series === filters.series) return;
+    if (!canLeave()) return;
+    setFilters(next); setPage(0); setMessage("");
   }
   function openCategories() {
     if (!canLeave()) return;
     setSelected(null); setCategoryDirty(false); setError(""); setMessage("");
-    if (source !== "general") { setSource("general"); setQuery(""); setSearch(""); setPage(0); }
+    if (source !== "general") { setSource("general"); setQuery(""); setSearch(""); setFilters({}); setPage(0); }
     setScreen("categories"); setReload(value => value + 1);
   }
   function openSeries() {
     if (!canLeave()) return;
     setSelected(null); setCategoryDirty(false); setError(""); setMessage("");
-    if (source !== "character") { setSource("character"); setQuery(""); setSearch(""); setPage(0); }
+    if (source !== "character") { setSource("character"); setQuery(""); setSearch(""); setFilters({}); setPage(0); }
     setScreen("series"); setReload(value => value + 1);
   }
   function reloadManager() {
@@ -108,7 +115,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
         : { source, index: selected.index, values, revision: data.revision });
       if (selected.index === null) {
         const tag = values[data.headers.indexOf("tag")];
-        setSearch(tag); setQuery(tag); setPage(0);
+        setSearch(tag); setQuery(tag); setFilters({}); setPage(0);
       }
       setSelected(null); setMessage("已保存，应用内检索数据已更新。保存前的版本保留为同目录 .bak 文件。"); setReload(value => value + 1);
     } catch (reason) { setError(String(reason)); }
@@ -140,6 +147,16 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
         if (previous !== action.name) return previous;
         return action.operation === "rename" ? action.newName!.trim() : "";
       });
+      if (action.operation !== "create") {
+        const replacement = action.newName?.trim();
+        if (action.level === 1 && filters.categoryL1 === action.name) {
+          setFilters(replacement ? { ...filters, categoryL1: replacement } : {});
+          setPage(0);
+        } else if (action.level === 2 && filters.categoryL1 === action.parent && filters.categoryL2 === action.name) {
+          setFilters({ ...filters, categoryL2: replacement });
+          setPage(0);
+        }
+      }
       setSelected(null); setCategoryDirty(false);
       setMessage("分类已更新，相关条目与检索数据已同步。"); setReload(value => value + 1);
       return true;
@@ -151,6 +168,10 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
     setSaving(true); setError(""); setMessage("");
     try {
       await window.naiDesktop.updateLocalSeries({ ...action, revision: data.revision });
+      if (action.operation !== "create" && filters.series === action.name) {
+        setFilters({ series: action.newName?.trim() });
+        setPage(0);
+      }
       setSelected(null); setCategoryDirty(false);
       setMessage("作品系列已更新，关联角色与检索数据已同步。"); setReload(value => value + 1);
       return true;
@@ -197,6 +218,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
       <Button type="button" variant="primary" disabled={saving || loading || !data} onClick={createEntry}>新增条目</Button>
       <Button type="button" disabled={saving || loading} onClick={() => { if (canLeave()) { setReload(value => value + 1); setMessage(""); } }}>重新加载</Button>
     </form>
+    {data?.source === source && <LocalDataFilterBar data={data} filters={filters} disabled={saving || loading} onChange={changeFilters} />}
     {error && <p className="local-data-error" role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {loading ? <p role="status">正在读取 {source}-done.csv…</p> : data && <>
@@ -204,7 +226,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
         <section className="local-data-list" aria-label="数据条目">
           <div className="local-data-pagination"><span>共 {data.total.toLocaleString()} 条 · 第 {data.page + 1} / {Math.max(1, Math.ceil(data.total / data.pageSize))} 页</span><Button disabled={saving || data.page === 0} onClick={() => { if (canLeave()) setPage(data.page - 1); }}>上一页</Button><Button disabled={saving || (data.page + 1) * data.pageSize >= data.total} onClick={() => { if (canLeave()) setPage(data.page + 1); }}>下一页</Button></div>
           <div className="local-data-rows">
-            {!data.rows.length && <p>没有匹配条目，试试其他关键词。</p>}
+            {!data.rows.length && <p>没有匹配条目，试试调整搜索或筛选条件。</p>}
             {data.rows.map((row, rowIndex) => <button ref={rowIndex === 0 ? firstRowRef : undefined} type="button" key={row.index} disabled={saving} className={selected?.index === row.index ? "active" : ""} aria-pressed={selected?.index === row.index} onClick={() => { if (selected?.index === row.index || !canLeave()) return; setSelected(row); setValues([...row.values]); setError(""); setMessage(""); }}><b>{row.values[data.headers.indexOf("tag")]}</b><span>{row.values[data.headers.indexOf("zh")] || row.values[data.headers.indexOf("notes")] || row.values[data.headers.indexOf("aliases")] || "—"}</span></button>)}
           </div>
         </section>

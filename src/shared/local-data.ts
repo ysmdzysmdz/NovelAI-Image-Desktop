@@ -22,7 +22,13 @@ export interface LocalDataPage {
   series?: string[];
   seriesDetails?: { name: string; count: number }[];
 }
-export interface LocalDataQuery { source: InspirationSource; query: string; page: number }
+export interface LocalDataFilters {
+  /** null matches blank fields; undefined or an empty string matches all values. */
+  categoryL1?: string | null;
+  categoryL2?: string | null;
+  series?: string | null;
+}
+export interface LocalDataQuery extends LocalDataFilters { source: InspirationSource; query: string; page: number }
 export type LocalDataUpdate = { source: InspirationSource; revision: string } & (
   | { operation?: "update"; index: number; values: string[] }
   | { operation: "create"; values: string[] }

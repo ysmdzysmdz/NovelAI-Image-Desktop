@@ -13,6 +13,9 @@
 .local-data-sources span { color: var(--text-secondary); font-size: 12px; }
 .local-data-search { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .local-data-search input { flex: 1; min-width: 0; }
+.local-data-filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.local-data-filters > label { display: grid; flex: 1 1 180px; min-width: 0; gap: 6px; }
+.local-data-filters > label > span { color: var(--text-secondary); font-size: 12px; }
 .local-data-search input, .local-data-detail textarea { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); padding: 9px 12px; font: inherit; }
 .local-data-source-path { display: flex; min-width: 0; white-space: nowrap; }
 .local-data-source-directory { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -43,6 +43,10 @@ function checkSource(source: InspirationSource) {
   if (!INSPIRATION_SOURCES.includes(source)) throw new Error("未知数据文件");
 }
 
+function matchesField(value: string | undefined, filter: string | null | undefined) {
+  return filter === null ? !value?.trim() : !filter || value === filter;
+}
+
 export class LocalDataService {
   private saving = false;
   constructor(readonly directory: string) {}
@@ -128,7 +132,8 @@ export class LocalDataService {
     } finally { this.saving = false; }
   }
   async list(request: LocalDataQuery): Promise<LocalDataPage> {
-    if (!request || typeof request.query !== "string" || !Number.isSafeInteger(request.page)) throw new Error("无效查询");
+    if (!request || typeof request.query !== "string" || !Number.isSafeInteger(request.page)
+      || [request.categoryL1, request.categoryL2, request.series].some(value => value != null && typeof value !== "string")) throw new Error("无效查询");
     if (this.saving) throw new Error("正在保存，请稍后重新加载");
     await this.recoverCategories();
     await this.recoverCategories("character");
@@ -158,6 +163,10 @@ export class LocalDataService {
     filterCounts.categoryL2ByParent = [...parents.values()];
     const words = request.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     const matches = data.map((values, index) => ({ values, index })).filter(row => {
+      if (request.source === "general" && (!matchesField(row.values[firstIndex], request.categoryL1)
+        || !matchesField(row.values[secondIndex], request.categoryL2))) return false;
+      if (request.source === "character" && !matchesField(row.values[seriesIndex], request.series)) return false;
+      if (!words.length) return true;
       const searchable = row.values.join("\n").toLowerCase();
       return words.every(word => searchable.includes(word));
     });
