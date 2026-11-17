@@ -206,7 +206,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
       {loading ? <p role="status">正在读取分类…</p> : <Button onClick={() => setReload(value => value + 1)}>重新加载分类</Button>}
     </> : <CategoryManager categoryFilter={categoryFilter} onCategoryFilterChange={setCategoryFilter} categories={data.categories ?? []} disabled={saving} onApply={changeCategory} onDirtyChange={setCategoryDirty} onReload={reloadManager} />}
   </main>;
-  return <main className="local-data-editor">
+  return <main className="local-data-editor local-data-entry-screen">
     <header className="local-data-toolbar">
       <div className="local-data-title"><span className="eyebrow">CSV EDITOR</span><h2>编辑本地数据</h2></div>
     <div className="local-data-sources" aria-label="选择 CSV 文件">
@@ -235,7 +235,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
             {data.rows.map((row, rowIndex) => <button ref={rowIndex === 0 ? firstRowRef : undefined} type="button" key={row.index} disabled={saving} className={selected?.index === row.index ? "active" : ""} aria-pressed={selected?.index === row.index} onClick={() => { if (selected?.index === row.index || !canLeave()) return; setSelected(row); setValues([...row.values]); setError(""); setMessage(""); }}><b>{row.values[data.headers.indexOf("tag")]}</b><span>{row.values[data.headers.indexOf("zh")] || row.values[data.headers.indexOf("notes")] || row.values[data.headers.indexOf("aliases")] || "—"}</span></button>)}
           </div>
         </section>
-        <section className="local-data-detail" aria-label="编辑条目">
+        <section key={selected ? selected.index ?? "new" : "empty"} className="local-data-detail" aria-label="编辑条目">
           {!selected ? <div className="local-data-placeholder">从左侧选择条目进行编辑，或点击“新增条目”。</div> : <form onSubmit={event => { event.preventDefault(); void save(); }}>
             <div className="local-data-detail-heading"><h3>{selected.index === null ? "新增条目" : "编辑条目"}</h3><span>{rowDirty ? "未保存" : "已保存"}</span></div>
             {selected.index === null && data.headers.includes("count") && <p>新条目按 count 从大到小插入；相同 count 排在已有条目之后。count 请填写非负整数，留空按 0 排序。</p>}
