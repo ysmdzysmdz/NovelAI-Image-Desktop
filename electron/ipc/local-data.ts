@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -38,7 +38,6 @@ export function serializeLocalCsv(rows: string[][]): string {
   return "\uFEFF" + rows.map(row => row.map(value => /[",\r\n]/.test(value)
     ? '"' + value.replace(/"/g, '""') + '"' : value).join(",")).join("\r\n") + "\r\n";
 }
-const revision = (text: string) => createHash("sha256").update(text).digest("hex");
 function checkSource(source: InspirationSource) {
   if (!INSPIRATION_SOURCES.includes(source)) throw new Error("未知数据文件");
 }
@@ -47,17 +46,55 @@ function matchesField(value: string | undefined, filter: string | null | undefin
   return filter === null ? !value?.trim() : !filter || value === filter;
 }
 
+async function fileExists(filePath: string) {
+  try { await lstat(filePath); return true; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
+}
+
+async function copyMissingFile(source: string, target: string, optional = false) {
+  try { await copyFile(source, target, constants.COPYFILE_EXCL); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EEXIST" && !(optional && code === "ENOENT")) throw error;
+  }
+}
+
 export class LocalDataService {
   private saving = false;
   constructor(readonly directory: string) {}
-  async initialize(bundledDirectory: string) {
+  async initialize(bundledDirectory: string, previous?: LocalDataService) {
     await mkdir(this.directory, { recursive: true });
     await this.recoverCategories();
     await this.recoverCategories("character");
     for (const source of INSPIRATION_SOURCES) {
-      try { await copyFile(path.join(bundledDirectory, `${source}-done.csv`), this.file(source), constants.COPYFILE_EXCL); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+      const target = this.file(source);
+      if (await fileExists(target)) continue;
+      if (previous && await fileExists(previous.file(source))) {
+        if (source !== "artist") await previous.recoverCategories(source);
+        await copyMissingFile(`${previous.file(source)}.bak`, `${target}.bak`, true);
+        if (source !== "artist") {
+          await copyMissingFile(previous.categoryFile(source), this.categoryFile(source), true);
+          await copyMissingFile(`${previous.categoryFile(source)}.bak`, `${this.categoryFile(source)}.bak`, true);
+        }
+        await copyMissingFile(previous.file(source), target);
+      } else {
+        await copyMissingFile(path.join(bundledDirectory, `${source}-done.csv`), target);
+      }
     }
+  }
+  private revision(text: string) {
+    return createHash("sha256").update(this.directory).update("\0").update(text).digest("hex");
+  }
+  async validateDirectory() {
+    for (const source of INSPIRATION_SOURCES) {
+      const file = this.file(source);
+      try { parseLocalCsv(await readFile(file, "utf8")); }
+      catch (error) { throw new Error(`${path.basename(file)} 读取失败\n${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
+      if (source !== "artist") await this.readDefinitions(source);
+    }
+    const probe = path.join(this.directory, `.${randomUUID()}.tmp`);
+    await writeFile(probe, "", { flag: "wx" });
+    await unlink(probe);
   }
   private file(source: InspirationSource) {
     checkSource(source);
@@ -69,7 +106,12 @@ export class LocalDataService {
     let text = "";
     try { text = await readFile(this.categoryFile(source), "utf8"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-    return { text, definitions: text ? JSON.parse(text) : [] };
+    const definitions: CategoryDefinition[] = text ? JSON.parse(text) : [];
+    if (!Array.isArray(definitions) || definitions.some(item => typeof item?.name !== "string"
+      || !Array.isArray(item.children) || item.children.some(child => typeof child !== "string"))) {
+      throw new Error(`无效的本地数据分类文件：${this.categoryFile(source)}`);
+    }
+    return { text, definitions };
   }
   private async replaceFile(target: string, text: string) {
     const temporary = `${target}.${randomUUID()}.tmp`;
@@ -102,7 +144,7 @@ export class LocalDataService {
       await this.recoverCategories();
       const original = await readFile(this.file("general"), "utf8");
       const registry = await this.readDefinitions();
-      if (!request || revision(original + "\0" + registry.text) !== request.revision) throw new Error("文件或分类已被修改，请重新加载");
+      if (!request || this.revision(original + "\0" + registry.text) !== request.revision) throw new Error("文件或分类已被修改，请重新加载");
       const rows = parseLocalCsv(original);
       const definitions = editCategory(rows, categoryTree(rows, registry.definitions), request);
       await this.commitGeneral(rows, definitions);
@@ -119,7 +161,7 @@ export class LocalDataService {
       await this.recoverCategories("character");
       const original = await readFile(this.file("character"), "utf8");
       const registry = await this.readDefinitions("character");
-      if (!request || revision(original + "\0" + registry.text) !== request.revision) throw new Error("文件或系列已被修改，请重新加载");
+      if (!request || this.revision(original + "\0" + registry.text) !== request.revision) throw new Error("文件或系列已被修改，请重新加载");
       const rows = parseLocalCsv(original);
       const index = rows[0].indexOf("series");
       if (index < 0) throw new Error("角色数据缺少作品系列字段");
@@ -173,7 +215,7 @@ export class LocalDataService {
     const pageSize = 50;
     const page = Math.max(0, Math.min(request.page, Math.ceil(matches.length / pageSize) - 1));
     return { source: request.source, headers, rows: matches.slice(page * pageSize, (page + 1) * pageSize),
-      total: matches.length, page, pageSize, revision: revision(registry ? text + "\0" + registry.text : text), filePath, categories, series, seriesDetails, filterCounts };
+      total: matches.length, page, pageSize, revision: this.revision(registry ? text + "\0" + registry.text : text), filePath, categories, series, seriesDetails, filterCounts };
   }
   async update(request: LocalDataUpdate) {
     if (this.saving) throw new Error("正在保存，请稍后重试");
@@ -189,7 +231,7 @@ export class LocalDataService {
       await this.recoverCategories("character");
       const original = await readFile(target, "utf8");
       const registry = request.source === "general" || request.source === "character" ? await this.readDefinitions(request.source) : null;
-      if (revision(registry ? original + "\0" + registry.text : original) !== request.revision) throw new Error("文件已被修改，请重新加载后编辑");
+      if (this.revision(registry ? original + "\0" + registry.text : original) !== request.revision) throw new Error("文件已被修改，请重新加载后编辑");
       const rows = parseLocalCsv(original);
       const categories = request.source === "general" && registry ? categoryTree(rows, registry.definitions) : undefined;
       const series = request.source === "character" && registry ? this.seriesTree(rows, registry.definitions) : undefined;

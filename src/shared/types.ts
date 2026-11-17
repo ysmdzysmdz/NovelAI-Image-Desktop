@@ -995,6 +995,7 @@ export interface AppSettings {
   protectedOutputPaths?: string[];
   language: AppLanguage;
   outputDir: string;
+  localDataDir: string;
   wallpaperDir: string;
   /** Prompt/style preset data and previews. Defaults to <userData>/style-prompt-previews. */
   presetImageDir: string;
@@ -1130,7 +1131,7 @@ export interface NaiDesktopApi {
   listLocalData: (request: import("./local-data").LocalDataQuery) => Promise<import("./local-data").LocalDataPage>;
   updateLocalData: (request: import("./local-data").LocalDataUpdate) => Promise<void>;
   searchInspiration: (request: import("./inspiration").InspirationSearchRequest) => Promise<import("./inspiration").InspirationSearchResult>;
-  exportInspirationData: () => Promise<string | null>;
+  selectLocalDataDir: () => Promise<string | null>;
   onMcpRequest: (callback: (request: import("./mcp").McpRequest) => void) => () => void;
   replyMcpRequest: (response: import("./mcp").McpResponse) => void;
   mcpReady: () => void;

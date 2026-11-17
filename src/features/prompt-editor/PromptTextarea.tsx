@@ -104,7 +104,7 @@ export function PromptTextarea({
     setSuggestions([]); setAcPosition(null);
   }
 
-  useEffect(() => { clearSuggestions(); }, [enabled, model, capsuleTarget, sourcesKey]);
+  useEffect(() => { clearSuggestions(); }, [enabled, model, capsuleTarget, sourcesKey, settings?.localDataDir]);
 
   useLayoutEffect(() => {
     if (!suggestions.length) return;

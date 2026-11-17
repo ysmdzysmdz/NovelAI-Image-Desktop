@@ -46,15 +46,14 @@ export function SettingsPageHeader({ title, description, index }: { title: strin
   </div>;
 }
 
-export function SettingsSection({ number, title, description, children, actions, className = "" }: {
-  number: number; title: string; description?: string; children: ReactNode; actions?: ReactNode; className?: string;
+export function SettingsSection({ number, title, description, children, className = "" }: {
+  number: number; title: string; description?: string; children: ReactNode; className?: string;
 }) {
   const headingId = useId();
   return <section className={`settings-grid-section ${className}`.trim()} aria-labelledby={headingId}>
     <div className="settings-grid-section-heading">
       <span aria-hidden="true">{String(number).padStart(2, "0")}</span>
       <h4 id={headingId}>{title}</h4>
-      {actions && <div className="settings-grid-section-actions">{actions}</div>}
     </div>
     {description && <p className="settings-grid-section-description">{description}</p>}
     <div className="settings-grid-fields">{children}</div>

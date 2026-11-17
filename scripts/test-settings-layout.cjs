@@ -52,10 +52,13 @@ if (!process.versions.electron) {
   app.setPath('userData', path.join(output, 'profile'));
   app.whenReady().then(async () => {
     const { defaultSettings } = require('../dist-electron/electron/ipc/store');
-    let settings = { ...defaultSettings(), tagServerEnabled: true, outputDir: 'D:\\NovelAI\\Output', presetImageDir: 'D:\\NovelAI\\Presets', onlineGalleryDownloadDir: 'D:\\NovelAI\\Gallery', logDir: 'D:\\NovelAI\\Logs', backupDir: 'D:\\NovelAI\\Backups' };
+    let settings = { ...defaultSettings(), outputDir: 'D:\\NovelAI\\Output', presetImageDir: 'D:\\NovelAI\\Presets', onlineGalleryDownloadDir: 'D:\\NovelAI\\Gallery', logDir: 'D:\\NovelAI\\Logs', backupDir: 'D:\\NovelAI\\Backups' };
     let account = { hasToken: true, tierName: 'Opus', anlasBalance: 10000 };
     const changes = [];
     let verified = 0, cleared = 0, chosen = 0;
+    let openedDirectory;
+    const chosenLocalData = 'D:\\Chosen\\Local data';
+    const typedLocalData = 'D:\\Typed\\Local data';
     ipcMain.handle('settings:getAll', () => ({ ...settings }));
     ipcMain.handle('settings:set', (_event, key, value) => { changes.push(key); settings = { ...settings, [key]: value }; return value; });
     ipcMain.handle('nai:storedToken', () => 'layout-test-token');
@@ -65,11 +68,15 @@ if (!process.versions.electron) {
     ipcMain.handle('nai:clearToken', () => { cleared++; account = { hasToken: false }; });
     ipcMain.handle('aitag:cache-stats', () => ({ files: 12, bytes: 512000 }));
     ipcMain.handle('log:getInfo', () => ({ path: settings.logDir + '\\app.log', exists: true, sizeBytes: 512 }));
+    ipcMain.handle('standby:previewStatus', () => ({ mode: 'unsupported' }));
+    ipcMain.handle('standby:background', () => '');
     ipcMain.handle('resource-database:overview', () => ({ resources: [], dataDirectory: 'D:\\NovelAI\\Resources', cache: { memoryEntries: 5, memoryHitRate: .8 } }));
     ipcMain.handle('nai:danbooruStatus', () => ({ bilingualDownloaded: true, bilingualCount: 500 }));
     ipcMain.handle('dataBackup:status', () => ({ directory: settings.backupDir, backupCount: 0, totalBytes: 0 }));
     ipcMain.handle('fonts:list', () => ['Microsoft YaHei UI', 'Segoe UI']);
     ipcMain.handle('storage:selectDir', () => { chosen++; settings = { ...settings, outputDir: 'D:\\Chosen\\Output' }; return settings.outputDir; });
+    ipcMain.handle('localData:selectDirectory', () => { settings = { ...settings, localDataDir: chosenLocalData }; return chosenLocalData; });
+    ipcMain.handle('storage:open', (_event, directory) => { openedDirectory = directory; return { ok: true }; });
     const win = new BrowserWindow({ show: false, width: 1200, height: 1000,
       webPreferences: { preload: path.join(root, 'dist-electron/electron/preload.js'), sandbox: false, backgroundThrottling: false, offscreen: true } });
     const timeout = setTimeout(() => { console.error('Settings layout test timed out'); app.exit(1); }, 90000);
@@ -147,17 +154,37 @@ if (!process.versions.electron) {
       await run('document.querySelector(".settings-directory-group .row-actions button").click()');
       await waitFor('document.querySelector(".settings-directory-group input").value==="D:\\\\Chosen\\\\Output"');
       await selectTab('prompt');
-      await run('document.querySelector(".tag-service-controls input").click()');
-      await waitFor('document.querySelector(".tag-service-usage").disabled');
+      if (await run(`document.querySelector('#settings-panel').textContent.includes('导出数据')`)) throw Error('CSV export is still available');
+      await run('document.querySelector(".settings-directory-group .row-actions button").click()');
+      await waitFor(`document.querySelector('.settings-directory-group input').value===${JSON.stringify(chosenLocalData)}`);
+      await run(`(() => {
+        const input = document.querySelector('.settings-directory-group input');
+        input.focus();
+        input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(typedLocalData)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      if (settings.localDataDir !== chosenLocalData) throw Error('Uncommitted directory was saved');
+      await run(`(() => {
+        const input = document.querySelector('.settings-directory-group input');
+        input.blur();
+        input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      })()`);
+      await waitFor(`window.settingsTest.store.getState().settings.localDataDir===${JSON.stringify(typedLocalData)}`);
+      await run(`document.querySelector('.settings-directory-group .row-actions button:last-child').click()`);
+      if (openedDirectory !== typedLocalData) throw Error('Opened the wrong local data folder');
+      const previousSources = JSON.stringify(settings.promptDataSources);
+      await run('document.querySelector(".toggle-list input").click()');
+      await waitFor(`JSON.stringify(window.settingsTest.store.getState().settings.promptDataSources)!==${JSON.stringify(previousSources)}`);
       await selectTab('backup');
       await run(`[...document.querySelectorAll('.data-selection-toolbar button')].find(el=>el.textContent==='清空').click()`);
       await waitFor('document.querySelectorAll(".data-category-checklist input:checked").length===0');
       await run(`[...document.querySelectorAll('.data-selection-toolbar button')].find(el=>el.textContent==='全选').click()`);
       await waitFor('document.querySelectorAll(".data-category-checklist input:checked").length===5');
-      settings = { ...settings, allowCustomEndpoint: false, proxyMode: 'auto', persistGenerateParams: true, tagServerEnabled: true };
+      settings = { ...settings, allowCustomEndpoint: false, proxyMode: 'auto', persistGenerateParams: true };
       await run('window.settingsTest.store.getState().refreshSettings().then(()=>window.settingsTest.remount())');
       await waitFor('document.querySelector("#settings-tab-api[aria-selected=true]")');
-      for (const tab of ['api','storage','appearance','backup']) {
+      for (const tab of ['api','storage','prompt','appearance','backup']) {
         await selectTab(tab);
         await run('new Promise(resolve=>setTimeout(resolve,300))');
         fs.writeFileSync(path.join(output, tab + '-desktop.png'), (await win.webContents.capturePage()).toPNG());
@@ -171,7 +198,7 @@ if (!process.versions.electron) {
       await run('document.querySelector(".settings-grid-modal > footer button").click()');
       await waitFor('window.settingsTest.closed');
       if (verified !== 1 || cleared !== 1 || chosen !== 1) throw Error('An account or directory handler did not run');
-      for (const key of ['allowCustomEndpoint','proxyMode','persistGenerateParams','tagServerEnabled']) if(!changes.includes(key))throw Error('Setting not persisted: '+key);
+      for (const key of ['allowCustomEndpoint','proxyMode','persistGenerateParams','localDataDir','promptDataSources']) if(!changes.includes(key))throw Error('Setting not persisted: '+key);
       if (errors.length) throw Error('Renderer errors: ' + errors.join('\n'));
       console.log(`PASS: ${cases} settings layout cases, keyboard navigation, persistence, token, proxy, directory and backup interactions`);
       console.log('Screenshots: ' + output);

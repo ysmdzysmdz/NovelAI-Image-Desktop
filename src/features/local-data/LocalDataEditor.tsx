@@ -31,6 +31,8 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
   const [categoryDirty, setCategoryDirty] = useState(false);
   const rowDirty = !!selected && (selected.index === null || values.some((value, index) => value !== selected.values[index]));
   const dirty = rowDirty || categoryDirty;
+  const configuredDirectory = useAppStore(state => state.settings?.localDataDir);
+  const [loadedDirectory, setLoadedDirectory] = useState(configuredDirectory);
   const navigation = useAppStore(state => state.localDataRequest);
   const pendingNavigation = useRef<{ source: InspirationSource; query: string } | null>(null);
   const firstRowRef = useRef<HTMLButtonElement>(null);
@@ -54,6 +56,9 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
 
   useEffect(() => { onDirtyChange?.(dirty || saving); }, [dirty, saving, onDirtyChange]);
   useEffect(() => {
+    if (!dirty && !saving) setLoadedDirectory(configuredDirectory);
+  }, [configuredDirectory, dirty, saving]);
+  useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => { if (dirty || saving) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
@@ -75,7 +80,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
     }).catch(reason => { if (!cancelled) { setData(null); setError(String(reason)); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [source, query, page, reload, filters]);
+  }, [source, query, page, reload, filters, loadedDirectory]);
   function canLeave() { return !saving && (!dirty || window.confirm("有未保存的修改，确定放弃？")); }
   function changeSource(next: InspirationSource) {
     if (source === next || !canLeave()) return;

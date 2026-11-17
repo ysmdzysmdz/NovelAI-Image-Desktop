@@ -68,7 +68,6 @@ import ReferencePresetManager, {
 import { desktopUiFormat, desktopUiText, getGeneratePanelText, getLocalizedTabItems, getSettingsSectionText, getSettingsShellText, getTokenGuideText, localizedDesktopOptionLabel, SUPPORTED_APP_LANGUAGES } from "../shared/i18n";
 import { PromptTextarea } from "../features/prompt-editor/PromptTextarea";
 import { INSPIRATION_SOURCES, promptDataSources } from "../shared/inspiration";
-import { InspirationExportButton } from "../features/settings/InspirationExportButton";
 import {
   APP_NAME,
   DIRECTOR_TOOLS,
@@ -3211,6 +3210,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
     try { await window.naiDesktop.selectOutputDir(); await refreshSettings(); }
     catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
   };
+  const selectLocalDataDir = async () => {
+    try { if (await window.naiDesktop.selectLocalDataDir()) await refreshSettings(); }
+    catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
+  };
   const selectGalleryDir = async () => {
     try { await window.naiDesktop.selectOnlineGalleryDownloadDir(); await refreshSettings(); }
     catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
@@ -3600,7 +3603,22 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
               )}
               {section === "prompt" && (
                 <div className="settings-form">
-                  <SettingsSection number={1} title={layoutText.groups.behavior} actions={<InspirationExportButton language={settings.language} />}>
+                  <SettingsSection number={1} title={layoutText.groups.behavior}>
+                    <div className="settings-span-12 settings-directory-group">
+                      <label className="field">
+                        <span>{t("settings.localDataDir")}</span>
+                        <StorageDirectoryInput key={settings.localDataDir} settingKey="localDataDir" value={settings.localDataDir} />
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={selectLocalDataDir}>
+                          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+                        </Button>
+                        <Button onClick={() => window.naiDesktop.openInExplorer(settings.localDataDir)}>
+                          <IconText icon="↗">{t("settings.openLocalDataDir")}</IconText>
+                        </Button>
+                      </div>
+                      <p className="storage-directory-description">{t("settings.localDataDirDesc")}</p>
+                    </div>
                     <div className="toggle-list settings-span-12">
                       {INSPIRATION_SOURCES.map(source => <Toggle key={source}
                         checked={promptDataSources(settings.promptDataSources).includes(source)}

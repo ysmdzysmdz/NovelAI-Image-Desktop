@@ -106,6 +106,7 @@ export function defaultSettings(): AppSettings {
   return {
     language: "zh-CN",
     outputDir: defaultOutputDir(),
+    localDataDir: path.join(app.getPath("userData"), "inspiration"),
     wallpaperDir: path.join(app.getPath("pictures"), "NovelAI Wallpapers"),
     presetImageDir: defaultPresetImageDirectory(),
     presetGalleryDir: path.join(app.getPath("userData"), "style-preset-gallery"),
@@ -171,6 +172,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  if (typeof settings.localDataDir !== "string" || !path.isAbsolute(settings.localDataDir)) settings.localDataDir = defaults.localDataDir;
   // Collapse legacy switches once: a previously disabled feature stays disabled.
   const legacyStandby = rawSettings as Record<string, unknown>;
   settings.standbyEnabled = typeof rawSettings.standbyEnabled === "boolean"

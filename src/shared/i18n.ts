@@ -3652,6 +3652,9 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.openGalleryDownloadDir": "打开画廊下载目录",
     "settings.browse": "浏览...",
     "settings.openOutputDir": "打开输出目录",
+    "settings.localDataDir": "本地数据目录",
+    "settings.openLocalDataDir": "打开本地数据目录",
+    "settings.localDataDirDesc": "优先使用新目录中的同名 CSV，缺失的 CSV 会从当前目录复制。",
     "settings.keepMetadata": "保留图片元数据（提示词 / 种子 / 参数）",
     "settings.keepMetadataDesc":
       "开启：保存的 PNG 内嵌生成信息，便于日后反查或重新导入参数。关闭：保存“干净”图片、抹除内嵌的提示词/种子/参数，适合对外分享（不影响画面，无损）。",
@@ -3769,6 +3772,9 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.openGalleryDownloadDir": "開啟畫廊下載目錄",
     "settings.browse": "瀏覽...",
     "settings.openOutputDir": "開啟輸出目錄",
+    "settings.localDataDir": "本機資料目錄",
+    "settings.openLocalDataDir": "開啟本機資料目錄",
+    "settings.localDataDirDesc": "優先使用新目錄中的同名 CSV，缺少的 CSV 會從目前目錄複製。",
     "settings.keepMetadata": "保留圖片中繼資料（提示詞 / 種子 / 參數）",
     "settings.keepMetadataDesc":
       "開啟：保存的 PNG 內嵌生成資訊，便於日後反查或重新匯入參數。關閉：保存「乾淨」圖片、抹除內嵌資訊，適合對外分享（不影響畫面，無損）。",
@@ -3887,6 +3893,9 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.openGalleryDownloadDir": "Open gallery download folder",
     "settings.browse": "Browse...",
     "settings.openOutputDir": "Open output folder",
+    "settings.localDataDir": "Local data folder",
+    "settings.openLocalDataDir": "Open local data folder",
+    "settings.localDataDirDesc": "CSV files already in the new folder take priority. Missing files are copied from the current folder.",
     "settings.keepMetadata": "Keep image metadata (prompt / seed / parameters)",
     "settings.keepMetadataDesc":
       "On: saved PNGs embed generation info for later inspection or parameter import. Off: save clean images and remove embedded prompt/seed/parameters for sharing. Image pixels are unchanged.",
@@ -4007,6 +4016,9 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.openGalleryDownloadDir": "ギャラリー保存先を開く",
     "settings.browse": "参照...",
     "settings.openOutputDir": "出力フォルダを開く",
+    "settings.localDataDir": "ローカルデータの保存先",
+    "settings.openLocalDataDir": "ローカルデータの保存先を開く",
+    "settings.localDataDirDesc": "新しいフォルダーにある同名の CSV を優先します。不足している CSV は現在のフォルダーからコピーします。",
     "settings.keepMetadata":
       "画像メタデータを保持（プロンプト / シード / パラメータ）",
     "settings.keepMetadataDesc":
@@ -4127,6 +4139,9 @@ const DESKTOP_SETTINGS_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "settings.openGalleryDownloadDir": "갤러리 저장 폴더 열기",
     "settings.browse": "찾아보기...",
     "settings.openOutputDir": "출력 폴더 열기",
+    "settings.localDataDir": "로컬 데이터 폴더",
+    "settings.openLocalDataDir": "로컬 데이터 폴더 열기",
+    "settings.localDataDirDesc": "새 폴더에 있는 같은 이름의 CSV를 우선 사용합니다. 누락된 CSV는 현재 폴더에서 복사합니다.",
     "settings.keepMetadata":
       "이미지 메타데이터 보존(프롬프트 / 시드 / 매개변수)",
     "settings.keepMetadataDesc":

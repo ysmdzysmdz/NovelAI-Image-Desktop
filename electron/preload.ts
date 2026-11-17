@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   updateLocalCategory: (request: import("../src/shared/local-data").LocalCategoryUpdate) => ipcRenderer.invoke("localData:category", request),
   listLocalData: (request: import("../src/shared/local-data").LocalDataQuery) => ipcRenderer.invoke("localData:list", request),
   updateLocalData: (request: import("../src/shared/local-data").LocalDataUpdate) => ipcRenderer.invoke("localData:update", request),
-  exportInspirationData: () => ipcRenderer.invoke("inspiration:export"),
+  selectLocalDataDir: () => ipcRenderer.invoke("localData:selectDirectory"),
   searchInspiration: (request: import("../src/shared/inspiration").InspirationSearchRequest) =>
     ipcRenderer.invoke("inspiration:search", request),
   onMcpRequest: (callback: (request: import("../src/shared/mcp").McpRequest) => void) => {

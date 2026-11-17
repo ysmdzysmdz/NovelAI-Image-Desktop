@@ -70,7 +70,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
       setPages({}); setFiltersStatus("ready");
     }).catch(() => { if (!cancelled) setFiltersStatus("error"); });
     return () => { cancelled = true; };
-  }, [active, attempt]);
+  }, [active, attempt, settings?.localDataDir]);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +83,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
       }).catch(() => { if (!cancelled) setStatus("error"); });
     }, 180);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [query, isComposing, sources, pages, attempt, categoryL1, categoryL2, series, hasFilter, active]);
+  }, [query, isComposing, sources, pages, attempt, categoryL1, categoryL2, series, hasFilter, active, settings?.localDataDir]);
 
   useEffect(() => {
     let cancelled = false;

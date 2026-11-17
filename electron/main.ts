@@ -2,11 +2,7 @@ import { attachStandbyPreview } from "./ipc/standby-preview";
 import { attachStandbyWindow } from "./ipc/standby-window";
 import { getStandbyBackground, selectStandbyBackground } from "./ipc/standby";
 import { recoverLegacyCredentials } from "./ipc/credential-recovery";
-import { LocalDataService } from "./ipc/local-data";
-import type { LocalSeriesUpdate, LocalCategoryUpdate, LocalDataQuery, LocalDataUpdate } from "../src/shared/local-data";
-import { loadInspirationCatalog } from "./ipc/inspiration-catalog";
-import { exportInspirationData } from "./ipc/inspiration-export";
-import type { InspirationSearchRequest } from "../src/shared/inspiration";
+import { registerLocalDataIpc } from "./ipc/local-data-ipc";
 import { listSystemFonts } from "./ipc/system-fonts";
 import { createTranslationProxySync, TRANSLATION_PARTITION } from "./ipc/translation-session-proxy";
 import { isTranslationNavigation } from "./ipc/translation-navigation";
@@ -27,7 +23,6 @@ import fs from "fs";
 import { startMcpControlServer } from "./mcp/control-server";
 import { createMcpRendererBridge } from "./mcp/renderer-bridge";
 import { callMcpOutputTool } from "./mcp/output-tools";
-import { callMcpInspirationTool } from "./mcp/inspiration-tools";
 import { fileURLToPath } from "url";
 import { openImage } from "./ipc/open-image";
 import { resolveComicProjectMedia } from "./ipc/comic-project-backup";
@@ -554,38 +549,7 @@ function registerIpc() {
   const inspirationDirectory = app.isPackaged
     ? path.join(process.resourcesPath, "inspiration")
     : path.join(app.getAppPath(), "resources", "inspiration");
-  const localData = new LocalDataService(path.join(app.getPath("userData"), "inspiration"));
-  const localDataReady = localData.initialize(inspirationDirectory);
-  let inspirationCatalog = localDataReady.then(() => loadInspirationCatalog(localData.directory));
-  ipcMain.handle("inspiration:export", async () => {
-    await localDataReady;
-    return exportInspirationData(localData.directory);
-  });
-  ipcMain.handle("localData:list", async (_event, request: LocalDataQuery) => {
-    await localDataReady;
-    return localData.list(request);
-  });
-  ipcMain.handle("localData:series", async (_event, request: LocalSeriesUpdate) => {
-    await localDataReady;
-    await localData.updateSeries(request);
-    inspirationCatalog = loadInspirationCatalog(localData.directory);
-    await inspirationCatalog;
-  });
-  ipcMain.handle("localData:category", async (_event, request: LocalCategoryUpdate) => {
-    await localDataReady;
-    await localData.updateCategory(request);
-    inspirationCatalog = loadInspirationCatalog(localData.directory);
-    await inspirationCatalog;
-  });
-  ipcMain.handle("localData:update", async (_event, request: LocalDataUpdate) => {
-    await localDataReady;
-    await localData.update(request);
-    inspirationCatalog = loadInspirationCatalog(localData.directory);
-    await inspirationCatalog;
-  });
-  void inspirationCatalog.catch(error => console.error("[inspiration] Failed to load bundled CSVs", error));
-  ipcMain.handle("inspiration:search", async (_event, request: InspirationSearchRequest) =>
-    (await inspirationCatalog).search(request));
+  const localData = registerLocalDataIpc(inspirationDirectory);
   registerPresetImagePreview({
     getParent: () => mainWindow,
     getLanguage: () => getSettings().language,
@@ -896,6 +860,7 @@ function registerIpc() {
 
   ipcMain.handle("settings:get", (_event, key) => getSetting(key));
   ipcMain.handle("settings:set", async (_event, key, value) => {
+    if (key === "localDataDir") return localData.setDirectory(value);
     const saved = setSetting(key, value);
     if (key === "standbyBackgroundImage" || key === "standbyEnabled") standbyPreview?.refresh();
     if (["proxyMode", "proxyUrl", "proxyForTranslate"].includes(String(key))) {
@@ -1062,7 +1027,7 @@ function registerIpc() {
     return { ok: true };
   });
   ipcMain.handle("app:isPortable", () => isPortableBuild());
-  return { searchInspiration: async (args: Record<string, unknown>) => callMcpInspirationTool(args, await inspirationCatalog) };
+  return { searchInspiration: localData.searchInspiration };
 }
 
 app.whenReady().then(async () => {
