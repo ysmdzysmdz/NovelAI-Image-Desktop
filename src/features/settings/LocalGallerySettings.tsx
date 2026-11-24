@@ -1,16 +1,51 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../../app/store";
 import { Icon } from "../../components/icons";
-import { Button, IconText } from "../../components/ui";
+import { Button, IconText, Toggle } from "../../components/ui";
 import { useCommittedText } from "../../components/useCommittedText";
 import { parseGitHubRepository } from "../../shared/github-repository";
 import { desktopUiText } from "../../shared/i18n";
 import type { LocalGalleryProgress } from "../../shared/local-gallery";
+import { OUTFIT_COLLECTIONS, OUTFIT_MANIFESTS, outfitAliasSettingKey, outfitButtonVisibilityKey, outfitCollectionLabel, type OutfitCollection } from "../../shared/local-outfit";
 import type { AppSettings } from "../../shared/types";
 
 function errorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
+}
+
+function OutfitCollectionSettings({ collection, settings }: { collection: OutfitCollection; settings: AppSettings }) {
+  const refreshSettings = useAppStore(state => state.refreshSettings);
+  const filename = OUTFIT_MANIFESTS[collection];
+  const aliasKey = outfitAliasSettingKey(collection);
+  const visibilityKey = outfitButtonVisibilityKey(collection);
+  const aliasLabel = desktopUiText(settings.language, "localGallery.outfitAlias");
+  const [savingVisibility, setSavingVisibility] = useState(false);
+  const [visibilityError, setVisibilityError] = useState("");
+  const aliasEdit = useCommittedText(outfitCollectionLabel(collection, settings[aliasKey]), async draft => {
+    await window.naiDesktop.setSetting(aliasKey, draft.trim());
+    await refreshSettings();
+  });
+
+  async function saveVisibility(visible: boolean) {
+    setSavingVisibility(true);
+    setVisibilityError("");
+    try {
+      await window.naiDesktop.setSetting(visibilityKey, visible);
+      await refreshSettings();
+    } catch (error) {
+      setVisibilityError(errorMessage(error));
+    } finally {
+      setSavingVisibility(false);
+    }
+  }
+
+  return <div className="settings-span-6 settings-directory-group">
+    <Toggle label={filename} checked={settings[visibilityKey] !== false} disabled={savingVisibility} onChange={saveVisibility} />
+    <input {...aliasEdit.inputProps} type="text" aria-label={`${aliasLabel} ${filename}`} aria-invalid={!!aliasEdit.error} spellCheck={false} />
+    {aliasEdit.error && <p className="settings-field-error" role="alert">{errorMessage(aliasEdit.error)}</p>}
+    {visibilityError && <p className="settings-field-error" role="alert">{visibilityError}</p>}
+  </div>;
 }
 
 export function LocalGallerySettings({ settings }: { settings: AppSettings }) {
@@ -117,6 +152,12 @@ export function LocalGallerySettings({ settings }: { settings: AppSettings }) {
       {database !== undefined && <p className="storage-directory-description local-gallery-status" role="status">
         {database ? `${t("localGallery.ready")} · ${database}` : t("localGallery.missing")}
       </p>}
+    </div>
+    <div className="settings-span-12 settings-directory-group settings-storage-group local-outfit-aliases">
+      <p className="storage-directory-description">{t("localGallery.outfitAliasesHint")}</p>
+      <div className="settings-grid-fields">
+        {OUTFIT_COLLECTIONS.map(collection => <OutfitCollectionSettings key={collection} collection={collection} settings={settings} />)}
+      </div>
     </div>
   </>;
 }

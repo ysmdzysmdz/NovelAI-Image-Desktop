@@ -166,7 +166,7 @@ if (!process.versions.electron) {
       `); await wait();
       await evaluate(`
         const buttons = [...document.querySelectorAll('#outfit-overlay .outfit-collections button')];
-        check(buttons.map(b=>b.textContent).join('|')==='全部|现实|中国古代|二次元·1|二次元·2','Unexpected outfit collections');
+        check(buttons.map(b=>b.textContent).join('|')==='全部|costume-zh.json|costume-shisei-zh.json|costume-anime-zh.json|costume-gia-anime-zh.json','Unexpected outfit collections');
         check(buttons[0].getAttribute('aria-pressed')==='true','Combined outfit library is not the default');
       `); await wait();
       for(let i=0;i<100;i++) {

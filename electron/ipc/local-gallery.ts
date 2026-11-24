@@ -8,7 +8,7 @@ import { ipcMain, shell } from "electron";
 import { extract } from "tar";
 import { parseGitHubRepository } from "../../src/shared/github-repository";
 import { LOCAL_GALLERY_FOLDER, type LocalGalleryProgress, type LocalGalleryStatus } from "../../src/shared/local-gallery";
-import type { OutfitCollection } from "../../src/shared/local-outfit";
+import { OUTFIT_MANIFESTS, type OutfitCollection } from "../../src/shared/local-outfit";
 import { installedAppDir } from "./app-mode";
 import { loadLocalOutfits } from "./local-outfits";
 import { loadLocalPortraits } from "./local-portraits";
@@ -20,10 +20,7 @@ import { assertSafeDataDirectory, canonicalDataPath } from "./update-output-prot
 
 const CODELOAD = "https://codeload.github.com";
 const INSTALL_MARKER = ".novelai-image-desktop-gallery";
-const MANIFESTS = [
-  "portrait-zh.json", "pose-zh.json", "costume-zh.json", "costume-anime-zh.json",
-  "costume-shisei-zh.json", "costume-gia-anime-zh.json",
-];
+const MANIFESTS = ["portrait-zh.json", "pose-zh.json", ...Object.values(OUTFIT_MANIFESTS)];
 
 function hasDatabase(directory: string): boolean {
   return ["data", "img", "thumbs"].every(name => fs.lstatSync(path.join(directory, name), { throwIfNoEntry: false })?.isDirectory())

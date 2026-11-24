@@ -3,7 +3,7 @@ import { useAppStore } from "../../app/store";
 import { Icon } from "../../components/icons";
 import { Button, SelectMenu } from "../../components/ui";
 import { desktopUiText } from "../../shared/i18n";
-import { OUTFIT_COLLECTIONS, type LocalOutfit, type OutfitCollection } from "../../shared/local-outfit";
+import { OUTFIT_COLLECTIONS, outfitAliasSettingKey, outfitButtonVisibilityKey, outfitCollectionLabel, type LocalOutfit, type OutfitCollection } from "../../shared/local-outfit";
 import { OutfitDetail } from "./OutfitDetail";
 
 const PAGE_SIZE = 60;
@@ -12,7 +12,8 @@ type Scope = "all" | OutfitCollection;
 type Library = { collection: OutfitCollection; rows: LocalOutfit[] | null };
 
 export function LocalOutfitGallery({ onClose }: { onClose: () => void }) {
-  const language = useAppStore(state => state.settings?.language);
+  const settings = useAppStore(state => state.settings);
+  const language = settings?.language;
   const t = (key: string) => desktopUiText(language, key);
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [scope, setScope] = useState<Scope>("all");
@@ -23,6 +24,10 @@ export function LocalOutfitGallery({ onClose }: { onClose: () => void }) {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<LocalOutfit | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const enabledCollections = useMemo(
+    () => OUTFIT_COLLECTIONS.filter(collection => settings?.[outfitButtonVisibilityKey(collection)] !== false),
+    [settings],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -34,7 +39,9 @@ export function LocalOutfitGallery({ onClose }: { onClose: () => void }) {
   }, [attempt]);
 
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [scope, category, tag, query, page]);
-  const visibleLibraries = useMemo(() => libraries.filter(lib => scope === "all" || lib.collection === scope), [libraries, scope]);
+  const visibleLibraries = useMemo(() => libraries.filter(lib =>
+    enabledCollections.includes(lib.collection) && (scope === "all" || lib.collection === scope),
+  ), [libraries, enabledCollections, scope]);
   const failed = visibleLibraries.some(lib => lib.rows === null);
   const outfits = useMemo(() => visibleLibraries.flatMap(lib => lib.rows ?? []), [visibleLibraries]);
   const categories = useMemo(() => [...new Set(outfits.map(outfit => outfit.category))], [outfits]);
@@ -60,15 +67,22 @@ export function LocalOutfitGallery({ onClose }: { onClose: () => void }) {
 
   const pages = Math.ceil(matches.length / PAGE_SIZE);
   function changeScope(next: Scope) {
-    const rows = libraries.find(lib => lib.collection === next)?.rows;
-    if (rows && category && !rows.some(row => row.category === category)) setCategory("");
-    if (rows && tag && !rows.some(row => row.tags.includes(tag))) setTag("");
     setScope(next);
     setPage(0);
   }
   function reset() {
     setScope("all"); setCategory(""); setTag(""); setQuery(""); setPage(0);
   }
+
+  if (scope !== "all" && !enabledCollections.includes(scope)) {
+    changeScope("all");
+  } else if (libraries.length > 0 && !failed) {
+    if (category && !categories.includes(category)) setCategory("");
+    if (tag && !tagOptions.some(option => option.value === tag)) setTag("");
+    const lastPage = Math.max(0, pages - 1);
+    if (page > lastPage) setPage(lastPage);
+  }
+  if (selected && !outfits.includes(selected)) setSelected(null);
 
   return <div className="inspiration-panel outfit-panel">
     <div className="translation-toolbar">
@@ -78,8 +92,8 @@ export function LocalOutfitGallery({ onClose }: { onClose: () => void }) {
     <div className="portrait-filters">
       <div className="portrait-chips outfit-collections" role="group" aria-label={t("portrait.outfits")}>
         <button type="button" aria-pressed={scope === "all"} onClick={() => changeScope("all")}>{t("inspiration.all")}</button>
-        {OUTFIT_COLLECTIONS.map(value => <button key={value} type="button" aria-pressed={value === scope}
-          onClick={() => changeScope(value)}>{t("outfit." + value)}</button>)}
+        {enabledCollections.map(value => <button key={value} type="button" aria-pressed={value === scope}
+          onClick={() => changeScope(value)}>{outfitCollectionLabel(value, settings?.[outfitAliasSettingKey(value)])}</button>)}
       </div>
       {libraries.length > 0 && !failed && <>
         <div className="portrait-chips outfit-categories" role="group" aria-label={t("outfit.allCategories")}>

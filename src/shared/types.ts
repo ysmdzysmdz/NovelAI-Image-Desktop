@@ -2,6 +2,7 @@ import { normalizeMetadataReplay, type MetadataReplay } from "../features/metada
 import { version as packageVersion } from "../../package.json";
 import { fitNAIImageSize } from "../features/generation/nai-dimensions";
 import { normalizePromptRequestOptions, type PromptRequestOptions } from "./prompt-request-options";
+import type { OutfitAliasSettingKey, OutfitButtonVisibilityKey } from "./local-outfit";
 
 // package.json is the single desktop release-version source. Keeping this
 // derived prevents the title bar/about page from showing an old hard-coded
@@ -983,7 +984,7 @@ export interface OutputMigrationNotice {
   id: string; status: "recovered" | "failed"; sourcePaths: string[]; targetPath: string; copiedFiles: number; error?: string;
 }
 
-export interface AppSettings {
+export interface AppSettings extends Partial<Record<OutfitAliasSettingKey, string> & Record<OutfitButtonVisibilityKey, boolean>> {
   standbyBackgroundImage?: string;
   standbyEnabled?: boolean;
   /** Default for the style newline switch in settings saved before it moved to generation parameters. */

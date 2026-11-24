@@ -1,14 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { OUTFIT_COLLECTIONS, type LocalOutfit, type OutfitCollection } from "../../src/shared/local-outfit";
+import { OUTFIT_COLLECTIONS, OUTFIT_MANIFESTS, type LocalOutfit, type OutfitCollection } from "../../src/shared/local-outfit";
 import { toLocalMediaUrl } from "./local-media-protocol";
-
-const manifests: Record<OutfitCollection, string> = {
-  realistic: "costume-zh.json",
-  shisei: "costume-shisei-zh.json",
-  charadb: "costume-anime-zh.json",
-  "gia-anime": "costume-gia-anime-zh.json",
-};
 
 type OutfitRow = {
   id: string; 分类: string; 服装名称: string; 标签: string[]; 关键词: string;
@@ -17,7 +10,7 @@ type OutfitRow = {
 
 export async function loadLocalOutfits(directory: string, collection: OutfitCollection): Promise<LocalOutfit[]> {
   if (!OUTFIT_COLLECTIONS.includes(collection)) throw new Error("Unknown outfit collection");
-  const rows: OutfitRow[] = JSON.parse(await readFile(path.join(directory, "data", manifests[collection]), "utf8"));
+  const rows: OutfitRow[] = JSON.parse(await readFile(path.join(directory, "data", OUTFIT_MANIFESTS[collection]), "utf8"));
   function mediaUrl(relative: string, folder: "thumbs" | "img") {
     const filename = path.posix.basename(relative);
     if (relative !== `${folder}/costumes/${collection}/${filename}` || !/^[\w-]+\.(webp|jpg|png)$/i.test(filename)) {

@@ -23,8 +23,14 @@ if (!process.versions.electron) {
             import React from 'react';
             import {createRoot} from 'react-dom/client';
             import {SettingsModal} from '${base}/src/app/App.tsx';
+            import {LocalOutfitGallery} from '${base}/src/features/local-outfits/LocalOutfitGallery.tsx';
             import {useAppStore} from '${base}/src/app/store.ts';
             window.settingsTest = {store:useAppStore,closed:false};
+            window.settingsTest.mountOutfits = () => {
+              const host = document.body.appendChild(document.createElement('div'));
+              host.hidden = true;
+              createRoot(host).render(<LocalOutfitGallery onClose={()=>{}} />);
+            };
             window.ready = (async () => {
               const settings=await window.naiDesktop.getSettings();
               const account=await window.naiDesktop.accountCached();
@@ -91,6 +97,15 @@ if (!process.versions.electron) {
       event.sender.send('localData:downloaded');
     });
     ipcMain.handle('localGallery:status', () => ({ databaseDirectory: downloadedGallery ? galleryDatabase : null, progress: null }));
+    const outfitsByCollection = {
+      realistic: [['realistic', '共享分类', '保留服饰', []]],
+      shisei: [['shisei', '共享分类', '测试服饰', []], ['shisei-only', '古代分类', '专属服饰', ['古代标签']]],
+      'gia-anime': [['gia-anime', '共享分类', '动画服饰样例', []]],
+    };
+    ipcMain.handle('localOutfits:list', (_event, collection) => (outfitsByCollection[collection] ?? []).map(([id, category, name, tags]) => ({
+      id, category, name, tags, searchText: name,
+      thumbnailUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7J0AAAAASUVORK5CYII=',
+    })));
     ipcMain.handle('localGallery:selectDir', () => {
       settings = { ...settings, localGalleryDir: chosenGalleryDir };
       return chosenGalleryDir;
@@ -221,6 +236,77 @@ if (!process.versions.electron) {
       await waitFor(`document.querySelectorAll('${gallerySection} input')[1].value===${JSON.stringify(chosenGalleryDir)}`);
       await promptButton('下载数据库', gallerySection);
       await waitFor(`document.querySelector('${gallerySection} .local-gallery-status')?.textContent.includes(${JSON.stringify(galleryDatabase)})`);
+      const outfitFiles = ['costume-zh.json', 'costume-shisei-zh.json', 'costume-anime-zh.json', 'costume-gia-anime-zh.json'];
+      const aliasSection = `${gallerySection} .local-outfit-aliases`;
+      const aliasInputs = `Array.from(document.querySelectorAll('${aliasSection} input[type=text]'))`;
+      const visibilitySwitches = `Array.from(document.querySelectorAll('${aliasSection} input[type=checkbox]'))`;
+      const outfitButtons = `Array.from(document.querySelectorAll('.outfit-collections button'))`;
+      const defaultLabels = JSON.stringify(['全部', ...outfitFiles]);
+      const buttonLabels = `JSON.stringify(${outfitButtons}.map(button => button.textContent))`;
+      const outfitCategories = `Array.from(document.querySelectorAll('.outfit-categories button'))`;
+      const categoryLabels = `${outfitCategories}.map(button => button.textContent).join('|')`;
+      const outfitNames = `Array.from(document.querySelectorAll('.outfit-card strong'), card => card.textContent).join('|')`;
+      const allOutfits = `${outfitNames}==='保留服饰|测试服饰|专属服饰|动画服饰样例' && ${categoryLabels}==='全部穿搭 (4)|共享分类 (3)|古代分类 (1)'`;
+      const tagMenu = `document.querySelector('.outfit-panel .select-menu-trigger')`;
+      const tags = `Array.from(document.querySelectorAll('[role=listbox][aria-label="全部单品与颜色标签"] [role=option]'))`;
+      await run('window.settingsTest.mountOutfits()');
+      await waitFor(`${buttonLabels}===${JSON.stringify(defaultLabels)}`);
+      await waitFor(allOutfits);
+      const expectedFields = JSON.stringify(outfitFiles.map(file => [file, file]));
+      if (!await run(`JSON.stringify(${aliasInputs}.map(input => [input.parentElement.querySelector('.toggle-copy').textContent.trim(), input.value]))===${JSON.stringify(expectedFields)}`)) {
+        throw Error('Outfit alias fields do not show the four default filenames');
+      }
+      if (!await run(`${visibilitySwitches}.length===4 && ${visibilitySwitches}.every(input => input.checked)`)) {
+        throw Error('All four outfit filter buttons should be enabled by default');
+      }
+      const editAlias = (index, value) => run(`(() => {
+        const input = ${aliasInputs}[${index}];
+        input.focus();
+        input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      const blurAlias = index => run(`(() => {
+        const input = ${aliasInputs}[${index}];
+        input.blur();
+        input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      })()`);
+      await run(`${outfitButtons}[2].dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+      await waitFor(`${outfitButtons}[2].getAttribute('aria-pressed')==='true'`);
+      await editAlias(1, ' 古代服饰 ');
+      if (await run(`${aliasInputs}[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`)) {
+        throw Error('Enter was not handled by the outfit alias input');
+      }
+      await blurAlias(1);
+      await waitFor(`${outfitButtons}[2].textContent==='古代服饰' && ${outfitButtons}[2].getAttribute('aria-pressed')==='true'`);
+      await editAlias(3, '动画服饰');
+      await blurAlias(3);
+      await waitFor(`${outfitButtons}[2].textContent==='古代服饰' && ${outfitButtons}[4].textContent==='动画服饰'`);
+      await run(`${outfitCategories}.find(button => button.textContent==='古代分类 (1)').click()`);
+      await run(`${tagMenu}.click()`);
+      await waitFor(`${tags}.some(option => option.textContent==='古代标签')`);
+      await run(`${tags}.find(option => option.textContent==='古代标签').click()`);
+      await waitFor(`${outfitNames}==='专属服饰' && ${tagMenu}.textContent==='古代标签'`);
+      await run(`${visibilitySwitches}[1].click()`);
+      await waitFor(`${outfitButtons}.length===4 && ${outfitButtons}[0].getAttribute('aria-pressed')==='true' && !${outfitButtons}.some(button => button.textContent==='古代服饰')`);
+      await waitFor(`${outfitNames}==='保留服饰|动画服饰样例' && ${categoryLabels}==='全部穿搭 (2)|共享分类 (2)' && ${outfitCategories}[0].getAttribute('aria-pressed')==='true' && ${tagMenu}.textContent==='全部单品与颜色标签'`);
+      await run(`${visibilitySwitches}[3].click()`);
+      await waitFor(`${buttonLabels}===${JSON.stringify(JSON.stringify(['全部', outfitFiles[0], outfitFiles[2]]))}`);
+      await waitFor(`${outfitNames}==='保留服饰' && ${categoryLabels}==='全部穿搭 (1)|共享分类 (1)'`);
+      await selectTab('prompt');
+      await selectTab('storage');
+      await waitFor(`${aliasInputs}[1].value==='古代服饰' && ${aliasInputs}[3].value==='动画服饰'`);
+      if (!await run(`JSON.stringify(${visibilitySwitches}.map(input => input.checked))==='[true,false,true,false]'`)) {
+        throw Error('Outfit filter button visibility did not persist in settings');
+      }
+      await run(`${visibilitySwitches}[1].click()`);
+      await waitFor(`${outfitButtons}[2].textContent==='古代服饰' && ${outfitButtons}[0].getAttribute('aria-pressed')==='true'`);
+      await run(`${visibilitySwitches}[3].click()`);
+      await waitFor(`${outfitButtons}[4]?.textContent==='动画服饰'`);
+      await waitFor(allOutfits);
+      await editAlias(1, '');
+      await blurAlias(1);
+      await waitFor(`${aliasInputs}[1].value==='costume-shisei-zh.json' && ${outfitButtons}[2].textContent==='costume-shisei-zh.json'`);
       await run(`document.querySelectorAll('${promptSection} .settings-directory-group')[1].querySelector('button').click()`);
       await waitFor(`document.querySelectorAll('${promptSection} input')[1].value===${JSON.stringify(chosenPromptDir)}`);
       await promptButton('下载');

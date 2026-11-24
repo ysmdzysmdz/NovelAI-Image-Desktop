@@ -297,6 +297,9 @@
 .settings-log-group,
 .settings-image-options,
 .settings-tag-library { display: grid; gap: 12px; }
+.settings-grid-modal .local-outfit-aliases .settings-directory-group { gap: 4px; }
+.settings-grid-modal .local-outfit-aliases .toggle-card { min-height: 28px; padding: 0; }
+.settings-grid-modal .local-outfit-aliases .toggle-copy strong { overflow-wrap: anywhere; }
 .settings-grid-modal .storage-directory-description { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.65; }
 .settings-field-error { margin: 0; color: var(--danger); overflow-wrap: anywhere; }
 .local-gallery-status { overflow-wrap: anywhere; }
