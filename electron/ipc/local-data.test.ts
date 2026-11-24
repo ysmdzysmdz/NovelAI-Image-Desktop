@@ -85,10 +85,9 @@ describe("local CSV editor", () => {
       const original = [["high", "100"], ["tie_a", "20"], ["tie_b", "20"], ["low", "9"]].map(row => [...row, "", "", ""]);
       await writeFile(target, serializeLocalCsv([headers, ...original]));
       for (const [tag, count] of [["middle", "50"], ["first", "200"], ["tie_new", "20"], ["last", "1"], ["blank", ""], ["zero", "0"]]) {
-        const before = await readFile(target, "utf8");
         const snapshot = await service.list({ source, query: "", page: 0 });
         await service.update({ source, operation: "create", values: [tag, count, "", "", ""], revision: snapshot.revision });
-        expect(await readFile(target + ".bak", "utf8")).toBe(before);
+        await expect(readFile(target + ".bak")).rejects.toMatchObject({ code: "ENOENT" });
       }
       const rows = parseLocalCsv(await readFile(target, "utf8"));
       expect(rows[0]).toEqual(headers);
@@ -112,14 +111,22 @@ describe("local CSV editor", () => {
     expect(() => parseLocalCsv('tag,notes\nx,"open')).toThrow();
     expect(() => parseLocalCsv('tag,notes\nx')).toThrow();
   });
-  it("reads every actual bundled CSV without dropping columns", async () => {
+  it("keeps every column when reading the selected CSVs", async () => {
+    const { service, directory } = await fixture();
+    const variants = {
+      artist: [["tag", "aliases", "notes"], ["sample_artist", "画师", ""]],
+      general: [["tag", "category_l1", "category_l2"], ["sample_tag", "外观", ""]],
+      character: [["tag", "series", "looks", "outfit"], ["sample_character", "作品", "发型", ""]],
+    };
     for (const source of INSPIRATION_SOURCES) {
-      const rows = parseLocalCsv(await readFile(`resources/inspiration/${source}-done.csv`, "utf8"));
-      expect(rows.length).toBeGreaterThan(100);
-      expect(parseLocalCsv(serializeLocalCsv(rows))).toEqual(rows);
+      const [headers, values] = variants[source];
+      await writeFile(path.join(directory, `${source}-done.csv`), serializeLocalCsv([headers, values]));
+      expect(await service.list({ source, query: "", page: 0 })).toMatchObject({
+        headers, rows: [{ index: 0, values }],
+      });
     }
   });
-  it("paginates and edits the original row index after filtering; preserves other rows and backups", async () => {
+  it("paginates and edits the original row index after filtering and preserves other rows", async () => {
     const { service, directory } = await fixture();
     const target = path.join(directory, "artist-done.csv");
     const before = await readFile(target, "utf8");
@@ -128,7 +135,7 @@ describe("local CSV editor", () => {
     const filtered = await service.list({ source: "artist", query: "tag_104", page: 0 });
     expect(filtered.rows[0].index).toBe(104);
     await service.update({ source: "artist", index: 104, values: ["new_artist", " alias ", '中文, "描述"\n下一行'], revision: filtered.revision });
-    expect(await readFile(target + ".bak", "utf8")).toBe(before);
+    await expect(readFile(target + ".bak")).rejects.toMatchObject({ code: "ENOENT" });
     const after = parseLocalCsv(await readFile(target, "utf8"));
     expect(after.slice(0, 105)).toEqual(parseLocalCsv(before).slice(0, 105));
     expect(after[105][1]).toBe(" alias ");
@@ -146,17 +153,20 @@ describe("local CSV editor", () => {
     await expect(service.list({ source: "../other" as "artist", query: "", page: 0 })).rejects.toThrow();
     expect(parseLocalCsv(await readFile(path.join(directory, "general-done.csv"), "utf8"))[1][0]).toBe("tag_0");
   });
-  it("initializes writable copies once and keeps edits on subsequent startup", async () => {
+  it("uses the selected directory as-is and keeps edits on subsequent startup", async () => {
     const { directory } = await fixture();
     const service = new LocalDataService(path.join(directory, "user-data"));
-    await service.initialize(directory);
+    await service.initialize();
+    expect(service.availableSources()).toEqual([]);
+    const csv = await readFile(path.join(directory, "character-done.csv"), "utf8");
+    await writeFile(path.join(service.directory, "character-done.csv"), csv);
     const page = await service.list({ source: "character", query: "", page: 0 });
     await service.update({ source: "character", index: 0, values: ["custom_character", "", ""], revision: page.revision });
-    await service.initialize(directory);
+    await service.initialize();
     expect((await service.list({ source: "character", query: "custom_character", page: 0 })).total).toBe(1);
     expect(parseLocalCsv(await readFile(path.join(directory, "character-done.csv"), "utf8"))[1][0]).toBe("tag_0");
   });
-  it("creates and deletes rows in every CSV with backups and refreshed search results", async () => {
+  it("creates and deletes rows in every CSV with refreshed search results", async () => {
     const { service, directory } = await fixture();
     for (const source of INSPIRATION_SOURCES) {
       const target = path.join(directory, `${source}-done.csv`);
@@ -164,7 +174,7 @@ describe("local CSV editor", () => {
       const initial = await service.list({ source, query: "", page: 0 });
       const values = ["custom_new_tag", "中文别名", '带逗号, 和"引号"\n下一行'];
       await service.update({ source, operation: "create", values, revision: initial.revision });
-      expect(await readFile(target + ".bak", "utf8")).toBe(before);
+      await expect(readFile(target + ".bak")).rejects.toMatchObject({ code: "ENOENT" });
       const added = await service.list({ source, query: "custom_new_tag", page: 0 });
       expect(added.rows).toEqual([{ index: 105, values }]);
       expect((await loadInspirationCatalog(directory)).search({ sources: [source], query: "custom_new_tag" }).groups[0].total).toBe(1);
@@ -175,7 +185,7 @@ describe("local CSV editor", () => {
       await expect(service.update({ source, operation: "delete", index: 999, revision: added.revision })).rejects.toThrow();
       expect(await readFile(target, "utf8")).toBe(afterCreate);
       await service.update({ source, operation: "delete", index: added.rows[0].index, revision: added.revision });
-      expect(await readFile(target + ".bak", "utf8")).toBe(afterCreate);
+      await expect(readFile(target + ".bak")).rejects.toMatchObject({ code: "ENOENT" });
       expect(await readFile(target, "utf8")).toBe(before);
       expect((await loadInspirationCatalog(directory)).search({ sources: [source], query: "custom_new_tag" }).groups).toEqual([]);
     }
@@ -255,7 +265,7 @@ describe("local CSV editor", () => {
     const csv = serializeLocalCsv([["tag", "category_l1", "category_l2"], ["a", "新名称", "子类"]]);
     await writeFile(path.join(directory, "general-categories.pending.json"), JSON.stringify({ csv, categories: JSON.stringify([{ name: "新名称", children: ["子类", "空子类"] }]) }));
     const service = new LocalDataService(directory);
-    await service.initialize(directory);
+    await service.initialize();
     const data = await service.list({ source: "general", query: "", page: 0 });
     expect(data.rows[0].values).toEqual(["a", "新名称", "子类"]);
     expect(data.categories?.[0].children).toContainEqual({ name: "空子类", count: 0 });
@@ -292,9 +302,9 @@ describe("local CSV editor", () => {
     const restarted = new LocalDataService(directory);
     expect((await restarted.list({ source: "character", query: "no-match", page: 0 })).seriesDetails).toContainEqual({ name: "New Series", count: 0 });
     await expect(service.updateSeries({ operation: "delete", name: "New Series", revision: initial.revision })).rejects.toThrow("已被修改");
-    const beforeRename = await readFile(target, "utf8");
     await mutate({ operation: "rename", name: "Original", newName: "Renamed" });
-    expect(await readFile(target + ".bak", "utf8")).toBe(beforeRename);
+    await expect(readFile(target + ".bak")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(path.join(directory, "character-series.json.bak"))).rejects.toMatchObject({ code: "ENOENT" });
     expect(parseLocalCsv(await readFile(target, "utf8")).slice(1)).toEqual([["a", "Renamed", "keep"], ["b", "Renamed", "keep"], ["c", "Other", "keep"]]);
     expect((await loadInspirationCatalog(directory)).search({ query: "Renamed", sources: ["character"] }).groups[0].total).toBe(2);
     let snapshot = await list();
@@ -313,7 +323,7 @@ describe("local CSV editor", () => {
     const csv = serializeLocalCsv([["tag", "series"], ["a", "Recovered"]]);
     await writeFile(path.join(directory, "character-series.pending.json"), JSON.stringify({ csv, categories: JSON.stringify([{ name: "Recovered", children: [] }, { name: "Empty", children: [] }]) }));
     const service = new LocalDataService(directory);
-    await service.initialize(directory);
+    await service.initialize();
     const data = await service.list({ source: "character", query: "", page: 0 });
     expect(data.rows[0].values).toEqual(["a", "Recovered"]);
     expect(data.seriesDetails).toContainEqual({ name: "Empty", count: 0 });

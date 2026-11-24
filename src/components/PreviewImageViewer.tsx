@@ -5,7 +5,12 @@ import {desktopUiText} from '../shared/i18n';
 import {zoomImageAt,type ImageView} from '../shared/images/image-zoom';
 import type {AppLanguage} from '../shared/types';
 export type PreviewImage={src:string;alt:string};
-export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigation=true,onBackgroundClick,fitToWindow=false,language:previewLanguage}:{images:PreviewImage[];index:number;onIndex:(index:number)=>void;renderImage?:ReactNode;showNavigation?:boolean;onBackgroundClick?:()=>void;fitToWindow?:boolean;language?:AppLanguage}) {
+function imageAnchor(frame: HTMLElement, clientX: number, clientY: number) {
+ const rect = frame.getBoundingClientRect();
+ const matrix = new DOMMatrix(getComputedStyle(frame).transform);
+ return {x:clientX-rect.left+matrix.e, y:clientY-rect.top+matrix.f};
+}
+export function PreviewImageViewer({images,index,onIndex,renderImage,onImageLoad,onImageError,showNavigation=true,onBackgroundClick,fitToWindow=false,clickToZoom=false,language:previewLanguage}:{images:PreviewImage[];index:number;onIndex:(index:number)=>void;renderImage?:ReactNode;onImageLoad?:(image:HTMLImageElement)=>void;onImageError?:()=>void;showNavigation?:boolean;onBackgroundClick?:()=>void;fitToWindow?:boolean;clickToZoom?:boolean;language?:AppLanguage}) {
  const storedLanguage=useAppStore(s=>s.settings?.language),language=previewLanguage??storedLanguage;
  const navigationLabels:Record<string,string[]>={'zh-CN':['上一页','下一页'],'zh-TW':['上一頁','下一頁'],'ja-JP':['前へ','次へ'],'ko-KR':['이전','다음']};
  const navigationText=navigationLabels[String(language)]??['Previous','Next'];
@@ -27,14 +32,9 @@ export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigat
    if(event.deltaY===0)return;
    const frame=transform.current??img.current;
    if(!frame)return;
-   const rect=frame.getBoundingClientRect();
-   const matrix=new DOMMatrix(getComputedStyle(frame).transform);
    // Recover the fitted top-left from the rendered translation. Both reads
    // describe the same DOM frame, including fractional pixels at Windows DPI.
-   const anchor={
-    x:event.clientX-rect.left+matrix.e,
-    y:event.clientY-rect.top+matrix.f,
-   };
+   const anchor=imageAnchor(frame,event.clientX,event.clientY);
    setView(view=>zoomImageAt(view,anchor,event.deltaY<0?1.16:1/1.16));
   };
   // Match the main viewer: a non-passive listener can cancel native scrolling.
@@ -69,9 +69,18 @@ export function PreviewImageViewer({images,index,onIndex,renderImage,showNavigat
   {showNavigation&&<div className="image-preview-navigation"><Button disabled={index<=0} onClick={()=>move(-1)}>{navigationText[0]}</Button><span>{index+1} / {images.length}</span><Button disabled={index+1>=images.length} onClick={()=>move(1)}>{navigationText[1]}</Button></div>}
   <div className="image-preview-zoom"><Button aria-label={zoomText[0]} disabled={scale<=1} onClick={()=>zoom(1/1.25)}>−</Button><span>{Math.round(scale*100)}%</span><Button aria-label={zoomText[1]} disabled={scale>=8} onClick={()=>zoom(1.25)}>+</Button>{!fitToWindow&&<Button onClick={reset}>{desktopUiText(language,'viewer.reset')}</Button>}</div>
  </div>
- <div ref={stage} className="image-preview-stage" style={{cursor:scale>1?'grab':'default'}} onPointerDown={e=>{
+ <div ref={stage} className="image-preview-stage" style={{cursor:scale>1?'grab':'default'}} onClick={e=>{
+  if(!clickToZoom||moved.current||e.button!==0)return;
+  const frame=transform.current??img.current;
+  if(!frame)return;
+  const bounds=frame.getBoundingClientRect();
+  if(e.clientX<bounds.left||e.clientX>bounds.right||e.clientY<bounds.top||e.clientY>bounds.bottom)return;
+  e.stopPropagation();
+  const anchor=imageAnchor(frame,e.clientX,e.clientY);
+  setView(view=>zoomImageAt(view,anchor,view.zoom>1?1/view.zoom:2));
+ }} onPointerDown={e=>{
   moved.current=false;root.current?.focus({preventScroll:true});if(scale<=1||e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,px:pan.x,py:pan.y};
  }} onPointerMove={e=>{if(!drag.current)return;const d=drag.current; if(Math.abs(e.clientX-d.x)+Math.abs(e.clientY-d.y)>4)moved.current=true; const nextPan={x:d.px+e.clientX-d.x,y:d.py+e.clientY-d.y};setView(view=>({...view,pan:clampPan(nextPan,view.zoom)}));}} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
- {renderImage?<div ref={transform} className="image-preview-transform" style={{transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}} onDragStart={e=>e.preventDefault()}>{renderImage}</div>:image&&<img ref={img} src={image.src} alt={image.alt} draggable={false} onLoad={event=>{const image=event.currentTarget;if(image.naturalHeight)setAspectRatio(image.naturalWidth/image.naturalHeight);}} style={{width:fitToWindow?`min(100vw, ${100*aspectRatio}dvh)`:undefined,transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}}/>}
+ {renderImage?<div ref={transform} className="image-preview-transform" style={{transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}} onDragStart={e=>e.preventDefault()}>{renderImage}</div>:image&&<img ref={img} src={image.src} alt={image.alt} draggable={false} onError={onImageError} onLoad={event=>{const image=event.currentTarget;if(image.naturalHeight)setAspectRatio(image.naturalWidth/image.naturalHeight);onImageLoad?.(image);}} style={{cursor:clickToZoom?(scale>1?'zoom-out':'zoom-in'):undefined,width:fitToWindow?`min(100vw, ${100*aspectRatio}dvh)`:undefined,transform:`translate(${pan.x}px,${pan.y}px) scale(${scale})`}}/>}
  </div></div>;
 }

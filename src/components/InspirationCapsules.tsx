@@ -9,6 +9,7 @@ import { Icon } from "./icons";
 import { InspirationEditMenu } from "./InspirationEditMenu";
 import { SelectMenu } from "./ui";
 import type { LocalDataCategory, LocalDataFilterCounts } from "../shared/local-data";
+import { useInspirationDatabaseVersion } from "../features/local-data/useInspirationDatabaseVersion";
 
 const EMPTY_FILTER = "\0empty";
 const searchFilter = (value: string) => value === EMPTY_FILTER ? null : value || undefined;
@@ -17,6 +18,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (active) searchRef.current?.focus(); }, [active]);
   const settings = useAppStore(state => state.settings);
+  const databaseVersion = useInspirationDatabaseVersion();
   const language = settings?.language;
   const external = externalPromptSources(settings);
   const externalKey = JSON.stringify(external);
@@ -70,7 +72,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
       setPages({}); setFiltersStatus("ready");
     }).catch(() => { if (!cancelled) setFiltersStatus("error"); });
     return () => { cancelled = true; };
-  }, [active, attempt, settings?.localDataDir]);
+  }, [active, attempt, settings?.localDataDir, databaseVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +85,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
       }).catch(() => { if (!cancelled) setStatus("error"); });
     }, 180);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [query, isComposing, sources, pages, attempt, categoryL1, categoryL2, series, hasFilter, active, settings?.localDataDir]);
+  }, [query, isComposing, sources, pages, attempt, categoryL1, categoryL2, series, hasFilter, active, settings?.localDataDir, databaseVersion]);
 
   useEffect(() => {
     let cancelled = false;

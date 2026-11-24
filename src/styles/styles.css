@@ -13164,12 +13164,14 @@ details > summary:hover > svg { color: var(--accent); }
 .translation-preview-images, .translation-preview-images > .preview-with-strip { width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .translation-preview-overlay { position: absolute; inset: 0; z-index: var(--z-raised); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; background: var(--bg-panel); }
 .translation-preview-overlay[hidden] { display: none; }
-.translation-action-rail { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); }
+.translation-action-rail { display: flex; flex-direction: column; align-items: center; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 8px 4px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); }
+.translation-action-rail > button { flex: none; }
+.translation-toggle:disabled { opacity: .5; cursor: default; }
 .translation-action-divider { align-self: stretch; flex-shrink: 0; height: 1px; margin: 8px 2px; background: var(--border); }
 .translation-toggle { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 38px; padding: 9px 4px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); cursor: pointer; }
 .translation-toggle .ui-icon { font-size: 22px; }
 .translation-toggle span { writing-mode: vertical-rl; font-size: 12px; }
-.translation-toggle:hover, .translation-toggle[aria-expanded="true"] { background: var(--bg-hover); color: var(--accent); border-color: var(--border); }
+.translation-toggle:hover:not(:disabled), .translation-toggle[aria-expanded="true"] { background: var(--bg-hover); color: var(--accent); border-color: var(--border); }
 .translation-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .translation-panel { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .translation-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; color: var(--text-secondary); font-size: 12px; }
@@ -14081,6 +14083,82 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .generation-log-status.failure { background: #b3434320; color: #a33636; }
 .generation-log-table td.generation-log-empty { position: static; padding: 36px 24px; text-align: center; color: var(--text-secondary); }
 .inspiration-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--text-primary); }
+.portrait-filters { display: grid; gap: 10px; padding: 6px 12px 12px; border-bottom: 1px solid var(--border); }
+.portrait-chips, .portrait-search, .portrait-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.portrait-chips button, .portrait-badges > span, .outfit-category {
+  padding: 4px 9px; border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--bg-panel); color: var(--text-secondary); font: inherit; font-size: 12px;
+}
+.portrait-chips button { cursor: pointer; }
+.portrait-chips button:hover, .portrait-chips button[aria-pressed="true"] { border-color: var(--accent); color: var(--text-primary); background: var(--bg-hover); }
+.portrait-chips button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.portrait-search > label { flex: 2 1 200px; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-secondary); }
+.portrait-search input { flex: 1; min-width: 0; height: 36px; padding: 0; border: none; background: transparent; color: var(--text-primary); font: inherit; }
+.portrait-search input:focus { outline: none; }
+.portrait-search > label:focus-within, .portrait-card:focus-visible, .portrait-chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.portrait-search > .select-menu-trigger { flex: 1 1 170px; width: auto; min-width: 0; min-height: 38px; }
+.portrait-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; }
+.portrait-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr)); gap: 10px; }
+.portrait-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 6px; border: 1px solid var(--border);
+  border-radius: var(--radius-lg); background: var(--bg-panel); color: var(--text-primary); text-align: start; cursor: pointer;
+}
+.portrait-card:hover { border-color: var(--accent); background: var(--bg-hover); }
+.portrait-card strong { padding: 0 4px 5px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.portrait-thumb { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; border-radius: var(--radius-md); background: var(--bg-soft); }
+.portrait-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.portrait-badges { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.portrait-badges > span, .outfit-category { padding: 2px 6px; font-size: 11px; font-weight: 600; line-height: 1.4; }
+.portrait-badges > span:first-child { background: var(--text-primary); color: var(--bg-panel); border-color: transparent; }
+.portrait-thumb .portrait-badges { position: absolute; inset: 6px 6px auto; justify-content: space-between; }
+.portrait-status, .portrait-pages { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px; color: var(--text-secondary); font-size: 13px; }
+.portrait-pages { padding: 6px 12px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.portrait-pages .btn { min-height: 30px; padding: 4px 10px; }
+.portrait-dialog {
+  width: min(960px, 94vw); max-width: 94vw; padding: 0; overflow: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg-panel); color: var(--text-primary); box-shadow: var(--shadow-lg);
+}
+.portrait-dialog::backdrop { background: #0009; }
+.portrait-detail { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(210px, 1fr); }
+.portrait-detail .image-preview-viewer { display: flex; flex-direction: column-reverse; width: 100%; min-width: 0; height: min(78dvh, 720px); padding: 12px; background: var(--bg-soft); }
+.portrait-detail .image-preview-controls { flex: none; margin: 8px auto 0; }
+.portrait-detail .image-preview-stage { flex: 1; min-height: 0; }
+.portrait-detail-info { padding: 16px; border-inline-start: 1px solid var(--border); overflow-wrap: anywhere; }
+.portrait-detail-info header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.portrait-detail-info header button { padding: 6px; }
+.portrait-detail-info h2 { margin: 16px 0; font-size: 18px; }
+.portrait-detail-info dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; font-size: 13px; }
+.portrait-detail-info dt { color: var(--text-secondary); }
+.portrait-detail-info dd { margin: 0; user-select: text; }
+.pose-card .portrait-thumb { aspect-ratio: 3 / 4; background: #fff; }
+.outfit-card .portrait-thumb { aspect-ratio: 2 / 3; }
+.outfit-card .portrait-thumb img { object-fit: contain; }
+.outfit-categories { max-height: min(24vh, 200px); overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.outfit-category { position: absolute; top: 6px; right: 6px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outfit-info { max-height: min(78dvh, 720px); overflow-y: auto; }
+.outfit-info h3 { margin: 0; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.outfit-angles { margin-bottom: 16px; }
+.outfit-angles button:disabled { opacity: .45; cursor: default; }
+.outfit-tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 16px; padding: 0; list-style: none; }
+.outfit-tags li { padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-input); font-size: 12px; }
+.outfit-prompt-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.outfit-prompt-heading button { padding: 4px 7px; font-size: 12px; }
+.outfit-prompt { margin: 6px 0 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-input); white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 ui-monospace, monospace; user-select: text; }
+.pose-card .portrait-thumb img { object-fit: contain; }
+.pose-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-top: auto; padding: 0 4px 6px; color: var(--text-secondary); font-size: 11px; }
+.pose-modes { margin-inline-start: auto; }
+.pose-dialog .pose-modes button { padding: 3px 7px; }
+.pose-dialog .portrait-detail-info > p { color: var(--text-secondary); font-size: 12px; margin: 14px 0 6px; }
+.pose-angles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.pose-angles button { min-width: 0; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+.pose-angles button[aria-pressed="true"], .pose-angles button:hover { border-color: var(--accent); color: var(--text-primary); background: var(--bg-hover); }
+.pose-angles button:focus-visible { outline: 2px solid var(--accent); }
+.pose-angles img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: var(--radius-sm); margin-bottom: 3px; }
+@media (max-width: 640px) {
+  .portrait-detail { grid-template-columns: minmax(0, 1fr); }
+  .portrait-detail .image-preview-viewer { height: 52dvh; }
+  .portrait-detail-info { padding: 10px 14px; border-inline-start: 0; border-top: 1px solid var(--border); }
+}
 .inspiration-search-controls { flex: 0 0 auto; padding: 10px 16px 14px; border-bottom: 1px solid var(--border); }
 .inspiration-search-controls > input { width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); }
 .inspiration-search-controls > input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

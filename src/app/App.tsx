@@ -12,6 +12,9 @@ import { TypographySettings } from "../features/settings/TypographySettings";
 import { ImageOrientationControl } from "../features/generation/ImageOrientationControl";
 import { IMAGE_SIZE_PRESETS } from "../features/generation/image-orientation";
 import { PresetImageDirectorySettings } from "../features/settings/PresetImageDirectorySettings";
+import { ImageToTextPromptSettings } from "../features/settings/ImageToTextPromptSettings";
+import { LocalGallerySettings } from "../features/settings/LocalGallerySettings";
+import { InspirationDatabaseSettings } from "../features/settings/InspirationDatabaseSettings";
 import { SettingsNavigation, SettingsPageHeader, SettingsSection, settingsSectionFromQuery, type SettingsSectionId } from "../features/settings/SettingsLayout";
 import { settingsLayoutText } from "../features/settings/settings-layout-text";
 import { applyTypography } from "../features/settings/appearance";
@@ -3210,10 +3213,6 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
     try { await window.naiDesktop.selectOutputDir(); await refreshSettings(); }
     catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
   };
-  const selectLocalDataDir = async () => {
-    try { if (await window.naiDesktop.selectLocalDataDir()) await refreshSettings(); }
-    catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
-  };
   const selectGalleryDir = async () => {
     try { await window.naiDesktop.selectOnlineGalleryDownloadDir(); await refreshSettings(); }
     catch (error) { useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)); }
@@ -3351,6 +3350,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                       {([
                         ["proxyForNai", t("settings.proxyForNai")],
                         ["proxyForTranslate", t("settings.proxyForTranslate")],
+                        ["proxyForGitHubDownloads", t("settings.proxyForGitHubDownloads")],
                       ] as [keyof AppSettings, string][]).map(([key, label]) => (
                         <label className="checkbox-line" key={key}>
                           <input
@@ -3369,7 +3369,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
               {section === "storage" && (
                 <div className="settings-form">
                   <SettingsSection number={1} title={layoutText.groups.images}>
-                    <div className="settings-span-12 settings-directory-group">
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
                       <label className="field">
                         <span>{t("settings.outputDir")}</span>
                         <StorageDirectoryInput settingKey="outputDir" value={settings.outputDir ?? ""} />
@@ -3383,13 +3383,13 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                         </Button>
                       </div>
                     </div>
-                    <div className="settings-span-12 settings-directory-group">
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
                       <PresetImageDirectorySettings settings={settings} gallery />
                     </div>
-                    <div className="settings-span-12 settings-directory-group">
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
                       <PresetImageDirectorySettings settings={settings} />
                     </div>
-                    <div className="settings-span-12 settings-directory-group">
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
                       <label className="field">
                         <span>{wallpaperText(language).directory}</span>
                         <StorageDirectoryInput settingKey="wallpaperDir" value={settings.wallpaperDir} />
@@ -3402,7 +3402,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                       </div>
                       <p className="storage-directory-description">{wallpaperText(language).description}</p>
                     </div>
-                    <div className="settings-span-12 settings-directory-group">
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
                       <label className="field">
                         <span>{t("settings.galleryDownloadDir")}</span>
                         <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />
@@ -3416,28 +3416,37 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                         </Button>
                       </div>
                     </div>
-                    <div className="settings-span-12">
+                    <div className="settings-span-12 settings-image-options settings-storage-group">
                       <Toggle
                         checked={settings.keepImageMetadata ?? true}
                         onChange={(v) => void update("keepImageMetadata", v)}
                         label={t("settings.keepMetadata")}
                         description={t("settings.keepMetadataDesc")}
                       />
+                      <label className="field">
+                        <span>{t("settings.imageNameTemplate")}</span>
+                        <SettingsTextInput
+                          settingKey="imageNameTemplate"
+                          value={settings.imageNameTemplate}
+                          placeholder="{date}_{seq}_{model}"
+                        />
+                        <small className="settings-hint">
+                          {f("settings.imageNameHint", { placeholders: t("settings.imageNamePlaceholders") })}
+                        </small>
+                      </label>
                     </div>
-                    <label className="field settings-span-12">
-                      <span>{t("settings.imageNameTemplate")}</span>
-                      <SettingsTextInput
-                        settingKey="imageNameTemplate"
-                        value={settings.imageNameTemplate}
-                        placeholder="{date}_{seq}_{model}"
-                      />
-                      <small className="settings-hint">
-                        {f("settings.imageNameHint", { placeholders: t("settings.imageNamePlaceholders") })}
-                      </small>
-                    </label>
                   </SettingsSection>
-                  <SettingsSection number={2} title={layoutText.groups.cache}>
-                    <div className="info-card settings-span-6 settings-cache-group">
+                  <SettingsSection number={2} title={t("inspiration.databaseTitle")}>
+                    <InspirationDatabaseSettings settings={settings} />
+                  </SettingsSection>
+                  <SettingsSection number={3} title={t("localGallery.title")}>
+                    <LocalGallerySettings settings={settings} />
+                  </SettingsSection>
+                  <SettingsSection number={4} title={t("settings.imageToTextPrompts")}>
+                    <ImageToTextPromptSettings settings={settings} />
+                  </SettingsSection>
+                  <SettingsSection number={5} title={layoutText.groups.cache}>
+                    <div className="info-card settings-span-6 settings-cache-group settings-storage-group">
                       <strong>{t("settings.aitagCacheTitle")}</strong>
                       <span>{t("settings.aitagCacheDesc")}</span>
                       <span>{f("settings.aitagCacheSize", { files: aitagCacheStats.files, size: cacheSize })}</span>
@@ -3458,7 +3467,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                         </Button>
                       </div>
                     </div>
-                    <div className="settings-span-6 settings-log-group">
+                    <div className="settings-span-6 settings-log-group settings-storage-group">
                       <LogSettingsSection
                         logDir={settings.logDir ?? ""}
                         loggingEnabled={settings.loggingEnabled ?? true}
@@ -3604,21 +3613,6 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
               {section === "prompt" && (
                 <div className="settings-form">
                   <SettingsSection number={1} title={layoutText.groups.behavior}>
-                    <div className="settings-span-12 settings-directory-group">
-                      <label className="field">
-                        <span>{t("settings.localDataDir")}</span>
-                        <StorageDirectoryInput key={settings.localDataDir} settingKey="localDataDir" value={settings.localDataDir} />
-                      </label>
-                      <div className="row-actions">
-                        <Button onClick={selectLocalDataDir}>
-                          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
-                        </Button>
-                        <Button onClick={() => window.naiDesktop.openInExplorer(settings.localDataDir)}>
-                          <IconText icon="↗">{t("settings.openLocalDataDir")}</IconText>
-                        </Button>
-                      </div>
-                      <p className="storage-directory-description">{t("settings.localDataDirDesc")}</p>
-                    </div>
                     <div className="toggle-list settings-span-12">
                       {INSPIRATION_SOURCES.map(source => <Toggle key={source}
                         checked={promptDataSources(settings.promptDataSources).includes(source)}

@@ -1,3 +1,4 @@
+export const DEFAULT_INSPIRATION_REPOSITORY = "https://github.com/ysmdzysmdz/inspiration.git";
 export const INSPIRATION_SOURCES = ["artist", "general", "character"] as const;
 export type InspirationSource = typeof INSPIRATION_SOURCES[number];
 export interface InspirationEntry {

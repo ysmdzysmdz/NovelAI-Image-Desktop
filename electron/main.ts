@@ -3,6 +3,8 @@ import { attachStandbyWindow } from "./ipc/standby-window";
 import { getStandbyBackground, selectStandbyBackground } from "./ipc/standby";
 import { recoverLegacyCredentials } from "./ipc/credential-recovery";
 import { registerLocalDataIpc } from "./ipc/local-data-ipc";
+import { registerImageToTextPromptIpc } from "./ipc/image-to-text-prompts";
+import { registerLocalGalleryIpc } from "./ipc/local-gallery";
 import { listSystemFonts } from "./ipc/system-fonts";
 import { createTranslationProxySync, TRANSLATION_PARTITION } from "./ipc/translation-session-proxy";
 import { isTranslationNavigation } from "./ipc/translation-navigation";
@@ -545,11 +547,8 @@ function createWindow() {
 }
 
 function registerIpc() {
-  // Editable copies survive updates and work in read-only installation directories.
-  const inspirationDirectory = app.isPackaged
-    ? path.join(process.resourcesPath, "inspiration")
-    : path.join(app.getAppPath(), "resources", "inspiration");
-  const localData = registerLocalDataIpc(inspirationDirectory);
+  const localData = registerLocalDataIpc();
+  registerLocalGalleryIpc();
   registerPresetImagePreview({
     getParent: () => mainWindow,
     getLanguage: () => getSettings().language,
@@ -809,6 +808,7 @@ function registerIpc() {
   ipcMain.handle("wallpaper:selectDir", () => selectWallpaperDir());
   ipcMain.handle("wallpaper:openDir", () => openWallpaperDir());
   registerPresetGallery();
+  registerImageToTextPromptIpc();
   ipcMain.handle("stylePreset:selectDir", (_event, copyExisting?: boolean) => selectPresetImageDir(copyExisting));
   ipcMain.handle("stylePreset:resetDir", (_event, copyExisting?: boolean) => resetPresetImageDir(copyExisting));
   ipcMain.handle("stylePreset:setDir", (_event, directory: string, copyExisting: boolean) => setPresetImageDir(directory, copyExisting));

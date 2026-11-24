@@ -5,11 +5,47 @@ import type { AitagSearchRequest } from "../src/features/tags/aitag";
 const imageSaves = createImageSaveTracker();
 
 contextBridge.exposeInMainWorld("naiDesktop", {
+  listLocalPortraits: () => ipcRenderer.invoke("localPortraits:list"),
+  listLocalPoses: () => ipcRenderer.invoke("localPoses:list"),
+  listLocalOutfits: (collection: import("../src/shared/local-outfit").OutfitCollection) => ipcRenderer.invoke("localOutfits:list", collection),
+  getLocalGalleryStatus: () => ipcRenderer.invoke("localGallery:status"),
+  selectLocalGalleryDir: () => ipcRenderer.invoke("localGallery:selectDir"),
+  resetLocalGalleryDir: () => ipcRenderer.invoke("localGallery:resetDir"),
+  openLocalGalleryDir: () => ipcRenderer.invoke("localGallery:openDir"),
+  downloadLocalGallery: (directory: string, repository: string) => ipcRenderer.invoke("localGallery:download", directory, repository),
+  onLocalGalleryProgress: (callback: (progress: import("../src/shared/local-gallery").LocalGalleryProgress | null) => void) => {
+    const listener = (_event: unknown, progress: import("../src/shared/local-gallery").LocalGalleryProgress | null) => callback(progress);
+    ipcRenderer.on("localGallery:progress", listener);
+    return () => ipcRenderer.removeListener("localGallery:progress", listener);
+  },
+  onLocalGalleryInstalled: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("localGallery:installed", listener);
+    return () => ipcRenderer.removeListener("localGallery:installed", listener);
+  },
   updateLocalSeries: (request: import("../src/shared/local-data").LocalSeriesUpdate) => ipcRenderer.invoke("localData:series", request),
   updateLocalCategory: (request: import("../src/shared/local-data").LocalCategoryUpdate) => ipcRenderer.invoke("localData:category", request),
   listLocalData: (request: import("../src/shared/local-data").LocalDataQuery) => ipcRenderer.invoke("localData:list", request),
   updateLocalData: (request: import("../src/shared/local-data").LocalDataUpdate) => ipcRenderer.invoke("localData:update", request),
   selectLocalDataDir: () => ipcRenderer.invoke("localData:selectDirectory"),
+  resetLocalDataDir: () => ipcRenderer.invoke("localData:resetDirectory"),
+  openLocalDataDir: () => ipcRenderer.invoke("localData:openDirectory"),
+  listLocalInspirationSources: () => ipcRenderer.invoke("localData:availableSources"),
+  downloadInspirationDatabase: (folder: string, repository: string) => ipcRenderer.invoke("localData:download", folder, repository),
+  onInspirationDatabaseChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("localData:downloaded", listener);
+    return () => ipcRenderer.removeListener("localData:downloaded", listener);
+  },
+  selectImageToTextPromptDir: () => ipcRenderer.invoke("imageToTextPrompts:selectDir"),
+  resetImageToTextPromptDir: () => ipcRenderer.invoke("imageToTextPrompts:resetDir"),
+  openImageToTextPromptDir: () => ipcRenderer.invoke("imageToTextPrompts:openDir"),
+  listImageToTextPrompts: (folder: string) => ipcRenderer.invoke("imageToTextPrompts:list", folder),
+  downloadImageToTextPrompts: (folder: string, repository: string) => ipcRenderer.invoke("imageToTextPrompts:download", folder, repository),
+  readImageToTextPrompt: (folder: string, file: string) => ipcRenderer.invoke("imageToTextPrompts:read", folder, file),
+  saveImageToTextPrompt: (folder: string, file: string | null, name: string, content: string) =>
+    ipcRenderer.invoke("imageToTextPrompts:save", folder, file, name, content),
+  deleteImageToTextPrompt: (folder: string, file: string) => ipcRenderer.invoke("imageToTextPrompts:delete", folder, file),
   searchInspiration: (request: import("../src/shared/inspiration").InspirationSearchRequest) =>
     ipcRenderer.invoke("inspiration:search", request),
   onMcpRequest: (callback: (request: import("../src/shared/mcp").McpRequest) => void) => {

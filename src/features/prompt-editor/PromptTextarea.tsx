@@ -11,6 +11,7 @@ import { PromptEditor, replacePrompt } from "./PromptEditor";
 import { registerPromptInsertion } from "./prompt-insertion-target";
 import { promptAutocompletePosition } from "./prompt-autocomplete-position";
 import { localPromptSuggestions, mergePromptSuggestions } from "./prompt-suggestions";
+import { useInspirationDatabaseVersion } from "../local-data/useInspirationDatabaseVersion";
 
 export function PromptTextarea({
   id,
@@ -34,6 +35,7 @@ export function PromptTextarea({
   id?: string;
 }) {
   const settings = useAppStore(state => state.settings);
+  const databaseVersion = useInspirationDatabaseVersion();
   const enabled = autocomplete && !readOnly;
   const sourcesKey = JSON.stringify([promptDataSources(settings?.promptDataSources), externalPromptSources(settings)]);
   const [suggestions, setSuggestions] = useState<TagSuggestion[]>([]);
@@ -104,7 +106,7 @@ export function PromptTextarea({
     setSuggestions([]); setAcPosition(null);
   }
 
-  useEffect(() => { clearSuggestions(); }, [enabled, model, capsuleTarget, sourcesKey, settings?.localDataDir]);
+  useEffect(() => { clearSuggestions(); }, [enabled, model, capsuleTarget, sourcesKey, settings?.localDataDir, databaseVersion]);
 
   useLayoutEffect(() => {
     if (!suggestions.length) return;

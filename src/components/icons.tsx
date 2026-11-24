@@ -48,6 +48,8 @@ import {
   MdOutlineSecurity,
   MdPalette,
   MdPersonOutline,
+  MdAccessibilityNew,
+  MdCheckroom,
   MdPets,
   MdPlayArrow,
   MdPower,
@@ -130,6 +132,8 @@ export type IconName =
   | "info"
   | "successCircle"
   | "user"
+  | "pose"
+  | "outfit"
   | "loader"
   | "sliders"
   | "moreHorizontal"
@@ -150,6 +154,8 @@ export type IconName =
   | "draw";
 
 const MATERIAL_ICONS: Partial<Record<IconName, IconType>> = {
+  pose: MdAccessibilityNew,
+  outfit: MdCheckroom,
   lock: MdLockOutline,
   unlock: MdLockOpen,
   bulb: MdLightbulbOutline,

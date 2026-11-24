@@ -77,9 +77,14 @@ export class InspirationCatalog {
   }
 }
 
-export async function loadInspirationCatalog(directory: string): Promise<InspirationCatalog> {
-  const sources = await Promise.all(INSPIRATION_SOURCES.map(async source => [source,
-    parseInspirationCsv(await readFile(path.join(directory, `${source}-done.csv`), "utf8")),
-  ] as const));
+export async function loadInspirationCatalog(directory: string, { allowMissing = false } = {}): Promise<InspirationCatalog> {
+  const sources = await Promise.all(INSPIRATION_SOURCES.map(async source => {
+    try {
+      return [source, parseInspirationCsv(await readFile(path.join(directory, `${source}-done.csv`), "utf8"))] as const;
+    } catch (error) {
+      if (allowMissing && (error as NodeJS.ErrnoException).code === "ENOENT") return [source, []] as const;
+      throw error;
+    }
+  }));
   return new InspirationCatalog(Object.fromEntries(sources) as Record<InspirationSource, InspirationEntry[]>);
 }

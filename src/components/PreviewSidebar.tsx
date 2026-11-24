@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { InspirationCapsules } from "./InspirationCapsules";
+import { LocalPortraitGallery } from "../features/local-portraits/LocalPortraitGallery";
+import { LocalPoseGallery } from "../features/local-poses/LocalPoseGallery";
+import { LocalOutfitGallery } from "../features/local-outfits/LocalOutfitGallery";
 import { desktopUiText } from "../shared/i18n";
 import { useAppStore } from "../app/store";
 
@@ -60,16 +63,30 @@ function GoogleTranslate({ language, onClose }: { language: unknown; onClose: ()
 
 export function TranslationPreview({ children }: { children: ReactNode }) {
   const language = useAppStore((state) => state.settings?.language);
-  const [activePanel, setActivePanel] = useState<"translate" | "inspiration" | null>(null);
+  const localGalleryDir = useAppStore((state) => state.settings?.localGalleryDir);
+  const [localGalleryRevision, setLocalGalleryRevision] = useState(0);
+  useEffect(() => window.naiDesktop?.onLocalGalleryInstalled?.(() => setLocalGalleryRevision(revision => revision + 1)), []);
+  const localGalleryKey = `${localGalleryDir ?? ""}:${localGalleryRevision}`;
+  const [activePanel, setActivePanel] = useState<"translate" | "inspiration" | "portrait" | "pose" | "outfit" | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [inspirationLoaded, setInspirationLoaded] = useState(false);
+  const [portraitLoaded, setPortraitLoaded] = useState(false);
+  const [poseLoaded, setPoseLoaded] = useState(false);
+  const [outfitLoaded, setOutfitLoaded] = useState(false);
+  const outfitToggleRef = useRef<HTMLButtonElement>(null);
+  const poseToggleRef = useRef<HTMLButtonElement>(null);
+  const portraitToggleRef = useRef<HTMLButtonElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const inspirationToggleRef = useRef<HTMLButtonElement>(null);
   const label = desktopUiText(language, "assistant.translate");
   const inspirationLabel = desktopUiText(language, "inspiration.title");
+  const portraitLabel = desktopUiText(language, "portrait.title");
+  const poseLabel = desktopUiText(language, "portrait.poses");
+  const outfitLabel = desktopUiText(language, "portrait.outfits");
   const close = () => {
     setActivePanel(null);
-    (activePanel === "inspiration" ? inspirationToggleRef : toggleRef).current?.focus();
+    const triggers = { translate: toggleRef, inspiration: inspirationToggleRef, portrait: portraitToggleRef, pose: poseToggleRef, outfit: outfitToggleRef };
+    if (activePanel) triggers[activePanel].current?.focus();
   };
   return <div className="translation-preview-workspace">
     <div className="translation-preview-stage">
@@ -79,6 +96,15 @@ export function TranslationPreview({ children }: { children: ReactNode }) {
       </section>}
       {inspirationLoaded && <section id="inspiration-overlay" className="translation-preview-overlay" hidden={activePanel !== "inspiration"} aria-label={inspirationLabel}>
         <InspirationCapsules active={activePanel === "inspiration"} onClose={close} />
+      </section>}
+      {portraitLoaded && <section id="portrait-overlay" className="translation-preview-overlay" hidden={activePanel !== "portrait"} aria-label={portraitLabel}>
+        <LocalPortraitGallery key={localGalleryKey} active={activePanel === "portrait"} onClose={close} />
+      </section>}
+      {poseLoaded && <section id="pose-overlay" className="translation-preview-overlay" hidden={activePanel !== "pose"} aria-label={poseLabel}>
+        <LocalPoseGallery key={localGalleryKey} active={activePanel === "pose"} onClose={close} />
+      </section>}
+      {outfitLoaded && <section id="outfit-overlay" className="translation-preview-overlay" hidden={activePanel !== "outfit"} aria-label={outfitLabel}>
+        <LocalOutfitGallery key={localGalleryKey} onClose={close} />
       </section>}
     </div>
     <aside className="translation-action-rail">
@@ -94,6 +120,23 @@ export function TranslationPreview({ children }: { children: ReactNode }) {
         onClick={() => { setInspirationLoaded(true); setActivePanel(value => value === "inspiration" ? null : "inspiration"); }}>
         <Icon name="bulb" />
         <span>{inspirationLabel}</span>
+      </button>
+      <div className="translation-action-divider" role="separator" />
+      <button ref={portraitToggleRef} type="button" className="translation-toggle" title={portraitLabel} aria-label={portraitLabel}
+        aria-expanded={activePanel === "portrait"} aria-controls={portraitLoaded ? "portrait-overlay" : undefined}
+        onClick={() => { setPortraitLoaded(true); setActivePanel(value => value === "portrait" ? null : "portrait"); }}>
+        <Icon name="user" />
+        <span>{portraitLabel}</span>
+      </button>
+      <button ref={poseToggleRef} type="button" className="translation-toggle" title={poseLabel} aria-label={poseLabel}
+        aria-expanded={activePanel === "pose"} aria-controls={poseLoaded ? "pose-overlay" : undefined}
+        onClick={() => { setPoseLoaded(true); setActivePanel(value => value === "pose" ? null : "pose"); }}>
+        <Icon name="pose" /><span>{poseLabel}</span>
+      </button>
+      <button ref={outfitToggleRef} type="button" className="translation-toggle" title={outfitLabel} aria-label={outfitLabel}
+        aria-expanded={activePanel === "outfit"} aria-controls={outfitLoaded ? "outfit-overlay" : undefined}
+        onClick={() => { setOutfitLoaded(true); setActivePanel(value => value === "outfit" ? null : "outfit"); }}>
+        <Icon name="outfit" /><span>{outfitLabel}</span>
       </button>
     </aside>
   </div>;

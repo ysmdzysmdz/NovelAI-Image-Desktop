@@ -59,6 +59,13 @@ if (!process.versions.electron) {
     let openedDirectory;
     const chosenLocalData = 'D:\\Chosen\\Local data';
     const typedLocalData = 'D:\\Typed\\Local data';
+    let inspirationDataDownloaded = false;
+    const chosenPromptDir = 'D:\\Chosen\\Image-to-text prompts';
+    const chosenGalleryDir = 'D:\\Chosen\\Local gallery';
+    const galleryDatabase = chosenGalleryDir + '\\ai-pose-gallery-zh';
+    let downloadedGallery = false;
+    const promptFiles = new Map();
+    let promptDownloads = 0;
     ipcMain.handle('settings:getAll', () => ({ ...settings }));
     ipcMain.handle('settings:set', (_event, key, value) => { changes.push(key); settings = { ...settings, [key]: value }; return value; });
     ipcMain.handle('nai:storedToken', () => 'layout-test-token');
@@ -76,6 +83,49 @@ if (!process.versions.electron) {
     ipcMain.handle('fonts:list', () => ['Microsoft YaHei UI', 'Segoe UI']);
     ipcMain.handle('storage:selectDir', () => { chosen++; settings = { ...settings, outputDir: 'D:\\Chosen\\Output' }; return settings.outputDir; });
     ipcMain.handle('localData:selectDirectory', () => { settings = { ...settings, localDataDir: chosenLocalData }; return chosenLocalData; });
+    ipcMain.handle('localData:openDirectory', () => { openedDirectory = settings.localDataDir; });
+    ipcMain.handle('localData:availableSources', () => inspirationDataDownloaded ? ['artist', 'general', 'character'] : []);
+    ipcMain.handle('localData:download', (event, directory, repository) => {
+      if (directory !== typedLocalData || repository !== 'https://github.com/ysmdzysmdz/inspiration.git') throw Error('Wrong inspiration download arguments');
+      inspirationDataDownloaded = true;
+      event.sender.send('localData:downloaded');
+    });
+    ipcMain.handle('localGallery:status', () => ({ databaseDirectory: downloadedGallery ? galleryDatabase : null, progress: null }));
+    ipcMain.handle('localGallery:selectDir', () => {
+      settings = { ...settings, localGalleryDir: chosenGalleryDir };
+      return chosenGalleryDir;
+    });
+    ipcMain.handle('localGallery:download', (event, directory, repository) => {
+      if (directory !== chosenGalleryDir || repository !== settings.localGalleryRepository) throw Error('Wrong gallery download arguments');
+      event.sender.send('localGallery:progress', { loaded: 5120 });
+      downloadedGallery = true;
+      event.sender.send('localGallery:installed');
+      event.sender.send('localGallery:progress', null);
+    });
+    ipcMain.handle('imageToTextPrompts:list', (_event, directory) => directory === chosenPromptDir ? [...promptFiles.keys()] : []);
+    ipcMain.handle('imageToTextPrompts:selectDir', () => {
+      settings = { ...settings, imageToTextPromptDir: chosenPromptDir };
+      return chosenPromptDir;
+    });
+    ipcMain.handle('imageToTextPrompts:download', (_event, directory, repository) => {
+      if (directory !== chosenPromptDir || repository !== settings.imageToTextPromptRepository) throw Error('Wrong prompt download arguments');
+      promptDownloads++;
+      promptFiles.set('示例.md', '# 下载的提示词');
+      return 1;
+    });
+    ipcMain.handle('imageToTextPrompts:read', (_event, directory, file) => {
+      if (directory !== chosenPromptDir) throw Error('Wrong prompt read directory');
+      return promptFiles.get(file);
+    });
+    ipcMain.handle('imageToTextPrompts:save', (_event, directory, file, name, content) => {
+      if (directory !== chosenPromptDir) throw Error('Wrong prompt save directory');
+      if (file) promptFiles.delete(file);
+      promptFiles.set(name, content);
+    });
+    ipcMain.handle('imageToTextPrompts:delete', (_event, directory, file) => {
+      if (directory !== chosenPromptDir) throw Error('Wrong prompt delete directory');
+      promptFiles.delete(file);
+    });
     ipcMain.handle('storage:open', (_event, directory) => { openedDirectory = directory; return { ok: true }; });
     const win = new BrowserWindow({ show: false, width: 1200, height: 1000,
       webPreferences: { preload: path.join(root, 'dist-electron/electron/preload.js'), sandbox: false, backgroundThrottling: false, offscreen: true } });
@@ -141,6 +191,8 @@ if (!process.versions.electron) {
       await selectTab('api');
       await run(`document.querySelector('.settings-endpoint-options input').click()`);
       await waitFor('document.querySelectorAll(".settings-endpoint-options input").length===2');
+      await run(`[...document.querySelectorAll('.proxy-scope label')].find(el=>el.textContent.includes('外部下载源(github)')).querySelector('input').click()`);
+      await waitFor('window.settingsTest.store.getState().settings.proxyForGitHubDownloads===false');
       await run(`document.querySelector('.settings-proxy-connection .select-menu-trigger').click()`);
       await waitFor('document.querySelector(".select-menu-popover")');
       await run(`[...document.querySelectorAll('.select-menu-option')].find(el=>el.textContent.includes('直连')).click()`);
@@ -153,12 +205,59 @@ if (!process.versions.electron) {
       await selectTab('storage');
       await run('document.querySelector(".settings-directory-group .row-actions button").click()');
       await waitFor('document.querySelector(".settings-directory-group input").value==="D:\\\\Chosen\\\\Output"');
-      await selectTab('prompt');
-      if (await run(`document.querySelector('#settings-panel').textContent.includes('导出数据')`)) throw Error('CSV export is still available');
-      await run('document.querySelector(".settings-directory-group .row-actions button").click()');
-      await waitFor(`document.querySelector('.settings-directory-group input').value===${JSON.stringify(chosenLocalData)}`);
+      const inspirationSection = '#settings-panel .settings-grid-section:nth-child(2)';
+      const inspirationDirectory = inspirationSection + ' .settings-directory-group:nth-child(2)';
+      const gallerySection = '#settings-panel .settings-grid-section:nth-child(3)';
+      const promptSection = '#settings-panel .settings-grid-section:nth-child(4)';
+      const promptButton = (label, scope = promptSection) => run(`[...document.querySelectorAll(${JSON.stringify(scope + ' button')})]
+        .find(button=>button.textContent.trim()===${JSON.stringify(label)}).click()`);
+      if (!await run(`document.querySelector('${inspirationSection} .settings-grid-section-heading').textContent.includes('02灵感胶囊数据库')
+        && document.querySelector('${gallerySection} .settings-grid-section-heading').textContent.includes('03本地肖像、姿势、服饰数据库')
+        && document.querySelector('${promptSection} .settings-grid-section-heading').textContent.includes('04图片转文本提示词')
+        && document.querySelector('${promptSection} + section .settings-grid-section-heading').textContent.includes('05缓存与日志')`)) {
+        throw Error('Wrong database, gallery, prompt and cache section order');
+      }
+      await run(`document.querySelectorAll('${gallerySection} .settings-directory-group')[1].querySelector('button').click()`);
+      await waitFor(`document.querySelectorAll('${gallerySection} input')[1].value===${JSON.stringify(chosenGalleryDir)}`);
+      await promptButton('下载数据库', gallerySection);
+      await waitFor(`document.querySelector('${gallerySection} .local-gallery-status')?.textContent.includes(${JSON.stringify(galleryDatabase)})`);
+      await run(`document.querySelectorAll('${promptSection} .settings-directory-group')[1].querySelector('button').click()`);
+      await waitFor(`document.querySelectorAll('${promptSection} input')[1].value===${JSON.stringify(chosenPromptDir)}`);
+      await promptButton('下载');
+      await waitFor('document.querySelector("dialog[open]")?.textContent.includes("会覆盖同名的 md 文件")');
+      if (promptDownloads !== 0) throw Error('Download ran before confirming overwrite');
+      await promptButton('下载', 'dialog[open]');
+      await waitFor(`document.querySelector('${promptSection} ul')?.textContent.includes('示例.md')`);
+      await promptButton('编辑内容');
+      await waitFor('document.querySelector("dialog[open] textarea")?.value==="# 下载的提示词"');
+      const editPrompt = (name, content) => run(`(() => {
+        const dialog = document.querySelector('dialog[open]');
+        const input = dialog.querySelector('input');
+        const textarea = dialog.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(name)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, ${JSON.stringify(content)});
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await editPrompt('改名.md', '# 改过的内容');
+      await promptButton('保存', 'dialog[open]');
+      await waitFor(`document.querySelector('${promptSection} ul')?.textContent.includes('改名.md')`);
+      await promptButton('编辑内容');
+      await waitFor('document.querySelector("dialog[open] textarea")?.value==="# 改过的内容"');
+      await promptButton('删除', 'dialog[open]');
+      await waitFor('document.querySelector("dialog[open]")?.textContent.includes("回收站")');
+      await promptButton('确定', 'dialog[open]');
+      await waitFor(`document.querySelector('${promptSection}').textContent.includes('暂无提示词')`);
+      await promptButton('新增提示词');
+      await waitFor('document.querySelector("dialog[open] h3")?.textContent==="新增提示词"');
+      await editPrompt('新建.md', '# 新建内容');
+      await promptButton('保存', 'dialog[open]');
+      await waitFor(`document.querySelector('${promptSection} ul')?.textContent.includes('新建.md')`);
+      if (promptFiles.get('新建.md') !== '# 新建内容') throw Error('Prompt content did not persist');
+      await run(`document.querySelector('${inspirationDirectory} .row-actions button').click()`);
+      await waitFor(`document.querySelector('${inspirationDirectory} input').value===${JSON.stringify(chosenLocalData)}`);
       await run(`(() => {
-        const input = document.querySelector('.settings-directory-group input');
+        const input = document.querySelector('${inspirationDirectory} input');
         input.focus();
         input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(typedLocalData)});
@@ -166,13 +265,18 @@ if (!process.versions.electron) {
       })()`);
       if (settings.localDataDir !== chosenLocalData) throw Error('Uncommitted directory was saved');
       await run(`(() => {
-        const input = document.querySelector('.settings-directory-group input');
+        const input = document.querySelector('${inspirationDirectory} input');
         input.blur();
         input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
       })()`);
       await waitFor(`window.settingsTest.store.getState().settings.localDataDir===${JSON.stringify(typedLocalData)}`);
-      await run(`document.querySelector('.settings-directory-group .row-actions button:last-child').click()`);
+      await promptButton('打开本地数据目录', inspirationDirectory);
+      await waitFor(`!document.querySelector('${inspirationDirectory} .row-actions button').disabled`);
       if (openedDirectory !== typedLocalData) throw Error('Opened the wrong local data folder');
+      await promptButton('下载数据库', inspirationSection);
+      await waitFor(`document.querySelector('${inspirationSection}').textContent.includes('数据库已就绪')`);
+      await selectTab('prompt');
+      if (await run(`document.querySelector('#settings-panel').textContent.includes('导出数据') || document.querySelector('#settings-panel .settings-directory-group')`)) throw Error('CSV directory was not moved to storage');
       const previousSources = JSON.stringify(settings.promptDataSources);
       await run('document.querySelector(".toggle-list input").click()');
       await waitFor(`JSON.stringify(window.settingsTest.store.getState().settings.promptDataSources)!==${JSON.stringify(previousSources)}`);
@@ -200,7 +304,7 @@ if (!process.versions.electron) {
       if (verified !== 1 || cleared !== 1 || chosen !== 1) throw Error('An account or directory handler did not run');
       for (const key of ['allowCustomEndpoint','proxyMode','persistGenerateParams','localDataDir','promptDataSources']) if(!changes.includes(key))throw Error('Setting not persisted: '+key);
       if (errors.length) throw Error('Renderer errors: ' + errors.join('\n'));
-      console.log(`PASS: ${cases} settings layout cases, keyboard navigation, persistence, token, proxy, directory and backup interactions`);
+      console.log(`PASS: ${cases} settings layout cases, keyboard navigation, persistence, token, proxy, gallery, prompt, directory and backup interactions`);
       console.log('Screenshots: ' + output);
     } catch (error) {
       console.error(error);

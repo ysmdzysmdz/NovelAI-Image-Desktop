@@ -996,10 +996,15 @@ export interface AppSettings {
   language: AppLanguage;
   outputDir: string;
   localDataDir: string;
+  inspirationRepository: string;
   wallpaperDir: string;
   /** Prompt/style preset data and previews. Defaults to <userData>/style-prompt-previews. */
   presetImageDir: string;
   presetGalleryDir: string;
+  imageToTextPromptDir: string;
+  imageToTextPromptRepository: string;
+  localGalleryDir: string;
+  localGalleryRepository: string;
   /** Online-gallery download root. Empty means the first download asks once. */
   onlineGalleryDownloadDir: string;
   /** Folder for the app.log error log. Empty = default <userData>/logs. */
@@ -1023,6 +1028,7 @@ export interface AppSettings {
   proxyForNai: boolean;
   proxyForMcp: boolean;
   proxyForTranslate: boolean;
+  proxyForGitHubDownloads: boolean;
   /** Preferred app update/download mirror. The other source remains fallback. */
   theme: "mist";
   /** Explicit accessibility preference. It is intentionally independent from
@@ -1129,9 +1135,17 @@ export interface NaiDesktopApi {
   updateLocalSeries: (request: import("./local-data").LocalSeriesUpdate) => Promise<void>;
   updateLocalCategory: (request: import("./local-data").LocalCategoryUpdate) => Promise<void>;
   listLocalData: (request: import("./local-data").LocalDataQuery) => Promise<import("./local-data").LocalDataPage>;
+  listLocalPortraits: () => Promise<import("./local-portrait").LocalPortrait[]>;
+  listLocalPoses: () => Promise<import("./local-pose").LocalPose[]>;
+  listLocalOutfits: (collection: import("./local-outfit").OutfitCollection) => Promise<import("./local-outfit").LocalOutfit[]>;
   updateLocalData: (request: import("./local-data").LocalDataUpdate) => Promise<void>;
   searchInspiration: (request: import("./inspiration").InspirationSearchRequest) => Promise<import("./inspiration").InspirationSearchResult>;
   selectLocalDataDir: () => Promise<string | null>;
+  resetLocalDataDir: () => Promise<string>;
+  openLocalDataDir: () => Promise<void>;
+  listLocalInspirationSources: () => Promise<import("./inspiration").InspirationSource[]>;
+  downloadInspirationDatabase: (folder: string, repository: string) => Promise<void>;
+  onInspirationDatabaseChanged: (callback: () => void) => () => void;
   onMcpRequest: (callback: (request: import("./mcp").McpRequest) => void) => () => void;
   replyMcpRequest: (response: import("./mcp").McpResponse) => void;
   mcpReady: () => void;
@@ -1355,6 +1369,21 @@ export interface NaiDesktopApi {
   resetPresetImageDir: (copyExisting?: boolean) => Promise<string>;
   setPresetImageDir: (directory: string, copyExisting: boolean) => Promise<string>;
   openPresetImageDir: () => Promise<void>;
+  selectImageToTextPromptDir: () => Promise<string | null>;
+  resetImageToTextPromptDir: () => Promise<string>;
+  openImageToTextPromptDir: () => Promise<void>;
+  listImageToTextPrompts: (directory: string) => Promise<string[]>;
+  downloadImageToTextPrompts: (directory: string, repository: string) => Promise<number>;
+  readImageToTextPrompt: (directory: string, file: string) => Promise<string>;
+  saveImageToTextPrompt: (directory: string, file: string | null, name: string, content: string) => Promise<void>;
+  deleteImageToTextPrompt: (directory: string, file: string) => Promise<void>;
+  getLocalGalleryStatus: () => Promise<import("./local-gallery").LocalGalleryStatus>;
+  selectLocalGalleryDir: () => Promise<string | null>;
+  resetLocalGalleryDir: () => Promise<string>;
+  openLocalGalleryDir: () => Promise<void>;
+  downloadLocalGallery: (directory: string, repository: string) => Promise<void>;
+  onLocalGalleryProgress: (callback: (progress: import("./local-gallery").LocalGalleryProgress | null) => void) => () => void;
+  onLocalGalleryInstalled: (callback: () => void) => () => void;
   getSetting: <K extends SettingKey>(key: K) => Promise<AppSettings[K]>;
   setSetting: <K extends SettingKey>(
     key: K,

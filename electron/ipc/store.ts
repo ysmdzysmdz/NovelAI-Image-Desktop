@@ -17,6 +17,10 @@ import { installedAppDir } from "./app-mode";
 import { defaultPresetImageDirectory, relocatePresetImageDirectory } from "./preset-image-directory";
 import { relocatePresetGallery } from "./preset-gallery-storage";
 import { PRESET_LIBRARY_KEYS, preparePresetLibraryWrite, readPresetLibrary, emptyPresetLibrary } from "./preset-library";
+import { DEFAULT_IMAGE_TO_TEXT_PROMPT_REPOSITORY } from "../../src/shared/image-to-text-prompts";
+import { parseGitHubRepository } from "../../src/shared/github-repository";
+import { DEFAULT_LOCAL_GALLERY_REPOSITORY } from "../../src/shared/local-gallery";
+import { DEFAULT_INSPIRATION_REPOSITORY } from "../../src/shared/inspiration";
 
 export interface PersistedData {
   token?: string;
@@ -102,14 +106,31 @@ function migrateLegacyInstalledOutputForCurrentApp(data: PersistedData) {
     path.join(app.getPath("pictures"), "Langbai NovelAI Studio Update Backup"), install);
 }
 
+export function defaultImageToTextPromptDir(): string {
+  return path.join(app.getPath("userData"), "image-to-text-prompts");
+}
+
+export function defaultLocalGalleryDir(): string {
+  return path.join(app.getPath("userData"), "local-gallery");
+}
+
+export function defaultLocalDataDir(): string {
+  return path.join(app.getPath("userData"), "inspiration");
+}
+
 export function defaultSettings(): AppSettings {
   return {
     language: "zh-CN",
     outputDir: defaultOutputDir(),
-    localDataDir: path.join(app.getPath("userData"), "inspiration"),
+    localDataDir: defaultLocalDataDir(),
+    inspirationRepository: DEFAULT_INSPIRATION_REPOSITORY,
     wallpaperDir: path.join(app.getPath("pictures"), "NovelAI Wallpapers"),
     presetImageDir: defaultPresetImageDirectory(),
     presetGalleryDir: path.join(app.getPath("userData"), "style-preset-gallery"),
+    imageToTextPromptDir: defaultImageToTextPromptDir(),
+    imageToTextPromptRepository: DEFAULT_IMAGE_TO_TEXT_PROMPT_REPOSITORY,
+    localGalleryDir: defaultLocalGalleryDir(),
+    localGalleryRepository: DEFAULT_LOCAL_GALLERY_REPOSITORY,
     onlineGalleryDownloadDir: "",
     logDir: "",
     apiBaseUrl: "https://api.novelai.net",
@@ -121,6 +142,7 @@ export function defaultSettings(): AppSettings {
     proxyForNai: true,
     proxyForMcp: true,
     proxyForTranslate: true,
+    proxyForGitHubDownloads: true,
     theme: "mist",
     reduceMotion: false,
     fontFamily: "",
@@ -172,7 +194,18 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   const defaults = defaultSettings();
   const rawSettings = (raw?.settings ?? {}) as Partial<AppSettings>;
   const settings = { ...defaults, ...rawSettings };
+  if (typeof settings.proxyForGitHubDownloads !== "boolean") settings.proxyForGitHubDownloads = defaults.proxyForGitHubDownloads;
   if (typeof settings.localDataDir !== "string" || !path.isAbsolute(settings.localDataDir)) settings.localDataDir = defaults.localDataDir;
+  settings.inspirationRepository = parseGitHubRepository(settings.inspirationRepository)
+    ? settings.inspirationRepository.trim() : defaults.inspirationRepository;
+  settings.imageToTextPromptDir = typeof settings.imageToTextPromptDir === "string" && path.isAbsolute(settings.imageToTextPromptDir.trim())
+    ? settings.imageToTextPromptDir.trim() : defaults.imageToTextPromptDir;
+  settings.imageToTextPromptRepository = parseGitHubRepository(settings.imageToTextPromptRepository)
+    ? settings.imageToTextPromptRepository.trim() : defaults.imageToTextPromptRepository;
+  settings.localGalleryDir = typeof settings.localGalleryDir === "string" && path.isAbsolute(settings.localGalleryDir.trim())
+    ? settings.localGalleryDir.trim() : defaults.localGalleryDir;
+  settings.localGalleryRepository = parseGitHubRepository(settings.localGalleryRepository)
+    ? settings.localGalleryRepository.trim() : defaults.localGalleryRepository;
   // Collapse legacy switches once: a previously disabled feature stays disabled.
   const legacyStandby = rawSettings as Record<string, unknown>;
   settings.standbyEnabled = typeof rawSettings.standbyEnabled === "boolean"
@@ -467,8 +500,23 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], 
   if (key === "wallpaperDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择壁纸目录，保存位置不可留空。");
   if (key === "presetImageDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择预设图片目录，保存位置不可留空。");
   if (key === "presetGalleryDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择作品图与链接目录，保存位置不可留空。");
+  if (key === "imageToTextPromptDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择图片转文本提示词目录，保存位置不可留空。");
+  if (key === "localGalleryDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择本地数据库目录，保存位置不可留空。");
+  if ((key === "imageToTextPromptRepository" || key === "localGalleryRepository" || key === "inspirationRepository") && !parseGitHubRepository(value)) {
+    throw new Error("请输入有效的 GitHub 仓库 HTTPS 链接。");
+  }
+  if (key === "proxyForGitHubDownloads" && typeof value !== "boolean") throw new Error("无效的 GitHub 代理设置。");
   if ((PROTECTED_DIRECTORY_KEYS as readonly string[]).includes(key) && typeof value === "string") {
     assertSafeDataDirectory(value.trim(), installedAppDir());
+  }
+  if (key === "imageToTextPromptDir" || key === "localGalleryDir") {
+    const directory = (value as string).trim();
+    const stat = fs.statSync(directory, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) throw new Error("请选择文件夹作为保存目录。");
+    value = path.resolve(directory) as AppSettings[K];
+  }
+  if (key === "imageToTextPromptRepository" || key === "localGalleryRepository" || key === "inspirationRepository") {
+    value = (value as string).trim() as AppSettings[K];
   }
   if (key === "externalPromptSources") {
     const sources: unknown = value;

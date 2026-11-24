@@ -51,6 +51,7 @@
     "react-icons": "^5.7.0",
     "sharp": "0.35.4",
     "socks-proxy-agent": "^7.0.0",
+    "tar": "7.5.22",
     "zustand": "^5.0.9"
   },
   "devDependencies": {
@@ -126,15 +127,6 @@
       "node_modules/@img/**",
       "node_modules/koffi/**",
       "node_modules/@koromix/**"
-    ],
-    "extraResources": [
-      {
-        "from": "resources/inspiration",
-        "to": "inspiration",
-        "filter": [
-          "*-done.csv"
-        ]
-      }
     ]
   },
   "allowScripts": {

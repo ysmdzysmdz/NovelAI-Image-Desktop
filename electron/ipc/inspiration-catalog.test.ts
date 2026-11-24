@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { InspirationCatalog, loadInspirationCatalog, parseInspirationCsv } from "./inspiration-catalog";
 import type { InspirationEntry } from "../../src/shared/inspiration";
 
@@ -7,7 +10,7 @@ function entry(tag: string, fields: Record<string, string> = {}): InspirationEnt
   return { tag, fields: { tag, ...fields } };
 }
 
-describe("bundled inspiration catalog", () => {
+describe("inspiration catalog", () => {
   it("filters empty fields independently, combines them with parents and keywords, and paginates", () => {
     const uncategorized = entry("missing");
     const parentOnly = entry("parent_only", { category_l1: "A", category_l2: " " });
@@ -85,13 +88,22 @@ describe("bundled inspiration catalog", () => {
     expect(search(-1).groups[0].page).toBe(0);
   });
 
-  it("loads the real portable resources and searches Chinese and appearance fields", async () => {
-    const bundled = await loadInspirationCatalog("resources/inspiration");
-    const result = bundled.search({ query: "初音 twintails", sources: ["character"] });
-    expect(result.groups[0].entries.some(item => item.tag === "hatsune_miku")).toBe(true);
-    expect(bundled.search({ query: "dairi", sources: ["artist"] }).groups[0].total).toBeGreaterThan(0);
-    expect(bundled.search({ query: "长发", sources: ["general"] }).groups[0].total).toBeGreaterThan(0);
+  it("loads CSVs from a selected directory and excludes the distribution data from the package", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "inspiration-catalog-test-"));
+    try {
+      await Promise.all([
+        writeFile(path.join(directory, "artist-done.csv"), "tag,zh\nsample_artist,示例画师\n"),
+        writeFile(path.join(directory, "general-done.csv"), "tag,zh\nlong_hair,长发\n"),
+        writeFile(path.join(directory, "character-done.csv"), "tag,zh,looks\nsample_character,示例角色,twintails\n"),
+      ]);
+      const local = await loadInspirationCatalog(directory);
+      expect(local.search({ query: "示例角色 twintails", sources: ["character"] }).groups[0].entries[0].tag).toBe("sample_character");
+      expect(local.search({ query: "sample_artist", sources: ["artist"] }).groups[0].total).toBe(1);
+      expect(local.search({ query: "长发", sources: ["general"] }).groups[0].total).toBe(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
     const config = JSON.parse(readFileSync("package.json", "utf8"));
-    expect(config.build.extraResources).toContainEqual({ from: "resources/inspiration", to: "inspiration", filter: ["*-done.csv"] });
+    expect(config.build.extraResources ?? []).not.toContainEqual(expect.objectContaining({ from: "resources/inspiration" }));
   });
 });

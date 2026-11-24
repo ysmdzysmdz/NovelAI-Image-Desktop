@@ -6,6 +6,7 @@ import SeriesManager from "./SeriesManager";
 import SeriesSelect from "./SeriesSelect";
 import CategoryManager from "./CategoryManager";
 import LocalDataFilterBar from "./LocalDataFilters";
+import { useInspirationDatabaseVersion } from "./useInspirationDatabaseVersion";
 import type { LocalSeriesUpdate, LocalCategoryUpdate, LocalDataFilters, LocalDataPage } from "../../shared/local-data";
 import "./local-data.css";
 
@@ -33,6 +34,8 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
   const dirty = rowDirty || categoryDirty;
   const configuredDirectory = useAppStore(state => state.settings?.localDataDir);
   const [loadedDirectory, setLoadedDirectory] = useState(configuredDirectory);
+  const databaseVersion = useInspirationDatabaseVersion();
+  const [loadedVersion, setLoadedVersion] = useState(databaseVersion);
   const navigation = useAppStore(state => state.localDataRequest);
   const pendingNavigation = useRef<{ source: InspirationSource; query: string } | null>(null);
   const firstRowRef = useRef<HTMLButtonElement>(null);
@@ -56,8 +59,11 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
 
   useEffect(() => { onDirtyChange?.(dirty || saving); }, [dirty, saving, onDirtyChange]);
   useEffect(() => {
-    if (!dirty && !saving) setLoadedDirectory(configuredDirectory);
-  }, [configuredDirectory, dirty, saving]);
+    if (!dirty && !saving) {
+      setLoadedDirectory(configuredDirectory);
+      setLoadedVersion(databaseVersion);
+    }
+  }, [configuredDirectory, databaseVersion, dirty, saving]);
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => { if (dirty || saving) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", guard);
@@ -80,7 +86,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
     }).catch(reason => { if (!cancelled) { setData(null); setError(String(reason)); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [source, query, page, reload, filters, loadedDirectory]);
+  }, [source, query, page, reload, filters, loadedDirectory, loadedVersion]);
   function canLeave() { return !saving && (!dirty || window.confirm("有未保存的修改，确定放弃？")); }
   function changeSource(next: InspirationSource) {
     if (source === next || !canLeave()) return;
@@ -122,7 +128,7 @@ export default function LocalDataEditor({ onDirtyChange }: { onBack: () => void;
         const tag = values[data.headers.indexOf("tag")];
         setSearch(tag); setQuery(tag); setFilters({}); setPage(0);
       }
-      setSelected(null); setMessage("已保存，应用内检索数据已更新。保存前的版本保留为同目录 .bak 文件。"); setReload(value => value + 1);
+      setSelected(null); setMessage("已保存，应用内检索数据已更新。"); setReload(value => value + 1);
     } catch (reason) { setError(String(reason)); }
     finally { setSaving(false); }
   }

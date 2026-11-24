@@ -42,6 +42,11 @@ export function useCommittedText(value: string, onCommit: (draft: string) => voi
     }
   };
 
+  const reset = () => {
+    dirty.current = false;
+    setDraft(value);
+    setError("");
+  };
   const inputProps = {
     value: draft,
     disabled,
@@ -61,12 +66,10 @@ export function useCommittedText(value: string, onCommit: (draft: string) => voi
       }
       if (event.key === "Escape") {
         event.preventDefault();
-        dirty.current = false;
-        setDraft(value);
-        setError("");
+        reset();
       }
     },
   };
 
-  return { draft, error, busy, inputProps };
+  return { draft, error, busy, inputProps, reset };
 }

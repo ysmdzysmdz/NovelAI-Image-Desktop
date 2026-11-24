@@ -2,7 +2,7 @@ import { useAppStore } from '../app/store';
 import { useCommittedText } from './useCommittedText';
 
 /** Never persist a half-typed path. A rejected location remains editable with an inline error. */
-export function StorageDirectoryInput({ settingKey, value, placeholder, disabled = false }: { settingKey: 'outputDir' | 'wallpaperDir' | 'onlineGalleryDownloadDir' | 'logDir' | 'localDataDir'; value: string; placeholder?: string; disabled?: boolean }) {
+export function StorageDirectoryInput({ settingKey, value, placeholder, disabled = false }: { settingKey: 'outputDir' | 'wallpaperDir' | 'onlineGalleryDownloadDir' | 'logDir'; value: string; placeholder?: string; disabled?: boolean }) {
   const { error, inputProps } = useCommittedText(value, async draft => {
     await window.naiDesktop.setSetting(settingKey, draft);
     await useAppStore.getState().refreshSettings();

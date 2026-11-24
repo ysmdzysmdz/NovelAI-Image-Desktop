@@ -1,5 +1,5 @@
-import { copyFile, lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { lstatSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { INSPIRATION_SOURCES, type InspirationSource } from "../../src/shared/inspiration";
@@ -46,41 +46,16 @@ function matchesField(value: string | undefined, filter: string | null | undefin
   return filter === null ? !value?.trim() : !filter || value === filter;
 }
 
-async function fileExists(filePath: string) {
-  try { await lstat(filePath); return true; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
-}
-
-async function copyMissingFile(source: string, target: string, optional = false) {
-  try { await copyFile(source, target, constants.COPYFILE_EXCL); }
-  catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "EEXIST" && !(optional && code === "ENOENT")) throw error;
-  }
-}
-
 export class LocalDataService {
   private saving = false;
   constructor(readonly directory: string) {}
-  async initialize(bundledDirectory: string, previous?: LocalDataService) {
+  async initialize() {
     await mkdir(this.directory, { recursive: true });
     await this.recoverCategories();
     await this.recoverCategories("character");
-    for (const source of INSPIRATION_SOURCES) {
-      const target = this.file(source);
-      if (await fileExists(target)) continue;
-      if (previous && await fileExists(previous.file(source))) {
-        if (source !== "artist") await previous.recoverCategories(source);
-        await copyMissingFile(`${previous.file(source)}.bak`, `${target}.bak`, true);
-        if (source !== "artist") {
-          await copyMissingFile(previous.categoryFile(source), this.categoryFile(source), true);
-          await copyMissingFile(`${previous.categoryFile(source)}.bak`, `${this.categoryFile(source)}.bak`, true);
-        }
-        await copyMissingFile(previous.file(source), target);
-      } else {
-        await copyMissingFile(path.join(bundledDirectory, `${source}-done.csv`), target);
-      }
-    }
+  }
+  availableSources() {
+    return INSPIRATION_SOURCES.filter(source => lstatSync(this.file(source), { throwIfNoEntry: false })?.isFile());
   }
   private revision(text: string) {
     return createHash("sha256").update(this.directory).update("\0").update(text).digest("hex");
@@ -88,13 +63,57 @@ export class LocalDataService {
   async validateDirectory() {
     for (const source of INSPIRATION_SOURCES) {
       const file = this.file(source);
-      try { parseLocalCsv(await readFile(file, "utf8")); }
-      catch (error) { throw new Error(`${path.basename(file)} 读取失败\n${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
+      try {
+        if (lstatSync(file, { throwIfNoEntry: false })) parseLocalCsv(await readFile(file, "utf8"));
+      } catch (error) {
+        throw new Error(`${path.basename(file)} 读取失败\n${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      }
       if (source !== "artist") await this.readDefinitions(source);
     }
     const probe = path.join(this.directory, `.${randomUUID()}.tmp`);
     await writeFile(probe, "", { flag: "wx" });
     await unlink(probe);
+  }
+  async installCsvs(files: Record<InspirationSource, string>) {
+    for (const source of INSPIRATION_SOURCES) {
+      try { parseLocalCsv(files[source]); }
+      catch (error) { throw new Error(`${source}-done.csv 格式无效`, { cause: error }); }
+    }
+    await this.initialize();
+    const staging = await mkdtemp(path.join(this.directory, ".inspiration-download-"));
+    const applied: Array<{ target: string; original: string | null }> = [];
+    let keepStaging = false;
+    try {
+      for (const source of INSPIRATION_SOURCES) await writeFile(path.join(staging, source), files[source], "utf8");
+      for (const source of INSPIRATION_SOURCES) {
+        const target = this.file(source);
+        const entry = lstatSync(target, { throwIfNoEntry: false });
+        if (entry && !entry.isFile()) throw new Error(`目标不是普通 CSV 文件：${target}`);
+        const original = entry ? path.join(staging, `previous-${source}`) : null;
+        if (original) renameSync(target, original);
+        applied.push({ target, original });
+        renameSync(path.join(staging, source), target);
+      }
+    } catch (error) {
+      const rollbackFailures: unknown[] = [];
+      for (const { target, original } of applied.reverse()) {
+        try {
+          if (original) renameSync(original, target);
+          else if (lstatSync(target, { throwIfNoEntry: false })) unlinkSync(target);
+        } catch (rollbackError) {
+          rollbackFailures.push(rollbackError);
+        }
+      }
+      if (rollbackFailures.length) {
+        keepStaging = true;
+        throw new AggregateError([error, ...rollbackFailures], `安装失败且无法恢复部分 CSV，暂存目录：${staging}`);
+      }
+      throw error;
+    } finally {
+      if (!keepStaging) await rm(staging, { recursive: true, force: true }).catch(error => {
+        console.warn("[inspiration] Could not remove download staging", error);
+      });
+    }
   }
   private file(source: InspirationSource) {
     checkSource(source);
@@ -131,9 +150,6 @@ export class LocalDataService {
     await unlink(this.journalFile(source));
   }
   private async commitGeneral(rows: string[][], definitions: CategoryDefinition[], source: "general" | "character" = "general") {
-    await copyFile(this.file(source), `${this.file(source)}.bak`);
-    const previous = await this.readDefinitions(source);
-    await this.replaceFile(`${this.categoryFile(source)}.bak`, previous.text || "[]");
     await this.replaceFile(this.journalFile(source), JSON.stringify({ csv: serializeLocalCsv(rows), categories: JSON.stringify(definitions) }));
     await this.recoverCategories(source);
   }
@@ -180,7 +196,12 @@ export class LocalDataService {
     await this.recoverCategories();
     await this.recoverCategories("character");
     const filePath = this.file(request.source);
-    const text = await readFile(filePath, "utf8");
+    const text = await readFile(filePath, "utf8").catch(error => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        throw new Error(`缺少 ${path.basename(filePath)}。请在「设置 → 数据与存储」下载灵感胶囊数据库或选择已有目录。`);
+      }
+      throw error;
+    });
     const [headers, ...data] = parseLocalCsv(text);
     const registry = request.source === "general" || request.source === "character" ? await this.readDefinitions(request.source) : null;
     const categories = request.source === "general" && registry ? categoryTree([headers, ...data], registry.definitions) : undefined;
@@ -225,7 +246,6 @@ export class LocalDataService {
       || request.values.some(value => typeof value !== "string"))) throw new Error("无效编辑内容");
     const target = this.file(request.source);
     this.saving = true;
-    const temporary = `${target}.${randomUUID()}.tmp`;
     try {
       await this.recoverCategories();
       await this.recoverCategories("character");
@@ -272,12 +292,7 @@ export class LocalDataService {
         await this.commitGeneral(rows, categoryDefinitions(series), "character");
         return;
       }
-      await writeFile(temporary, serializeLocalCsv(rows), { encoding: "utf8", flag: "wx" });
-      await copyFile(target, `${target}.bak`);
-      await rename(temporary, target);
-    } finally {
-      await unlink(temporary).catch(() => {});
-      this.saving = false;
-    }
+      await this.replaceFile(target, serializeLocalCsv(rows));
+    } finally { this.saving = false; }
   }
 }
