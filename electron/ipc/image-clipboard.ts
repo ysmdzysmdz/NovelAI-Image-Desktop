@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, processableImage, validateImage } from "./image-codec";
+import { localMediaUrlToPath } from "./local-media-protocol";
 import { copyPngToWindowsClipboard } from "./windows-png-clipboard";
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -28,6 +29,13 @@ export async function copyImageToClipboard(filePath: string): Promise<void> {
     if (process.platform === "win32") await copyPngToWindowsClipboard(bytes);
     else clipboard.writeBuffer(pngClipboardFormat, bytes);
   } else clipboard.writeImage(image);
+}
+
+export async function copyLocalMediaToClipboard(url: unknown, target: unknown): Promise<void> {
+  const filePath = typeof url === "string" ? localMediaUrlToPath(url) : null;
+  if (!filePath || (target !== "image" && target !== "path")) throw new Error("请选择本地图片。");
+  if (target === "path") clipboard.writeText(filePath);
+  else await copyImageToClipboard(filePath);
 }
 
 /** Called only on an explicit paste gesture, never polled in the background. */

@@ -1,7 +1,7 @@
 import { Button } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { desktopUiFormat, desktopUiText } from "../../shared/i18n";
-import type { AppLanguage, CharCaption } from "../../shared/types";
+import { MAX_NAI_CHARACTER_PROMPTS, type AppLanguage, type CharCaption } from "../../shared/types";
 import { PromptTextarea } from "../prompt-editor/PromptTextarea";
 import "./preset-character-prompts.css";
 
@@ -41,7 +41,7 @@ export function PresetCharacterPrompts({
   return <section className="positive-preset-characters" aria-label={t("prompt.sectionCharacters")}>
     <header className="positive-preset-characters-heading">
       <strong>{t("prompt.sectionCharacters")} <small>{value.length}</small></strong>
-      {editable && <Button type="button" disabled={disabled || value.length >= 32}
+      {editable && <Button type="button" disabled={disabled || value.length >= MAX_NAI_CHARACTER_PROMPTS}
         onClick={() => onChange?.([...value, { id: crypto.randomUUID(), prompt: "", negativePrompt: "", useCoords: false, x: 0.5, y: 0.5 }])}>
         <Icon name="plus" />{t("character.add")}
       </Button>}

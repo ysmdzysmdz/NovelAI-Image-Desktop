@@ -18,8 +18,16 @@ export function createMcpController() {
   const jobs = new Map<string, McpJob>();
   const requests = new Map<string, { fingerprint: string; jobId: string }>();
   const images = new Map<string, { jobId: string; settled: boolean }>();
+  const jobWaiters = new Map<(error?: Error) => void, McpJob>();
   let disposed = false;
-  const touch = (job: McpJob) => { job.updatedAt = new Date().toISOString(); };
+  const touch = (job: McpJob) => {
+    job.updatedAt = new Date().toISOString();
+    if (terminal(job)) {
+      for (const [finish, waitingJob] of jobWaiters) {
+        if (waitingJob === job) finish();
+      }
+    }
+  };
   const publicJob = (job: McpJob) => JSON.parse(JSON.stringify(job)) as McpJob;
   const getJob = (id: string) => {
     const job = jobs.get(id);
@@ -204,7 +212,23 @@ export function createMcpController() {
         void prepareJob(job, extras, state.queueVersion);
         return mcpResult({ job: publicJob(job), reused: false });
       }
-      case "get_job": return mcpResult({ job: publicJob(getJob(String(args.jobId))) });
+      case "get_job": {
+        const job = getJob(String(args.jobId));
+        const timeoutMs = Number(args.timeoutMs ?? 0);
+        if (timeoutMs > 0 && !terminal(job)) {
+          await new Promise<void>((resolve, reject) => {
+            const finish = (error?: Error) => {
+              clearTimeout(timer);
+              jobWaiters.delete(finish);
+              if (error) reject(error);
+              else resolve();
+            };
+            const timer = setTimeout(finish, timeoutMs);
+            jobWaiters.set(finish, job);
+          });
+        }
+        return mcpResult({ job: publicJob(job) });
+      }
       case "cancel_job": {
         const job = getJob(String(args.jobId));
         let cancelledSharedQueue = false;
@@ -229,7 +253,14 @@ export function createMcpController() {
     }
   }
 
-  return { call, dispose() { disposed = true; unsubscribe(); } };
+  return {
+    call,
+    dispose() {
+      disposed = true;
+      unsubscribe();
+      for (const finish of jobWaiters.keys()) finish(new Error("MCP controller has stopped."));
+    },
+  };
 }
 
 export function installMcpControl(): () => void {

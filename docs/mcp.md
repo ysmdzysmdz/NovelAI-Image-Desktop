@@ -1,6 +1,6 @@
 # 用 Codex 控制 NovelAI Image Desktop
 
-通过 **stdio MCP** 提供 11 个工具。MCP 进程使用官方 TypeScript SDK，连接已经运行的桌面应用；所有生图任务复用界面中的文生图队列。手机继续连接电脑上的 Codex，MCP 在电脑本机运行。
+通过 **stdio MCP** 提供 12 个工具。MCP 进程使用官方 TypeScript SDK，连接已经运行的桌面应用；所有生图任务复用界面中的文生图队列。手机继续连接电脑上的 Codex，MCP 在电脑本机运行。
 
 ## 启动与连接
 
@@ -46,12 +46,13 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 
 | 工具 | 用途 |
 | --- | --- |
+| `get_prompt_guide` | 离线返回随应用打包的指南 Markdown 原文。主题 `base` 对应[通用出图规范](base.md)，`multi_character` 对应[多角色提示词](multi-character.md)，`model_full` 对应 [V5 Full](model-full.md)，`model_medium` 对应 [V5 Full Medium](model-medium.md) |
 | `search_inspiration` | 选择 artist/general/character，按空格分隔关键词取交集，默认最多返回 3 条灵感胶囊数据，limit=0 返回全部，附匹配总数 |
 | `get_state` | 当前参数、账户摘要、共享队列、最近 50 个 MCP 任务；不返回 API Token、代理设置或参考图字节 |
 | `set_parameters` | 修改桌面参数；可同时设置 `batchCount`，不会触发生图 |
 | `quote_generation` | 根据当前参考图、角色和可选参数覆盖，报价 1–20 张文生图；不会发送生图请求 |
 | `enqueue_generation` | 立即返回任务 ID，后台报价成功后进入桌面队列；`requestId` 必填 |
-| `get_job` | 查询报价、状态、成功/失败/取消数量及结果图片 ID |
+| `get_job` | 查询报价、状态、成功/失败/取消数量及结果图片 ID。可用 `timeoutMs` 等待整批结束 |
 | `cancel_job` | 报价中的任务直接取消；等待中的任务单独移除；运行中的任务停止整个共享队列 |
 | `set_queue_paused` | 在图片之间暂停/恢复共享队列，不中断已经发出的图片请求 |
 | `list_outputs` | 按时间倒序分页读取历史图片元数据，可按日期/分组筛选 |
@@ -105,6 +106,8 @@ Agent 调用示例：
 
 返回任务的状态从 `quoting` 进入 `queued` / `running`，最终为 `completed`、`failed`、`cancelled` 或 `partial`。查询不发起生图。读取 `outputIds` 后调用 `get_output_preview` 即可拿到图片内容。
 
+`get_job` 的 `timeoutMs` 可填 0–25000 毫秒，省略或填 0 时立即查询。例如传入 `{"jobId":"任务ID","timeoutMs":25000}`，整批任务进入最终状态时立即返回，等满 25 秒仍在运行则返回当前进度。可以继续用同一个任务 ID 查询或等待。
+
 ## 去重、费用与生命周期
 
 - 手机断线、MCP 重连或超时后，使用**相同 requestId 和相同参数**查询/重试提交，返回已有任务，不会多发一轮。同一个 ID 配不同参数会被拒绝。失败或取消的任务也保留这个 ID。
@@ -146,12 +149,14 @@ Medium 固定 14 步、`k_euler_ancestral`、Heavy 负面预设（`ucPreset: 0`�
 
 ## 角色与多角色提示词
 
+编写或修改多角色提示词时，可以调用 `get_prompt_guide`（`topic` 为 `multi_character`）查看人数标签、动作配对、站位和完整示例。
+
 `set_parameters`、`quote_generation`、`enqueue_generation` 均接受顶层 `charCaptions` 数组（与 `parameters` 平级）。复用桌面的角色编辑器和生图队列，每项作为独立角色传给底层生图请求。
 
 - 省略 `charCaptions`：沿用工作台当前角色；传 `[]`：清空；传数组：整体替换，顺序保留。
 - 每项 `prompt` 必填且不能为空；`negativePrompt` 默认空字符串。
 - `useCoords` 默认 `false`，自动定位。设为 `true` 时必须提供 `x`、`y`，取值为 0–1，分别表示从左到右、从上到下的中心位置。未指定的坐标默认为 0.5。
-- 数量上限复用项目模型能力定义：V4/V4.5 为 6，V5 为 32，旧模型不支持；超限会报错，不会静默截断。切换到不支持当前角色数量的模型时，需要同时提供合规数组或 `[]`。
+- 数量上限复用项目模型能力定义：V4/V4.5 为 6，V5 为 22，旧模型不支持；超限会报错，不会静默截断。切换到不支持当前角色数量的模型时，需要同时提供合规数组或 `[]`。
 - `get_state` 返回完整 `charCaptions` 和当前模型的 `maxCharacterPrompts`；`get_job` 返回该任务提交时的角色快照。
 - `quote_generation` 只报价，不改变界面；`set_parameters` 和 `enqueue_generation` 会同步角色到界面。任务报价、队列和实际生成使用同一份角色快照，不受后续界面编辑影响。
 - Medium 的角色负面词保留在本地，底层不会发送，与桌面行为一致。

@@ -3,10 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { PNG } from "pngjs";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const native = vi.hoisted(() => ({ create: vi.fn(), write: vi.fn(), writeBuffer: vi.fn(), copyPng: vi.fn(), readBuffer: vi.fn(), readImage: vi.fn(), formats: vi.fn() }));
-vi.mock("electron", () => ({ app: {}, clipboard: { writeImage: native.write, writeBuffer: native.writeBuffer,
+const native = vi.hoisted(() => ({ create: vi.fn(), write: vi.fn(), writeText: vi.fn(), writeBuffer: vi.fn(), copyPng: vi.fn(), readBuffer: vi.fn(), readImage: vi.fn(), formats: vi.fn() }));
+vi.mock("electron", () => ({ app: {}, protocol: {}, clipboard: { writeImage: native.write, writeText: native.writeText, writeBuffer: native.writeBuffer,
   readBuffer: native.readBuffer, readImage: native.readImage, availableFormats: native.formats }, nativeImage: { createFromBuffer: native.create } }));
 vi.mock("./windows-png-clipboard", () => ({ copyPngToWindowsClipboard: native.copyPng }));
 
@@ -14,6 +15,7 @@ let root: string;
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "nai-image-copy-"));
   native.write.mockReset();
+  native.writeText.mockReset();
   native.writeBuffer.mockReset();
   native.copyPng.mockReset().mockResolvedValue(undefined);
   native.readBuffer.mockReset().mockReturnValue(Buffer.alloc(0));
@@ -59,6 +61,24 @@ it("leaves the clipboard untouched for missing, corrupt or non-image input", asy
   expect(native.write).not.toHaveBeenCalled();
   expect(native.writeBuffer).not.toHaveBeenCalled();
   expect(native.copyPng).not.toHaveBeenCalled();
+});
+
+it("copies the authorized local preview image or its native path", async () => {
+  const { copyLocalMediaToClipboard } = await import("./image-clipboard");
+  const { toLocalMediaUrl } = await import("./local-media-protocol");
+  const file = path.join(root, "深度图 #1.webp");
+  const bytes = await sharp({ create: { width: 19, height: 13, channels: 4, background: "blue" } }).webp().toBuffer();
+  await fs.writeFile(file, bytes);
+  const unregisteredUrl = `nai-local://file/${encodeURIComponent(pathToFileURL(file).href)}`;
+  await expect(copyLocalMediaToClipboard(unregisteredUrl, "path")).rejects.toThrow();
+  expect(native.writeText).not.toHaveBeenCalled();
+  const url = toLocalMediaUrl(file);
+  await copyLocalMediaToClipboard(url, "path");
+  expect(native.writeText).toHaveBeenCalledExactlyOnceWith(file);
+  expect(native.write).not.toHaveBeenCalled();
+  await copyLocalMediaToClipboard(url, "image");
+  expect(native.write).toHaveBeenCalledTimes(1);
+  expect(native.write.mock.calls[0][0].getSize()).toEqual({ width: 19, height: 13 });
 });
 
 it("reads original encoded PNG bytes before the bitmap and keeps embedded metadata", async () => {

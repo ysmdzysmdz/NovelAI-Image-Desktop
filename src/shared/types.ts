@@ -112,8 +112,10 @@ export function supportsNAIVariety(model: string): boolean {
   return !isNAIV5Model(model);
 }
 
+export const MAX_NAI_CHARACTER_PROMPTS = 22;
+
 export function maxNAICharacterPrompts(model: string): number {
-  return isNAIV5Model(model) ? 32 : isNAIV4PlusModel(model) ? 6 : 0;
+  return isNAIV5Model(model) ? MAX_NAI_CHARACTER_PROMPTS : isNAIV4PlusModel(model) ? 6 : 0;
 }
 
 function normalizeNAIBaseModel(model: string): string {
@@ -1139,6 +1141,8 @@ export interface NaiDesktopApi {
   listLocalPortraits: () => Promise<import("./local-portrait").LocalPortrait[]>;
   listLocalPoses: () => Promise<import("./local-pose").LocalPose[]>;
   listLocalOutfits: (collection: import("./local-outfit").OutfitCollection) => Promise<import("./local-outfit").LocalOutfit[]>;
+  readLocalGalleryAiReply: (imageUrl: string) => Promise<string>;
+  saveLocalGalleryAiReply: (imageUrl: string, reply: string) => Promise<void>;
   updateLocalData: (request: import("./local-data").LocalDataUpdate) => Promise<void>;
   searchInspiration: (request: import("./inspiration").InspirationSearchRequest) => Promise<import("./inspiration").InspirationSearchResult>;
   selectLocalDataDir: () => Promise<string | null>;
@@ -1364,6 +1368,7 @@ export interface NaiDesktopApi {
   favoriteWallpaper: (id: string) => Promise<import("./wallpaper").WallpaperSaveResult>;
   favoriteWallpaperFile: (filePath: string) => Promise<import("./wallpaper").WallpaperSaveResult>;
   copyImageToClipboard: (filePath: string) => Promise<void>;
+  copyLocalMediaToClipboard: (url: string, target: "image" | "path") => Promise<void>;
   selectWallpaperDir: () => Promise<string | null>;
   openWallpaperDir: () => Promise<void>;
   selectPresetImageDir: (copyExisting?: boolean) => Promise<string | null>;
@@ -1376,6 +1381,7 @@ export interface NaiDesktopApi {
   listImageToTextPrompts: (directory: string) => Promise<string[]>;
   downloadImageToTextPrompts: (directory: string, repository: string) => Promise<number>;
   readImageToTextPrompt: (directory: string, file: string) => Promise<string>;
+  assembleImageToTextPrompt: (directory: string, file: string, basePrompt: string, imageUrl: string, copyToClipboard?: boolean) => Promise<string>;
   saveImageToTextPrompt: (directory: string, file: string | null, name: string, content: string) => Promise<void>;
   deleteImageToTextPrompt: (directory: string, file: string) => Promise<void>;
   getLocalGalleryStatus: () => Promise<import("./local-gallery").LocalGalleryStatus>;

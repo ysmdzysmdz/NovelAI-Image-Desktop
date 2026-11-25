@@ -4,12 +4,14 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import axios from "axios";
-import { ipcMain, shell } from "electron";
+import { app, ipcMain, shell } from "electron";
 import { extract } from "tar";
 import { parseGitHubRepository } from "../../src/shared/github-repository";
 import { LOCAL_GALLERY_FOLDER, type LocalGalleryProgress, type LocalGalleryStatus } from "../../src/shared/local-gallery";
-import { OUTFIT_MANIFESTS, type OutfitCollection } from "../../src/shared/local-outfit";
+import { ANCIENT_CHINESE_OUTFIT_COLLECTION, OUTFIT_MANIFESTS, type OutfitCollection } from "../../src/shared/local-outfit";
 import { installedAppDir } from "./app-mode";
+import { GALLERY_REPLIES_FILENAME, preserveGalleryAiReplies, readGalleryAiReply, saveGalleryAiReply, type GalleryReplyGroup } from "./local-gallery-replies";
+import { localMediaUrlToPath } from "./local-media-protocol";
 import { loadLocalOutfits } from "./local-outfits";
 import { loadLocalPortraits } from "./local-portraits";
 import { loadLocalPoses } from "./local-poses";
@@ -37,6 +39,12 @@ function activeDatabase(): string {
   const directory = databaseDirectory(getSetting("localGalleryDir"));
   if (!directory) throw new Error("请在「设置 → 数据与存储」下载本地数据库或选择已有目录。");
   return directory;
+}
+
+function galleryImagePath(imageUrl: unknown): string {
+  const imagePath = typeof imageUrl === "string" ? localMediaUrlToPath(imageUrl) : null;
+  if (!imagePath) throw new Error("请选择本地图片。");
+  return imagePath;
 }
 
 function writableDirectory(folder: string): string {
@@ -70,6 +78,7 @@ function archiveExtractor(directory: string) {
         return false;
       }
       archiveRoot = parts[0];
+      if (parts[1]?.toLowerCase() === "data" && parts[2]?.toLowerCase() === GALLERY_REPLIES_FILENAME) return false;
       let prefix = "";
       for (const part of parts.slice(1)) {
         prefix += (prefix ? "/" : "") + part;
@@ -131,6 +140,8 @@ async function downloadDatabase(
     }
     checkDestination();
     const replacing = fs.existsSync(destination);
+    const currentDatabase = databaseDirectory(parent) ?? (replacing ? destination : null);
+    if (currentDatabase) preserveGalleryAiReplies(currentDatabase, incoming);
     if (replacing) fs.renameSync(destination, previous);
     try {
       fs.renameSync(incoming, destination);
@@ -159,10 +170,36 @@ async function downloadDatabase(
 
 export function registerLocalGalleryIpc() {
   let progress: LocalGalleryProgress | null = null;
+  const replyGroups = new Map<string, GalleryReplyGroup>();
+
+  function registerReplyGroup(key: string, urls: string[]) {
+    const imagePaths = [...new Set(urls.map(galleryImagePath))];
+    const group = { key, imagePaths };
+    for (const imagePath of imagePaths) replyGroups.set(imagePath, group);
+  }
 
   ipcMain.handle("localPortraits:list", () => loadLocalPortraits(activeDatabase()));
-  ipcMain.handle("localPoses:list", () => loadLocalPoses(activeDatabase()));
-  ipcMain.handle("localOutfits:list", (_event, collection: OutfitCollection) => loadLocalOutfits(activeDatabase(), collection));
+  ipcMain.handle("localPoses:list", () => loadLocalPoses(activeDatabase()).then(poses => {
+    for (const pose of poses) registerReplyGroup(`pose/${pose.id}`, pose.views.flatMap(view => [view.imageUrl, view.depthUrl]));
+    return poses;
+  }));
+  ipcMain.handle("localOutfits:list", (_event, collection: OutfitCollection) => loadLocalOutfits(activeDatabase(), collection).then(outfits => {
+    if (collection === ANCIENT_CHINESE_OUTFIT_COLLECTION) {
+      for (const outfit of outfits) {
+        registerReplyGroup(`outfit/${collection}/${outfit.id}`, [outfit.imageUrl, ...outfit.views.map(view => view.imageUrl)]);
+      }
+    }
+    return outfits;
+  }));
+  ipcMain.handle("localGallery:readAiReply", (_event, imageUrl: unknown) => {
+    const imagePath = galleryImagePath(imageUrl);
+    return readGalleryAiReply(activeDatabase(), imagePath, app.getPath("userData"), replyGroups.get(imagePath));
+  });
+  ipcMain.handle("localGallery:saveAiReply", (_event, imageUrl: unknown, reply: unknown) => {
+    if (typeof reply !== "string") throw new Error("回答内容无效。");
+    const imagePath = galleryImagePath(imageUrl);
+    saveGalleryAiReply(activeDatabase(), imagePath, reply, replyGroups.get(imagePath));
+  });
   ipcMain.handle("localGallery:status", (): LocalGalleryStatus => ({
     databaseDirectory: databaseDirectory(getSetting("localGalleryDir")), progress,
   }));
@@ -194,6 +231,7 @@ export function registerLocalGalleryIpc() {
     let downloading = true;
     try {
       await downloadDatabase(folder, repository, value => { if (downloading) updateProgress(value); });
+      replyGroups.clear();
       if (!event.sender.isDestroyed()) event.sender.send("localGallery:installed");
     } finally {
       downloading = false;

@@ -8,7 +8,7 @@ import { registerLocalGalleryIpc } from "./ipc/local-gallery";
 import { listSystemFonts } from "./ipc/system-fonts";
 import { createTranslationProxySync, TRANSLATION_PARTITION } from "./ipc/translation-session-proxy";
 import { isTranslationNavigation } from "./ipc/translation-navigation";
-import { copyImageToClipboard, readClipboardImageFiles, savePastedImageFiles } from "./ipc/image-clipboard";
+import { copyImageToClipboard, copyLocalMediaToClipboard, readClipboardImageFiles, savePastedImageFiles } from "./ipc/image-clipboard";
 import { clearImageInputs } from "./ipc/image-input-cleanup";
 import {
   app,
@@ -25,6 +25,7 @@ import fs from "fs";
 import { startMcpControlServer } from "./mcp/control-server";
 import { createMcpRendererBridge } from "./mcp/renderer-bridge";
 import { callMcpOutputTool } from "./mcp/output-tools";
+import { MCP_PROMPT_GUIDE_FILES } from "../src/shared/mcp";
 import { fileURLToPath } from "url";
 import { openImage } from "./ipc/open-image";
 import { resolveComicProjectMedia } from "./ipc/comic-project-backup";
@@ -706,6 +707,7 @@ function registerIpc() {
   );
   ipcMain.handle("imageInput:readClipboard", () => readClipboardImageFiles());
   ipcMain.handle("image:copyToClipboard", (_event, filePath: string) => copyImageToClipboard(filePath));
+  ipcMain.handle("image:copyLocalMediaToClipboard", (_event, url: unknown, target: unknown) => copyLocalMediaToClipboard(url, target));
   ipcMain.handle("imageInput:save", async (_event, images: unknown) => {
     if (imageInputCleanupStarted) throw new Error("应用正在退出，无法粘贴图片。");
     const pending = savePastedImageFiles(images);
@@ -1052,11 +1054,17 @@ app.whenReady().then(async () => {
     try {
       const control = await startMcpControlServer({
         connectionFile: path.join(app.getPath("userData"), "mcp-connection.json"),
-        call: (name, args) => name === "search_inspiration"
-          ? localTools.searchInspiration(args)
-          : name === "list_outputs" || name === "get_output_preview"
-          ? callMcpOutputTool(name, args, getHistory)
-          : mcpBridge!.request(name, args),
+        call: async (name, args) => {
+          if (name === "get_prompt_guide") {
+            const topic = args.topic as keyof typeof MCP_PROMPT_GUIDE_FILES;
+            const guideFile = MCP_PROMPT_GUIDE_FILES[topic];
+            const text = await fs.promises.readFile(path.join(app.getAppPath(), "docs", guideFile), "utf8");
+            return { content: [{ type: "text", text }] };
+          }
+          if (name === "search_inspiration") return localTools.searchInspiration(args);
+          if (name === "list_outputs" || name === "get_output_preview") return callMcpOutputTool(name, args, getHistory);
+          return mcpBridge!.request(name, args);
+        },
       });
       app.once("before-quit", () => { mcpBridge?.dispose(); void control.close(); });
     } catch {

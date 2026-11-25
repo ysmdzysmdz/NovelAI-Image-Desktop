@@ -23,6 +23,8 @@ export function replacePrompt(view: EditorView, value: string, cursor?: number) 
 
 export function PromptEditor(props: {
   readOnly?: boolean;
+  highlightLines?: boolean;
+  ariaLabelledBy?: string;
   id?: string; value: string; className?: string; placeholder?: string; capsuleTarget?: string;
   onReady?: (view: EditorView | null) => void;
   onChange?: (value: string, cursor: number) => void;
@@ -41,12 +43,19 @@ export function PromptEditor(props: {
   const attributes = () => [
     placeholderExtension(latest.current.placeholder ?? ""),
     EditorState.readOnly.of(Boolean(latest.current.readOnly)),
-    EditorView.contentAttributes.of({ id: latest.current.id ?? "", "aria-label": latest.current.placeholder || "Prompt", spellcheck: "false" }),
+    EditorView.contentAttributes.of({
+      id: latest.current.id ?? "",
+      ...(latest.current.ariaLabelledBy
+        ? { "aria-labelledby": latest.current.ariaLabelledBy }
+        : { "aria-label": latest.current.placeholder || "Prompt" }),
+      spellcheck: "false",
+    }),
+    latest.current.highlightLines === false ? [] : promptLineBackgrounds,
   ];
   useLayoutEffect(() => {
     const view = new EditorView({ parent: host.current!, state: EditorState.create({
       doc: latest.current.value,
-      extensions: [history(), drawSelection(), promptLineBackgrounds, EditorView.lineWrapping, config.current.of(attributes()),
+      extensions: [history(), drawSelection(), EditorView.lineWrapping, config.current.of(attributes()),
         Prec.highest(EditorView.domEventHandlers({
           keydown: (event) => { latest.current.onKeyDown?.(event); return event.defaultPrevented; },
           compositionstart: () => { latest.current.onCompositionStart?.(); },
@@ -76,6 +85,6 @@ export function PromptEditor(props: {
   }, [props.value]);
   useLayoutEffect(() => {
     editor.current?.dispatch({ effects: config.current.reconfigure(attributes()) });
-  }, [props.placeholder, props.id, props.readOnly]);
+  }, [props.placeholder, props.id, props.readOnly, props.highlightLines, props.ariaLabelledBy]);
   return <div ref={host} className={`prompt-box prompt-cm ${props.className ?? ""}`} data-capsule-prompt={props.capsuleTarget} />;
 }

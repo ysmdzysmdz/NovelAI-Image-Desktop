@@ -18,7 +18,10 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
   delete electronEnv.ELECTRON_RUN_AS_NODE;
   delete electronEnv.VITE_DEV_SERVER_URL;
   delete electronEnv.NAI_DESKTOP_MCP_DISABLED;
-  const child = spawn(require('electron'), ['.'], { cwd: root, env: electronEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const packagedExecutable = process.argv[2];
+  const child = spawn(packagedExecutable ?? require('electron'), packagedExecutable ? [] : ['.'], {
+    cwd: root, env: electronEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
   let diagnostics = '';
   child.stdout.on('data', data => { diagnostics += data; });
   child.stderr.on('data', data => { diagnostics += data; });
@@ -39,6 +42,17 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
     }
     assert.equal(state?.structuredContent?.ready, true, JSON.stringify(state) + diagnostics.slice(-1200));
     assert.equal(state.structuredContent.account.hasToken, false);
+    for (const [topic, file] of [
+      ['multi_character', 'multi-character.md'],
+      ['model_full', 'model-full.md'],
+      ['model_medium', 'model-medium.md'],
+      ['base', 'base.md'],
+    ]) {
+      const guide = await client.callTool({ name: 'get_prompt_guide', arguments: { topic } });
+      assert(!guide.isError, JSON.stringify(guide));
+      const guideText = await fs.readFile(path.join(root, 'docs', file), 'utf8');
+      assert.deepEqual(guide.content, [{ type: 'text', text: guideText }]);
+    }
     const changed = await client.callTool({ name: 'set_parameters', arguments: { parameters: { model: 'nai-diffusion-4-5-full', positivePrompt: 'MCP desktop integration landscape', seed: 123, seedMode: 'fixed' }, batchCount: 2, charCaptions: [{ prompt: 'red hair', negativePrompt: 'hat', useCoords: true, x: 0, y: 0.5 }, { prompt: 'blue hair' }] } });
     assert(!changed.isError, JSON.stringify(changed));
     const live = await client.callTool({ name: 'get_state', arguments: {} });
@@ -63,7 +77,7 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
       exit = await Promise.race([finished, new Promise((_, reject) => { exitTimer = setTimeout(() => reject(new Error('Electron capture did not exit.')), 20_000); })]);
     } finally { clearTimeout(exitTimer); }
     assert.equal(exit.code, 0, diagnostics.slice(-1200));
-    console.log('PASS: production Electron startup, preload/main-frame IPC authorization, live parameter synchronization, output listing and clean shutdown using an isolated profile; no paid image requests.');
+    console.log('PASS: Electron startup, bundled prompt guide, preload/main-frame IPC authorization, live parameter synchronization, output listing and clean shutdown using an isolated profile; no paid image requests.');
   } finally {
     await client.close();
     if (child.exitCode === null && !child.killed) { child.kill(); await finished; }

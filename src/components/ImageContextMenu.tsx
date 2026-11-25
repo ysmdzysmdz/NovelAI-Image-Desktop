@@ -6,21 +6,25 @@ import { imageActionText } from "../shared/images/image-actions";
 import { wallpaperText, type WallpaperSaveResult } from "../shared/wallpaper";
 import type { AppLanguage } from "../shared/types";
 
-export function ImageContextMenu({ image, x, y, language, onClose, onDelete, onFavorite, onRename, onRefresh, onError }: {
-  image: { name: string; filePath: string } | null;
+type ImageMenuAction = {
+  label: string;
+  run: () => void | Promise<unknown>;
+  disabled?: boolean;
+};
+
+type ImageMenuPosition = {
   x: number;
   y: number;
-  language?: AppLanguage;
   onClose: () => void;
-  onDelete: () => void | Promise<unknown>;
-  onFavorite?: () => Promise<WallpaperSaveResult>;
-  onRename?: () => void;
-  onRefresh?: () => void | Promise<unknown>;
   onError?: (message: string) => void;
+};
+
+export function ImageActionMenu({ name, x, y, onClose, onError, actions, inline = false }: ImageMenuPosition & {
+  name?: string;
+  actions: ImageMenuAction[];
+  inline?: boolean;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  const text = imageActionText(language);
-  const wallpaper = wallpaperText(language);
   const setToast = useAppStore(state => state.setToast);
 
   useLayoutEffect(() => {
@@ -37,7 +41,7 @@ export function ImageContextMenu({ image, x, y, language, onClose, onDelete, onF
         previous.focus({ preventScroll: true });
       }
     };
-  }, [x, y, image?.filePath]);
+  }, [x, y, name]);
 
   useEffect(() => {
     const outside = (event: Event) => {
@@ -64,7 +68,7 @@ export function ImageContextMenu({ image, x, y, language, onClose, onDelete, onF
     });
   }
 
-  return <AppPortal><div ref={menuRef} className="output-image-menu" role="menu" aria-label={image?.name}
+  const menu = <div ref={menuRef} className="output-image-menu" role="menu" aria-label={name}
     style={{ left: x, top: y }} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
     onKeyDown={event => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); return; }
@@ -77,25 +81,46 @@ export function ImageContextMenu({ image, x, y, language, onClose, onDelete, onF
       if (next < 0) return;
       event.preventDefault(); event.stopPropagation(); items[next]?.focus();
     }}>
-    <button type="button" role="menuitem" disabled={!image} onClick={() => run(async () => {
+    {actions.map(action => <button key={action.label} type="button" role="menuitem" disabled={action.disabled}
+      onClick={() => run(action.run)}>{action.label}</button>)}
+  </div>;
+  return inline ? menu : <AppPortal>{menu}</AppPortal>;
+}
+
+export function ImageContextMenu({ image, language, onDelete, onFavorite, onRename, onRefresh, ...position }: ImageMenuPosition & {
+  image: { name: string; filePath: string } | null;
+  language?: AppLanguage;
+  onDelete: () => void | Promise<unknown>;
+  onFavorite?: () => Promise<WallpaperSaveResult>;
+  onRename?: () => void;
+  onRefresh?: () => void | Promise<unknown>;
+}) {
+  const text = imageActionText(language);
+  const wallpaper = wallpaperText(language);
+  const setToast = useAppStore(state => state.setToast);
+  const disabled = !image;
+  const actions: ImageMenuAction[] = [
+    { label: wallpaper.favorite, disabled, run: async () => {
       if (!image) return;
       try {
         const result = await (onFavorite ? onFavorite() : window.naiDesktop.favoriteWallpaperFile(image.filePath));
         setToast(result.alreadySaved ? wallpaper.exists : wallpaper.saved);
       } catch (error) { throw new Error(wallpaper.failed + (error instanceof Error ? error.message : String(error))); }
-    })}>{wallpaper.favorite}</button>
-    <button type="button" role="menuitem" disabled={!image} onClick={() => run(async () => {
+    } },
+    { label: text.reveal, disabled, run: async () => {
       if (image && !(await window.naiDesktop.openInExplorer(image.filePath)).ok) throw new Error(text.reveal);
-    })}>{text.reveal}</button>
-    <button type="button" role="menuitem" disabled={!image} onClick={() => run(async () => {
+    } },
+    { label: text.copy, disabled, run: async () => {
       if (!image) return;
       await window.naiDesktop.copyImageToClipboard(image.filePath);
       setToast(text.copied);
-    })}>{text.copy}</button>
-    {onRename && <button type="button" role="menuitem" disabled={!image} onClick={() => run(onRename)}>{text.rename}</button>}
-    <button type="button" role="menuitem" disabled={!image} onClick={() => run(async () => {
-      if (image && await confirmAction(text.deleteConfirm.replace("{name}", () => image.name), text.deleteTitle)) await onDelete();
-    })}>{text.remove}</button>
-    {onRefresh && <button type="button" role="menuitem" onClick={() => run(onRefresh)}>{text.refresh}</button>}
-  </div></AppPortal>;
+    } },
+  ];
+  if (onRename) actions.push({ label: text.rename, disabled, run: onRename });
+  actions.push({ label: text.remove, disabled, run: async () => {
+    if (image && await confirmAction(text.deleteConfirm.replace("{name}", () => image.name), text.deleteTitle)) await onDelete();
+  } });
+  if (onRefresh) actions.push({ label: text.refresh, run: onRefresh });
+
+  return <ImageActionMenu key={image?.filePath} {...position} name={image?.name} actions={actions} />;
 }

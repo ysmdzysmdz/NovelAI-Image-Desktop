@@ -28,7 +28,16 @@ const assert = require('node:assert/strict');
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 11);
+    assert.equal(tools.length, 12);
+    for (const tool of tools) assert.match(tool.description, /\p{Script=Han}/u, tool.name);
+    const guide = tools.find(tool => tool.name === 'get_prompt_guide');
+    assert.deepEqual(guide.inputSchema.required, ['topic']);
+    assert.deepEqual(guide.inputSchema.properties.topic.enum, ['multi_character', 'model_full', 'model_medium', 'base']);
+    assert.equal(guide.annotations.readOnlyHint, true);
+    for (const args of [{}, { topic: '../package.json' }]) {
+      const invalidGuide = await client.callTool({ name: 'get_prompt_guide', arguments: args });
+      assert.equal(invalidGuide.isError, true);
+    }
     const inspiration = tools.find(tool => tool.name === 'search_inspiration');
     assert.deepEqual(inspiration.inputSchema.properties.source.enum, ['artist', 'general', 'character']);
     assert.deepEqual(inspiration.inputSchema.required, ['source', 'query']);
@@ -36,11 +45,12 @@ const assert = require('node:assert/strict');
     for (const name of ['set_parameters', 'quote_generation', 'enqueue_generation']) {
       const model = tools.find(tool => tool.name === name).inputSchema.properties.parameters.properties.model;
       assert(model.enum.includes('nai-diffusion-5-full-medium'));
-      assert.match(model.description, /fixed 14 steps/);
+      assert.match(model.description, /固定使用 14 步/);
       const characters = tools.find(tool => tool.name === name).inputSchema.properties.charCaptions;
       assert.equal(characters.type, 'array');
-      assert.equal(characters.maxItems, 32);
+      assert.equal(characters.maxItems, 22);
       assert(characters.items.required.includes('prompt'));
+      assert.match(characters.description, /get_prompt_guide.*multi_character/);
     }
     for (const name of ['list_presets', 'apply_preset']) {
       assert(!tools.some(tool => tool.name === name));
@@ -73,6 +83,19 @@ const assert = require('node:assert/strict');
     const badSearch = await client.callTool({ name: 'search_inspiration', arguments: { source: 'all', query: ' ' } });
     assert.equal(badSearch.isError, true);
     assert.equal(calls.length, 4);
+    const getJob = tools.find(tool => tool.name === 'get_job');
+    assert.match(getJob.description, /整批任务/);
+    assert.deepEqual(getJob.inputSchema.required, ['jobId']);
+    assert.equal(getJob.inputSchema.properties.timeoutMs.maximum, 25000);
+    const jobArgs = { jobId: 'smoke-job', timeoutMs: 25000 };
+    const job = await client.callTool({ name: 'get_job', arguments: jobArgs });
+    assert(!job.isError, JSON.stringify(job));
+    assert.deepEqual(job.structuredContent.arguments, jobArgs);
+    for (const timeoutMs of [-1, 0.5, 25001]) {
+      const invalidWait = await client.callTool({ name: 'get_job', arguments: { ...jobArgs, timeoutMs } });
+      assert.equal(invalidWait.isError, true);
+    }
+    assert.equal(calls.length, 5);
     await app.close();
     const disconnected = await client.callTool({ name: 'get_state', arguments: {} });
     assert.equal(disconnected.isError, true);

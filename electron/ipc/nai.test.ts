@@ -643,7 +643,7 @@ describe("V4 character prompt payload", () => {
     expect(payload.parameters.reference_image_multiple).toBeUndefined();
     expect(payload.parameters.director_reference_images).toBeUndefined();
     expect(payload.parameters.v4_negative_prompt.legacy_uc).toBe(false);
-    expect(prompt.caption.char_captions).toHaveLength(32);
+    expect(prompt.caption.char_captions).toHaveLength(22);
   });
 
   it("keeps Precise Reference limited to V4.5 while V5 remains a structured-prompt model", () => {

@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   listLocalPortraits: () => ipcRenderer.invoke("localPortraits:list"),
   listLocalPoses: () => ipcRenderer.invoke("localPoses:list"),
   listLocalOutfits: (collection: import("../src/shared/local-outfit").OutfitCollection) => ipcRenderer.invoke("localOutfits:list", collection),
+  readLocalGalleryAiReply: (imageUrl: string) => ipcRenderer.invoke("localGallery:readAiReply", imageUrl),
+  saveLocalGalleryAiReply: (imageUrl: string, reply: string) => ipcRenderer.invoke("localGallery:saveAiReply", imageUrl, reply),
   getLocalGalleryStatus: () => ipcRenderer.invoke("localGallery:status"),
   selectLocalGalleryDir: () => ipcRenderer.invoke("localGallery:selectDir"),
   resetLocalGalleryDir: () => ipcRenderer.invoke("localGallery:resetDir"),
@@ -43,6 +45,8 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   listImageToTextPrompts: (folder: string) => ipcRenderer.invoke("imageToTextPrompts:list", folder),
   downloadImageToTextPrompts: (folder: string, repository: string) => ipcRenderer.invoke("imageToTextPrompts:download", folder, repository),
   readImageToTextPrompt: (folder: string, file: string) => ipcRenderer.invoke("imageToTextPrompts:read", folder, file),
+  assembleImageToTextPrompt: (folder: string, file: string, basePrompt: string, imageUrl: string, copyToClipboard?: boolean) =>
+    ipcRenderer.invoke("imageToTextPrompts:assemble", folder, file, basePrompt, imageUrl, copyToClipboard),
   saveImageToTextPrompt: (folder: string, file: string | null, name: string, content: string) =>
     ipcRenderer.invoke("imageToTextPrompts:save", folder, file, name, content),
   deleteImageToTextPrompt: (folder: string, file: string) => ipcRenderer.invoke("imageToTextPrompts:delete", folder, file),
@@ -224,6 +228,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   favoriteWallpaper: (id: string) => ipcRenderer.invoke("wallpaper:favorite", id),
   favoriteWallpaperFile: (filePath: string) => ipcRenderer.invoke("wallpaper:favoriteFile", filePath),
   copyImageToClipboard: (filePath: string) => ipcRenderer.invoke("image:copyToClipboard", filePath),
+  copyLocalMediaToClipboard: (url: string, target: "image" | "path") => ipcRenderer.invoke("image:copyLocalMediaToClipboard", url, target),
   selectWallpaperDir: () => ipcRenderer.invoke("wallpaper:selectDir"),
   openWallpaperDir: () => ipcRenderer.invoke("wallpaper:openDir"),
   selectPresetImageDir: (copyExisting?: boolean) => ipcRenderer.invoke("stylePreset:selectDir", copyExisting),

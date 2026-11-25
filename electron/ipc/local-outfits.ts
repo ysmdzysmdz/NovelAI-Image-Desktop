@@ -20,7 +20,7 @@ export async function loadLocalOutfits(directory: string, collection: OutfitColl
   }
 
   return rows.map(row => ({
-    id: row.id, category: row.分类, name: row.服装名称, tags: row.标签, prompt: row.关键词,
+    id: row.id, collection, category: row.分类, name: row.服装名称, tags: row.标签, prompt: row.关键词,
     searchText: [row.id, row.分类, row.服装名称, ...row.标签, row.关键词, row.检索].join(" ").normalize("NFKC").toLowerCase(),
     thumbnailUrl: mediaUrl(row.缩略图, "thumbs"), imageUrl: mediaUrl(row.原图, "img"),
     views: (row.views ?? []).map(view => ({ id: view.id, imageUrl: mediaUrl(view.原图, "img") })),

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../../app/store";
 import { Icon } from "../../components/icons";
-import { PreviewImageViewer } from "../../components/PreviewImageViewer";
+import { LocalGalleryDetail } from "../../components/LocalGalleryDetail";
 import { Button, SelectMenu } from "../../components/ui";
 import { desktopUiFormat, desktopUiText } from "../../shared/i18n";
 import type { LocalPortrait } from "../../shared/local-portrait";
@@ -13,33 +13,14 @@ function PortraitBadges({ portrait }: { portrait: LocalPortrait }) {
 }
 
 function PortraitDetail({ portrait, onClose }: { portrait: LocalPortrait; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const language = useAppStore(state => state.settings?.language);
   const t = (key: string) => desktopUiText(language, key);
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
-  return <dialog ref={dialog} className="portrait-dialog" aria-labelledby="portrait-detail-title"
-    onCancel={event => { event.preventDefault(); onClose(); }}
-    onClick={event => { if (event.target === dialog.current) onClose(); }}>
-    <div className="portrait-detail">
-      <PreviewImageViewer images={[{ src: portrait.imageUrl, alt: portrait.title }]} index={0} showNavigation={false} onIndex={() => {}} clickToZoom />
-      <section className="portrait-detail-info">
-        <header>
-          <PortraitBadges portrait={portrait} />
-          <button type="button" className="btn btn-ghost" aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
-        </header>
-        <h2 id="portrait-detail-title">{portrait.title}</h2>
-        <dl>
-          <dt>{t("portrait.style")}</dt><dd>{portrait.style}</dd>
-          <dt>{t("portrait.size")}</dt><dd>{portrait.width} × {portrait.height}</dd>
-        </dl>
-      </section>
-    </div>
-  </dialog>;
+  return <LocalGalleryDetail title={portrait.title} badges={<PortraitBadges portrait={portrait} />}
+    image={{ src: portrait.imageUrl, alt: portrait.title }} basePrompt={portrait.title} onClose={onClose}
+    info={<dl>
+      <dt>{t("portrait.style")}</dt><dd>{portrait.style}</dd>
+      <dt>{t("portrait.size")}</dt><dd>{portrait.width} × {portrait.height}</dd>
+    </dl>} />;
 }
 
 export function LocalPortraitGallery({ active, onClose }: { active: boolean; onClose: () => void }) {

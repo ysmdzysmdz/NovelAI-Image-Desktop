@@ -96,6 +96,10 @@
     "files": [
       "dist/**",
       "dist-electron/**",
+      "docs/multi-character.md",
+      "docs/model-full.md",
+      "docs/model-medium.md",
+      "docs/base.md",
       "THIRD_PARTY_NOTICES.md",
       "!**/*.map",
       "package.json"

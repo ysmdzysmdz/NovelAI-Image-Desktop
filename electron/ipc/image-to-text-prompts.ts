@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import axios from "axios";
-import { ipcMain, shell } from "electron";
+import { clipboard, ipcMain, shell } from "electron";
 import JSZip from "jszip";
 import { parseGitHubRepository } from "../../src/shared/github-repository";
 import { installedAppDir } from "./app-mode";
+import { localMediaUrlToPath } from "./local-media-protocol";
 import { sourceProxyConfig } from "./proxy";
 import { standbyDialog } from "./standby-dialog";
 import { defaultImageToTextPromptDir, getSetting, setSetting } from "./store";
@@ -50,6 +51,10 @@ function listPrompts(directory: string, prefix = ""): string[] {
     else if (entry.isFile() && MARKDOWN_EXTENSION.test(entry.name)) files.push(file);
   }
   return files.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+function readPrompt(directory: string, file: string): string {
+  return fs.readFileSync(promptPath(directory, file), "utf8");
 }
 
 function replacePrompt(file: string, content: string) {
@@ -267,7 +272,16 @@ export function registerImageToTextPromptIpc() {
   ipcMain.handle("imageToTextPrompts:download", (_event, folder: string, repository: string) =>
     write(() => downloadPrompts(() => directory(folder), repository)));
   ipcMain.handle("imageToTextPrompts:read", (_event, folder: string, file: string) =>
-    fs.readFileSync(promptPath(directory(folder), file), "utf8"));
+    readPrompt(directory(folder), file));
+  ipcMain.handle("imageToTextPrompts:assemble", (_event, folder: string, file: string,
+    basePrompt: string, imageUrl: string, copyToClipboard = false) => {
+    const imagePath = typeof imageUrl === "string" ? localMediaUrlToPath(imageUrl) : null;
+    if (!imagePath || typeof basePrompt !== "string") throw new Error("请选择本地图片。");
+    const markdown = readPrompt(directory(folder), file);
+    const assembled = `${markdown}\n\n# 基础提示词\n${basePrompt}\n\n# 图片路径\n${imagePath}`;
+    if (copyToClipboard === true) clipboard.writeText(assembled);
+    return assembled;
+  });
   ipcMain.handle("imageToTextPrompts:save", (_event, folder: string, file: string | null, name: string, content: string) =>
     write(() => savePrompt(directory(folder), file, name, content)));
   ipcMain.handle("imageToTextPrompts:delete", (_event, folder: string, file: string) =>

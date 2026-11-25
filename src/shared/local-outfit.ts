@@ -1,5 +1,6 @@
 export const OUTFIT_COLLECTIONS = ["realistic", "shisei", "charadb", "gia-anime"] as const;
 export type OutfitCollection = typeof OUTFIT_COLLECTIONS[number];
+export const ANCIENT_CHINESE_OUTFIT_COLLECTION = "shisei";
 
 export const OUTFIT_MANIFESTS: Record<OutfitCollection, string> = {
   realistic: "costume-zh.json",
@@ -26,6 +27,7 @@ export function outfitCollectionLabel(collection: OutfitCollection, alias?: stri
 export type OutfitView = { id: string; imageUrl: string };
 export type LocalOutfit = {
   id: string;
+  collection: OutfitCollection;
   category: string;
   name: string;
   tags: string[];

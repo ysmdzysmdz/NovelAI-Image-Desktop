@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import JSZip from "jszip";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_IMAGE_TO_TEXT_PROMPT_REPOSITORY } from "../../src/shared/image-to-text-prompts";
@@ -11,6 +12,7 @@ const mock = vi.hoisted(() => ({
   choose: vi.fn(),
   open: vi.fn(),
   trash: vi.fn(),
+  copyText: vi.fn(),
   createClient: vi.fn(),
 }));
 
@@ -18,6 +20,7 @@ vi.mock("electron", () => ({
   app: { getPath: (key: string) => key === "exe" ? path.join(mock.root, "installed", "app.exe") : mock.root },
   safeStorage: { isEncryptionAvailable: () => false },
   dialog: { showOpenDialog: mock.choose },
+  clipboard: { writeText: mock.copyText },
   ipcMain: { handle: mock.handle },
   shell: { openPath: mock.open, trashItem: mock.trash },
 }));
@@ -40,6 +43,28 @@ afterEach(() => fs.rmSync(mock.root, { recursive: true, force: true }));
 
 const commit = "a".repeat(40);
 const tree = "b".repeat(40);
+
+it("previews and copies the selected Markdown with the exact metadata and native image path", async () => {
+  const { getSetting } = await import("./store");
+  const { toLocalMediaUrl } = await import("./local-media-protocol");
+  const directory = getSetting("imageToTextPromptDir");
+  const file = "子目录/详细 #2.MD";
+  const templatePath = path.join(directory, file);
+  const imagePath = path.join(mock.root, "图库 #1", "姿势", "侧面.png");
+  const base = "全身单人・标准系,后仰坐";
+  fs.mkdirSync(path.dirname(templatePath), { recursive: true });
+  fs.writeFileSync(templatePath, "# Template\r\n保留空白  \n");
+  const tail = `\n\n# 基础提示词\n${base}\n\n# 图片路径\n${imagePath}`;
+  const unauthorized = `nai-local://file/${encodeURIComponent(pathToFileURL(imagePath).href)}`;
+  expect(() => invoke("assemble", directory, file, base, unauthorized, true)).toThrow("请选择本地图片");
+  const imageUrl = toLocalMediaUrl(imagePath);
+  expect(invoke("assemble", directory, file, base, imageUrl)).toBe("# Template\r\n保留空白  \n" + tail);
+  expect(mock.copyText).not.toHaveBeenCalled();
+  fs.writeFileSync(templatePath, "# Edited");
+  expect(invoke("assemble", directory, file, base, imageUrl, true)).toBe("# Edited" + tail);
+  expect(mock.copyText).toHaveBeenCalledExactlyOnceWith("# Edited" + tail);
+  expect(fs.readFileSync(templatePath, "utf8")).toBe("# Edited");
+});
 
 function githubFixture() {
   const api = vi.fn()

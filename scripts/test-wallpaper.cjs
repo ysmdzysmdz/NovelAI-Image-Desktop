@@ -130,6 +130,9 @@ if (!process.versions.electron) {
     const clipboardImages = [];
     const { clipboard } = require('electron');
     clipboard.writeImage = image => { clipboardImages.push(image.getSize()); };
+    const recordPng = bytes => { clipboardImages.push(nativeImage.createFromBuffer(bytes).getSize()); };
+    clipboard.writeBuffer = (_format, bytes) => recordPng(bytes);
+    require('../dist-electron/electron/ipc/windows-png-clipboard').copyPngToWindowsClipboard = async bytes => recordPng(bytes);
     ipcMain.handle('image:copyToClipboard', (_event, file) => require('../dist-electron/electron/ipc/image-clipboard').copyImageToClipboard(file));
     const deleted = [];
     ipcMain.handle('storage:delete', (_event, id) => { deleted.push(id);return {ok:true}; });

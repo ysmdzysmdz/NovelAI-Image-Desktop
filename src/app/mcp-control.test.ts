@@ -27,7 +27,9 @@ function mockApi() {
   };
 }
 const submit = async (args: Record<string, unknown>) => (await controller.call("enqueue_generation", args)).structuredContent!.job as McpJob;
-const readJob = async (id: string) => (await controller.call("get_job", { jobId: id })).structuredContent!.job as McpJob;
+const readJob = async (id: string, timeoutMs?: number) => (await controller.call("get_job", {
+  jobId: id, ...(timeoutMs === undefined ? {} : { timeoutMs }),
+})).structuredContent!.job as McpJob;
 
 describe("desktop MCP generation control", () => {
   beforeEach(() => {
@@ -123,7 +125,7 @@ describe("desktop MCP generation control", () => {
     null, {}, [{ prompt: " " }], [{ prompt: "a", x: -0.1 }],
     [{ prompt: "a", y: 1.1 }], [{ prompt: "a", x: NaN }],
     [{ prompt: "a", useCoords: "true" }], [{ prompt: "a", id: "unknown" }],
-    [{ prompt: "a", useCoords: true, x: 0.5 }], Array.from({ length: 33 }, () => ({ prompt: "a" })),
+    [{ prompt: "a", useCoords: true, x: 0.5 }], Array.from({ length: 23 }, () => ({ prompt: "a" })),
   ])("rejects invalid character input before changes or quoting: %j", async charCaptions => {
     await expect(controller.call("set_parameters", { parameters: { seed: 9 }, charCaptions })).rejects.toThrow();
     expect(useAppStore.getState().params.seed).toBe(42);
@@ -133,7 +135,9 @@ describe("desktop MCP generation control", () => {
   it("enforces model limits including inherited characters", async () => {
     const charCaptions = Array.from({ length: 7 }, () => ({ prompt: "character" }));
     await expect(controller.call("quote_generation", { parameters: { model: "nai-diffusion-4-5-full" }, charCaptions })).rejects.toThrow("at most 6");
-    await controller.call("set_parameters", { parameters: { model: "nai-diffusion-5-full" }, charCaptions });
+    const v5Characters = Array.from({ length: 22 }, () => ({ prompt: "character" }));
+    await controller.call("set_parameters", { parameters: { model: "nai-diffusion-5-full" }, charCaptions: v5Characters });
+    expect(useAppStore.getState().charCaptions).toHaveLength(22);
     await expect(controller.call("quote_generation", { parameters: { model: "nai-diffusion-3" } })).rejects.toThrow("at most 0");
     await controller.call("quote_generation", { parameters: { model: "nai-diffusion-3" }, charCaptions: [] });
   });
@@ -173,11 +177,50 @@ describe("desktop MCP generation control", () => {
     await expect(submit({ requestId: "phone-1", count: 3 })).rejects.toThrow("different arguments");
   });
 
+  it("waits for the whole batch and returns its final outputs to concurrent callers", async () => {
+    const first = deferred<ReturnType<typeof result>>();
+    const second = deferred<ReturnType<typeof result>>();
+    api.generate.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const job = await submit({ requestId: "wait-batch", count: 2 });
+    const onResult = vi.fn();
+    const waiting = readJob(job.id, 25_000).then(onResult);
+    const alsoWaiting = readJob(job.id, 25_000);
+
+    first.resolve(result(job.params, "first"));
+    await vi.waitFor(() => expect(api.generate).toHaveBeenCalledTimes(2));
+    expect(await readJob(job.id, 0)).toMatchObject({ status: "running", completed: 1, outputIds: ["first"] });
+    expect(onResult).not.toHaveBeenCalled();
+
+    second.resolve(result(job.params, "second"));
+    const expected = { status: "completed", completed: 2, outputIds: ["first", "second"] };
+    await waiting;
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining(expected));
+    expect(await alsoWaiting).toMatchObject(expected);
+    expect(await readJob(job.id, 25_000)).toMatchObject(expected);
+  });
+
+  it("returns the current job when waiting times out and lets it finish in the background", async () => {
+    vi.useFakeTimers();
+    const quote = deferred<any>();
+    api.quoteAnlas.mockReturnValue(quote.promise);
+    const job = await submit({ requestId: "wait-timeout" });
+    const waiting = readJob(job.id, 500);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await waiting).toMatchObject({ status: "quoting", completed: 0 });
+
+    const nextWait = readJob(job.id, 25_000);
+    quote.resolve({ ok: true, amount: 2, account });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await nextWait).toMatchObject({ status: "completed", completed: 1 });
+  });
+
   it("cancels during pricing without sending images, and preserves the cancelled idempotency record", async () => {
     const quote = deferred<any>();
     api.quoteAnlas.mockReturnValue(quote.promise);
     const job = await submit({ requestId: "cancel-price" });
+    const waiting = readJob(job.id, 25_000);
     await controller.call("cancel_job", { jobId: job.id });
+    expect(await waiting).toMatchObject({ status: "cancelled", cancelled: 1 });
     quote.resolve({ ok: true, amount: 2, account });
     await Promise.resolve();
     expect((await submit({ requestId: "cancel-price" })).status).toBe("cancelled");
@@ -201,7 +244,7 @@ describe("desktop MCP generation control", () => {
   ])("fails before sending images when the quote is unacceptable ($maxAnlas)", async ({ quote, maxAnlas }) => {
     api.quoteAnlas.mockResolvedValue(quote);
     const job = await submit({ requestId: "budget", count: 2, maxAnlas });
-    await vi.waitFor(async () => expect((await readJob(job.id)).status).toBe("failed"));
+    expect(await readJob(job.id, 25_000)).toMatchObject({ status: "failed", failed: 2 });
     expect(api.generate).not.toHaveBeenCalled();
     expect(useAppStore.getState().generationQueue).toHaveLength(0);
   });
