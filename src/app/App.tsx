@@ -28,7 +28,7 @@ import { useCommittedText } from "../components/useCommittedText";
 import { ImageSaveFeedback } from "../components/ImageSaveFeedback";
 import { ImageContextMenu } from "../components/ImageContextMenu";
 import { imageActionText } from "../shared/images/image-actions";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 // Keep Tools in deferred chunks. The hub itself is warmed with the other
@@ -42,7 +42,7 @@ const loadMetadataInspector = () => import("../features/metadata/MetadataInspect
 const OnlineGalleryPage = lazy(loadOnlineGalleryPage);
 const InpaintCanvas = lazy(loadInpaintCanvas);
 const MetadataInspector = lazy(loadMetadataInspector);
-import { useAppStore } from "./store";
+import { selectWorkbenchSource, useAppStore, type I2IRunOverrides } from "./store";
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "../features/inpaint/inpaint-brush";
 import { droppedImagePath, hasDraggedFiles } from "../shared/images/drag-drop";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
@@ -60,7 +60,7 @@ import { AppErrorBoundary } from "../components/AppErrorBoundary";
 import { Icon, type IconName } from "../components/icons";
 import { AppTitleBar } from "./AppChrome";
 import AppTabBar from "./AppTabBar";
-import { isActiveTab } from "./navigation";
+import { isActiveTab, isGenerationTab, isWorkbenchTab } from "./navigation";
 import { PositivePromptPresetControl } from "../features/presets/PositivePromptPresets";
 import { rollCurrentArtistString, artistRollNotice, useRandomArtistSession } from "../features/artists/random-artist-session";
 import ReferencePresetManager, {
@@ -870,61 +870,20 @@ function SeedModeControl() {
 }
 
 // ── Prompt + Params ───────────────────────────────────────────────────────────
-function PromptAndParams({
-  includeModel = true,
-  imageToImage = false,
-  lockSizeToSource = false,
-  promptOverride,
-  children,
-}: {
-  children?: React.ReactNode;
-  includeModel?: boolean;
-  imageToImage?: boolean;
-  /** Inpaint always renders against the loaded source image. Its dimensions are
-   * prepared by the main process and must not be edited through shared generate
-   * parameters. Keep only a compact read-only source-size indicator. */
-  lockSizeToSource?: boolean;
-  // When set, the positive-prompt textarea (and every action that edits it —
-  // capsule insert, weight adjust, normalize) reads and
-  // writes here instead of the shared params.positivePrompt. Used by the
-  // inpaint panel so it doesn't inherit the main generate/i2i prompt.
-  promptOverride?: { value: string; onChange: (value: string) => void };
+function WorkbenchPrompts({ promptOverride }: {
+  // Inpaint keeps its positive prompt separate from the other workbench modes.
+  promptOverride?: { value: string; onChange: (value: string) => void; placeholder: string };
 }) {
   const rollBeforeGeneration = useRandomArtistSession(state => state.rollBeforeGeneration);
   const params = useAppStore((state) => state.params);
   const setParam = useAppStore((state) => state.setParam);
-  const workbenchImage = useAppStore((state) => state.workbenchImage);
-  const i2iSizeMode = useAppStore((state) => state.i2iSizeMode);
-  const setI2ISizeMode = useAppStore((state) => state.setI2ISizeMode);
-  const vibeImages = useAppStore((state) => state.vibeImages);
-  const preciseRefCount = useAppStore((state) => state.preciseReferences.length);
   const charCaptions = useAppStore((state) => state.charCaptions);
   const settings = useAppStore((state) => state.settings);
-  const setToast = useAppStore((state) => state.setToast);
   const refreshSettings = useAppStore((state) => state.refreshSettings);
-  const [showVibeModal, setShowVibeModal] = useState(false);
   const populatedCharacterCount = charCaptions.filter((character) => character.prompt.trim() || character.negativePrompt?.trim()).length;
   const styleInputId = useId();
   const positiveInputId = useId();
-  const [promptSection, setPromptSection] = useState<"settings" | "basic" | "characters">("basic");
-  const adaptiveI2ISize = workbenchImage
-    ? adaptiveNAIImageSize(workbenchImage.width, workbenchImage.height, params)
-    : { width: params.width, height: params.height };
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("uiCapture") !== "referenceModal") return;
-    const store = useAppStore.getState();
-    const base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    const previewUrl = `data:image/png;base64,${base64}`;
-    if (store.vibeImages.length === 0) {
-      store.addVibeImage({ id: "ui-capture-vibe", previewUrl, base64, infoExtracted: 1, strength: 1 });
-    }
-    if (store.preciseReferences.length === 0) {
-      store.addPreciseReference({ id: "ui-capture-precise", previewUrl, base64, type: "character", strength: 1, fidelity: 1, informationExtracted: 1, srcWidth: 1024, srcHeight: 1536 });
-    }
-    setShowVibeModal(true);
-  }, []);
-  // The override (inpaint) fully replaces params.positivePrompt as the source
-  // of truth for every positive-prompt read/write in this component.
+  const [promptSection, setPromptSection] = useState<"basic" | "characters">("basic");
   const effectivePositivePrompt = promptOverride ? promptOverride.value : params.positivePrompt;
   function setPositivePromptValue(value: string) {
     if (promptOverride) promptOverride.onChange(value);
@@ -937,7 +896,6 @@ function PromptAndParams({
   const attemptedStylePreviewRecoveryRef = useRef("");
   const generateText = useMemo(() => getGeneratePanelText(settings?.language), [settings?.language]);
   const t = useCallback((key: string) => desktopUiText(settings?.language, key), [settings?.language]);
-  const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(settings?.language, key, values), [settings?.language]);
 
   // Recover every style preset as soon as the generate panel loads.  Recovery
   // must not depend on opening the image manager: otherwise the picker keeps
@@ -974,6 +932,100 @@ function PromptAndParams({
     return () => { cancelled = true; };
   }, [stylePreviewRecoverySignature]);
 
+  return (
+    <div className="prompt-section-card">
+      <div className="prompt-tabs prompt-section-tabs">
+        <button type="button" className={clsx(promptSection === "basic" && "active")} onClick={() => setPromptSection("basic")}>{t("prompt.sectionBasic")}</button>
+        <button type="button" className={clsx(promptSection === "characters" && "active")} onClick={() => setPromptSection("characters")}>{t("prompt.sectionCharacters")}{populatedCharacterCount > 0 ? ` · ${populatedCharacterCount}` : ""}</button>
+      </div>
+      <div className={clsx("prompt-section-content", promptSection === "basic" && "basic-prompt-content")}>
+        {promptSection === "characters" && <CharCaptionsPanel />}
+        {promptSection === "basic" && <>
+          <div className="field">
+            <span className="field-label-row prompt-field-heading">
+              <label htmlFor={styleInputId}>{generateText.prompt.stylePrompt}</label>
+              <PositivePromptPresetControl includeCharacters initialTab="style" variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
+                onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+              <span className="style-roll-actions">
+                <Button title="按随机画师串工具的当前条件生成风格提示词" onClick={() => {
+                  try {
+                    const result = rollCurrentArtistString(useAppStore.getState().settings);
+                    if (result.prompt) setParam("stylePrompt", result.prompt);
+                    useAppStore.setState({ toast: artistRollNotice(result) });
+                  } catch (error) { useAppStore.setState({ toast: error instanceof Error ? error.message : String(error) }); }
+                }}>🎲 Roll</Button>
+                <Button className={`stream-preview-toggle${rollBeforeGeneration ? " active" : ""}`} role="switch" aria-checked={rollBeforeGeneration}
+                  onClick={() => useRandomArtistSession.setState({ rollBeforeGeneration: !rollBeforeGeneration })}>
+                  每次生图roll<span className="stream-preview-state" aria-hidden="true"><i /></span>
+                </Button>
+              </span>
+            </span>
+            <PromptTextarea
+              id={styleInputId}
+              className="main-style-prompt"
+              value={params.stylePrompt}
+              placeholder={generateText.prompt.stylePlaceholder}
+              onChange={(value) => setParam("stylePrompt", value)}
+            />
+          </div>
+          <div className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
+            <span className="prompt-field-heading">
+              <label htmlFor={positiveInputId}>{generateText.prompt.positivePrompt}</label>
+            <PositivePromptPresetControl includeCharacters variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
+              onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+            </span>
+            <PromptTextarea id={positiveInputId} value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
+              onChange={(value) => { setPositivePromptValue(value); }} model={params.model}
+              placeholder={promptOverride?.placeholder ?? generateText.prompt.positivePlaceholder} />
+          </div>
+          <PromptTools showPreset={false} promptValue={effectivePositivePrompt} setPromptValue={(value) => { setPositivePromptValue(value); }}
+            positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
+            onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
+          {!isNAIMediumModel(params.model) && <><label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("negative")} >
+            <span>{generateText.prompt.negativePrompt}</span>
+            <PromptTextarea value={params.negativePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:negativePrompt`}
+              onChange={(value) => { setParam("negativePrompt", value); }} model={params.model}
+              placeholder={generateText.prompt.negativePlaceholder} />
+          </label>
+          <PromptTools showPreset={false} promptValue={params.negativePrompt} setPromptValue={(value) => { setParam("negativePrompt", value); }}
+            positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
+            onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} /></>}
+        </>}
+      </div>
+    </div>
+  );
+}
+
+type WorkbenchSettingsGroupOverride = {
+  title: string;
+  content: React.ReactNode;
+};
+
+function WorkbenchGenerationSettings({
+  children,
+  imageToImage = false,
+  modelGroup,
+  sizeGroup,
+}: {
+  children?: React.ReactNode;
+  imageToImage?: boolean;
+  modelGroup?: WorkbenchSettingsGroupOverride;
+  sizeGroup?: WorkbenchSettingsGroupOverride | null;
+}) {
+  const params = useAppStore((state) => state.params);
+  const setParam = useAppStore((state) => state.setParam);
+  const workbenchImage = useAppStore((state) => state.workbenchImage);
+  const i2iSizeMode = useAppStore((state) => state.i2iSizeMode);
+  const setI2ISizeMode = useAppStore((state) => state.setI2ISizeMode);
+  const settings = useAppStore((state) => state.settings);
+  const setToast = useAppStore((state) => state.setToast);
+  const refreshSettings = useAppStore((state) => state.refreshSettings);
+  const generateText = getGeneratePanelText(settings?.language);
+  const t = (key: string) => desktopUiText(settings?.language, key);
+  const f = (key: string, values: Record<string, unknown>) => desktopUiFormat(settings?.language, key, values);
+  const adaptiveI2ISize = workbenchImage
+    ? adaptiveNAIImageSize(workbenchImage.width, workbenchImage.height, params)
+    : { width: params.width, height: params.height };
   const modelMode: ModelMode = settings?.modelMode ?? "anime";
   async function switchModelMode(mode: ModelMode) {
     if (mode === modelMode) return;
@@ -989,205 +1041,122 @@ function PromptAndParams({
   }
 
   return (
-    <>
-      <div className="prompt-section-card">
-      <div className="prompt-tabs prompt-section-tabs">
-        <button type="button" className={clsx(promptSection === "settings" && "active")} onClick={() => setPromptSection("settings")}>{t("prompt.sectionSettings")}</button>
-        <button type="button" className={clsx(promptSection === "basic" && "active")} onClick={() => setPromptSection("basic")}>{t("prompt.sectionBasic")}</button>
-        <button type="button" className={clsx(promptSection === "characters" && "active")} onClick={() => setPromptSection("characters")}>{t("prompt.sectionCharacters")}{populatedCharacterCount > 0 ? ` · ${populatedCharacterCount}` : ""}</button>
-      </div>
-      <div className={clsx("prompt-section-content", promptSection === "basic" && "basic-prompt-content")}>
-      {promptSection === "characters" && <CharCaptionsPanel />}
-      {promptSection === "basic" && <>
-        <div className="field">
-          <span className="field-label-row prompt-field-heading">
-            <label htmlFor={styleInputId}>{generateText.prompt.stylePrompt}</label>
-            <PositivePromptPresetControl includeCharacters initialTab="style" variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
-              onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
-            <span className="style-roll-actions">
-              <Button title="按随机画师串工具的当前条件生成风格提示词" onClick={() => {
-                try {
-                  const result = rollCurrentArtistString(useAppStore.getState().settings);
-                  if (result.prompt) setParam("stylePrompt", result.prompt);
-                  useAppStore.setState({ toast: artistRollNotice(result) });
-                } catch (error) { useAppStore.setState({ toast: error instanceof Error ? error.message : String(error) }); }
-              }}>🎲 Roll</Button>
-              <Button className={`stream-preview-toggle${rollBeforeGeneration ? " active" : ""}`} role="switch" aria-checked={rollBeforeGeneration}
-                onClick={() => useRandomArtistSession.setState({ rollBeforeGeneration: !rollBeforeGeneration })}>
-                每次生图roll<span className="stream-preview-state" aria-hidden="true"><i /></span>
-              </Button>
-            </span>
-          </span>
-          <PromptTextarea
-            id={styleInputId}
-            className="main-style-prompt"
-            value={params.stylePrompt}
-            placeholder={generateText.prompt.stylePlaceholder}
-            onChange={(value) => setParam("stylePrompt", value)}
-          />
-        </div>
-        <div className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("positive")} >
-          <span className="prompt-field-heading">
-            <label htmlFor={positiveInputId}>{generateText.prompt.positivePrompt}</label>
-          <PositivePromptPresetControl includeCharacters variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
-            onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
-          </span>
-          <PromptTextarea id={positiveInputId} value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
-            onChange={(value) => { setPositivePromptValue(value); }} model={params.model}
-            placeholder={generateText.prompt.positivePlaceholder} />
-        </div>
-        <PromptTools showPreset={false} promptValue={effectivePositivePrompt} setPromptValue={(value) => { setPositivePromptValue(value); }}
-          positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
-          onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
-        {!isNAIMediumModel(params.model) && <><label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("negative")} >
-          <span>{generateText.prompt.negativePrompt}</span>
-          <PromptTextarea value={params.negativePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:negativePrompt`}
-            onChange={(value) => { setParam("negativePrompt", value); }} model={params.model}
-            placeholder={generateText.prompt.negativePlaceholder} />
-        </label>
-        <PromptTools showPreset={false} promptValue={params.negativePrompt} setPromptValue={(value) => { setParam("negativePrompt", value); }}
-          positiveValue={effectivePositivePrompt} negativeValue={params.negativePrompt}
-          onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} /></>}
-      </>}
-      {promptSection === "settings" && <>
+    <div className="workbench-generation-settings">
       <section className="prompt-settings-group">
-      <h3 className="prompt-group-heading">{t("prompt.groupModel")}</h3>
-      {includeModel && (
-        <label className="field prompt-model-field">
-          <SelectMenuCompat value={params.model} onChange={(e) => setParam("model", e.target.value as GenerateParams["model"])}>
-            {NAI_MODELS.filter((m) => supportsNAIModelMode(m.value, modelMode)).map((m) => (
-              <option value={m.value} key={m.value}>{localizedDesktopOptionLabel(settings?.language, m.value, m.label)}</option>
-            ))}
-          </SelectMenuCompat>
-          <div className="model-mode-switch">
-            <button type="button" className={clsx(modelMode === "anime" && "active")} onClick={() => void switchModelMode("anime")}>
-              <Icon name="palette" /> {generateText.prompt.animeMode}
-            </button>
-            <button type="button" className={clsx(modelMode === "furry" && "active")} onClick={() => void switchModelMode("furry")}>
-              <Icon name="paw" /> {generateText.prompt.furryMode}
-            </button>
-          </div>
-
-        </label>
-      )}
-      </section>
-      <section className="prompt-settings-group">
-      <h3 className="prompt-group-heading">{t("prompt.groupReferences")}</h3>
-      <div className="quick-actions">
-        <Button onClick={() => setShowVibeModal(true)}>
-          <IconText icon="◒">{generateText.prompt.vibeTransfer}{vibeImages.length > 0 ? ` · ${vibeImages.length}` : ""}</IconText>
-        </Button>
-        <Button onClick={() => setShowVibeModal(true)}>
-          <IconText icon="◇">{generateText.prompt.preciseReference}{preciseRefCount > 0 ? ` · ${preciseRefCount}` : ""}</IconText>
-        </Button>
-      </div>
-      </section>
-      <section className="prompt-settings-group">
-      <h3 className="prompt-group-heading">{t("prompt.groupSize")}</h3>
-      {imageToImage && workbenchImage && !lockSizeToSource && (
-        <div className="i2i-size-control">
-          <div className="i2i-size-mode" role="group" aria-label={t("i2i.sizeMode")}>
-            <button
-              type="button"
-              className={clsx(i2iSizeMode === "adaptive" && "active")}
-              onClick={() => setI2ISizeMode("adaptive")}
-            >
-              {t("i2i.sizeAdaptive")}
-            </button>
-            <button
-              type="button"
-              className={clsx(i2iSizeMode === "custom" && "active")}
-              onClick={() => setI2ISizeMode("custom")}
-            >
-              {t("i2i.sizeCustom")}
-            </button>
-          </div>
-          <small>
-            {i2iSizeMode === "adaptive"
-              ? f("i2i.sizeAdaptivePath", {
-                  source: `${workbenchImage.width}×${workbenchImage.height}`,
-                  output: `${adaptiveI2ISize.width}×${adaptiveI2ISize.height}`,
-                })
-              : f("i2i.sizeCustomPath", { output: `${params.width}×${params.height}` })}
-          </small>
-        </div>
-      )}
-      {lockSizeToSource ? (
-        workbenchImage && (
-          <div className="inpaint-source-size" aria-label={t("inpaint.sourceSizeLocked")}>
-            <Icon name="image" />
-            <span>{t("inpaint.sourceSizeLocked")}</span>
-            <strong>{workbenchImage.width}×{workbenchImage.height}</strong>
-          </div>
-        )
-      ) : (
-        <>
-          <div className="size-row">
-            <CommittedNumberInput
-              label={generateText.prompt.width}
-              value={params.width}
-              min={NAI_MIN_DIMENSION}
-              max={maxNAIDimensionFor(params.height)}
-              step={NAI_DIMENSION_STEP}
-              normalize={(value) =>
-                snapNAIDimensionWithinArea(value, params.height, params.width)
-              }
-              onCommit={(value) => {
-                if (imageToImage) setI2ISizeMode("custom");
-                setParam("width", value);
-              }}
-            />
-            <span>×</span>
-            <CommittedNumberInput
-              label={generateText.prompt.height}
-              value={params.height}
-              min={NAI_MIN_DIMENSION}
-              max={maxNAIDimensionFor(params.width)}
-              step={NAI_DIMENSION_STEP}
-              normalize={(value) =>
-                snapNAIDimensionWithinArea(value, params.width, params.height)
-              }
-              onCommit={(value) => {
-                if (imageToImage) setI2ISizeMode("custom");
-                setParam("height", value);
-              }}
-            />
-          </div>
-          <small className="dimension-input-hint">{t("size.commitHint")}</small>
-          <div className="preset-row">
-            {IMAGE_SIZE_PRESETS.map(({ width, height }) => (
-              <button
-                key={`${width}x${height}`}
-                onClick={() => {
-                  if (imageToImage) setI2ISizeMode("custom");
-                  setParam("width", width);
-                  setParam("height", height);
-                }}
-              >
-                {width}×{height}
+        <h3 className="prompt-group-heading">{modelGroup?.title ?? t("prompt.groupModel")}</h3>
+        {modelGroup ? modelGroup.content : (
+          <label className="field prompt-model-field">
+            <SelectMenuCompat value={params.model} onChange={(e) => setParam("model", e.target.value as GenerateParams["model"])}>
+              {NAI_MODELS.filter((m) => supportsNAIModelMode(m.value, modelMode)).map((m) => (
+                <option value={m.value} key={m.value}>{localizedDesktopOptionLabel(settings?.language, m.value, m.label)}</option>
+              ))}
+            </SelectMenuCompat>
+            <div className="model-mode-switch">
+              <button type="button" className={clsx(modelMode === "anime" && "active")} onClick={() => void switchModelMode("anime")}>
+                <Icon name="palette" /> {generateText.prompt.animeMode}
               </button>
-            ))}
-          </div>
-        </>
-      )}
+              <button type="button" className={clsx(modelMode === "furry" && "active")} onClick={() => void switchModelMode("furry")}>
+                <Icon name="paw" /> {generateText.prompt.furryMode}
+              </button>
+            </div>
+          </label>
+        )}
       </section>
-      </>}
-      {promptSection === "settings" && supportsNAIVariety(params.model) && (
+      {sizeGroup !== null && (
+        <section className="prompt-settings-group">
+          <h3 className="prompt-group-heading">{sizeGroup?.title ?? t("prompt.groupSize")}</h3>
+          {sizeGroup ? sizeGroup.content : (
+            <>
+              {imageToImage && workbenchImage && (
+                <div className="i2i-size-control">
+                  <div className="i2i-size-mode" role="group" aria-label={t("i2i.sizeMode")}>
+                    <button
+                      type="button"
+                      className={clsx(i2iSizeMode === "adaptive" && "active")}
+                      onClick={() => setI2ISizeMode("adaptive")}
+                    >
+                      {t("i2i.sizeAdaptive")}
+                    </button>
+                    <button
+                      type="button"
+                      className={clsx(i2iSizeMode === "custom" && "active")}
+                      onClick={() => setI2ISizeMode("custom")}
+                    >
+                      {t("i2i.sizeCustom")}
+                    </button>
+                  </div>
+                  <small>
+                    {i2iSizeMode === "adaptive"
+                      ? f("i2i.sizeAdaptivePath", {
+                          source: `${workbenchImage.width}×${workbenchImage.height}`,
+                          output: `${adaptiveI2ISize.width}×${adaptiveI2ISize.height}`,
+                        })
+                      : f("i2i.sizeCustomPath", { output: `${params.width}×${params.height}` })}
+                  </small>
+                </div>
+              )}
+              <div className="size-row">
+                <CommittedNumberInput
+                  label={generateText.prompt.width}
+                  value={params.width}
+                  min={NAI_MIN_DIMENSION}
+                  max={maxNAIDimensionFor(params.height)}
+                  step={NAI_DIMENSION_STEP}
+                  normalize={(value) =>
+                    snapNAIDimensionWithinArea(value, params.height, params.width)
+                  }
+                  onCommit={(value) => {
+                    if (imageToImage) setI2ISizeMode("custom");
+                    setParam("width", value);
+                  }}
+                />
+                <span>×</span>
+                <CommittedNumberInput
+                  label={generateText.prompt.height}
+                  value={params.height}
+                  min={NAI_MIN_DIMENSION}
+                  max={maxNAIDimensionFor(params.width)}
+                  step={NAI_DIMENSION_STEP}
+                  normalize={(value) =>
+                    snapNAIDimensionWithinArea(value, params.width, params.height)
+                  }
+                  onCommit={(value) => {
+                    if (imageToImage) setI2ISizeMode("custom");
+                    setParam("height", value);
+                  }}
+                />
+              </div>
+              <small className="dimension-input-hint">{t("size.commitHint")}</small>
+              <div className="preset-row">
+                {IMAGE_SIZE_PRESETS.map(({ width, height }) => (
+                  <button
+                    key={`${width}x${height}`}
+                    onClick={() => {
+                      if (imageToImage) setI2ISizeMode("custom");
+                      setParam("width", width);
+                      setParam("height", height);
+                    }}
+                  >
+                    {width}×{height}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      {supportsNAIVariety(params.model) && (
         <label className="checkbox-line">
           <input type="checkbox" checked={params.variety} onChange={(e) => setParam("variety", e.target.checked)} />
           <span>{generateText.prompt.variety}</span>
         </label>
       )}
-      {promptSection === "settings" && <section className="prompt-settings-group">
-      <h3 className="prompt-group-heading">{t("prompt.groupOutput")}</h3>
-      <GenerationParameters />
-      {children}
-      </section>}
-      </div>
-      </div>
-      {showVibeModal && <VibeTransferModal onClose={() => setShowVibeModal(false)} />}
-
-    </>
+      <section className="prompt-settings-group">
+        <h3 className="prompt-group-heading">{t("prompt.groupOutput")}</h3>
+        <GenerationParameters />
+        {children}
+      </section>
+    </div>
   );
 }
 
@@ -1269,10 +1238,12 @@ function PromptNormalizeModal({
 }
 
 // ── Workbench image upload ────────────────────────────────────────────────────
-function WorkbenchImageUpload() {
+function WorkbenchImageUpload({ allowWorkbenchSelection = false }: { allowWorkbenchSelection?: boolean }) {
   const language = useAppStore((state) => state.settings?.language);
-  const workbenchImage = useAppStore((state) => state.workbenchImage);
+  const workbenchImage = useAppStore(selectWorkbenchSource);
+  const canLoadSelection = useAppStore((state) => Boolean(state.currentImage) && state.selectedGenerationSlotId === null);
   const loadWorkbenchImage = useAppStore((state) => state.loadWorkbenchImage);
+  const loadSelectedWorkbenchImage = useAppStore((state) => state.loadSelectedWorkbenchImage);
   const loadWorkbenchFromPath = useAppStore((state) => state.loadWorkbenchFromPath);
   const clearWorkbenchImage = useAppStore((state) => state.clearWorkbenchImage);
   const [dragging, setDragging] = useState(false);
@@ -1305,20 +1276,27 @@ function WorkbenchImageUpload() {
           <small>
             {workbenchImage.width || t("common.unknown")} × {workbenchImage.height || t("common.unknown")}
           </small>
-          <div className="row-actions tight">
-          <Button className="full" onClick={loadWorkbenchImage}>
+        </>
+      ) : null}
+      <div className={clsx("row-actions tight", allowWorkbenchSelection && "wb-upload-actions", workbenchImage && "has-image")}>
+        <Button className="full" onClick={loadWorkbenchImage}>
+          {workbenchImage ? (
             <IconText icon="↻">{t("workbench.reload")}</IconText>
+          ) : (
+            <IconText icon={<Icon name="folderOpen" />}>{t("workbench.load")}</IconText>
+          )}
+        </Button>
+        {allowWorkbenchSelection && (
+          <Button onClick={loadSelectedWorkbenchImage} disabled={!canLoadSelection}>
+            <IconText icon={<Icon name="image" />}>{t("workbench.loadSelected")}</IconText>
           </Button>
+        )}
+        {workbenchImage && (
             <Button variant="ghost" onClick={() => void clearWorkbenchImage()}>
               <IconText icon="✕">{t("workbench.clear")}</IconText>
             </Button>
-          </div>
-        </>
-      ) : (
-        <Button className="full" onClick={loadWorkbenchImage}>
-          <IconText icon={<Icon name="folderOpen" />}>{t("workbench.load")}</IconText>
-        </Button>
-      )}
+        )}
+      </div>
       <small className="wb-drop-hint">{t("workbench.dropHint")}</small>
     </div>
   );
@@ -1326,13 +1304,14 @@ function WorkbenchImageUpload() {
 
 // ── Account + Run button ──────────────────────────────────────────────────────
 
-function FeatureCostCard({
-  label,
-  feature,
-}: {
-  label: string;
+type FeatureCostQuote = {
   feature: AnlasQuoteFeature;
-}) {
+  i2iOverrides?: I2IRunOverrides;
+};
+
+function FeatureCostCard({ label, feature, i2iOverrides, compact = false }: FeatureCostQuote & (
+  { label: string; compact?: false } | { label?: never; compact: true }
+)) {
   const account = useAppStore((state) => state.account);
   const language = useAppStore((state) => state.settings?.language);
   const params = useAppStore((state) => state.params);
@@ -1344,27 +1323,35 @@ function FeatureCostCard({
   const inpaintMask = useAppStore((state) => state.inpaintMask);
   const upscaleScale = useAppStore((state) => state.upscaleScale);
   const directorTool = useAppStore((state) => state.directorTool);
-  const workbenchImage = useAppStore((state) => state.workbenchImage);
+  const workbenchImage = useAppStore(selectWorkbenchSource);
   const vibeCount = useAppStore((state) => state.vibeImages.length);
   const preciseCount = useAppStore((state) => state.preciseReferences.length);
   const isGenerating = useAppStore((state) => state.isGenerating);
   const currentAnlasSpent = useAppStore((state) => state.currentAnlasSpent);
   const lastAnlasSpent = useAppStore((state) => state.lastAnlasSpent);
-  const [quote, setQuote] = useState<AnlasQuoteResult | null>(null);
+  const [quotedCost, setQuotedCost] = useState<{ key: string; result: AnlasQuoteResult } | null>(null);
   const [loading, setLoading] = useState(false);
   const balance = account.anlasBalance;
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
+  const quoteSize = i2iOverrides?.size ?? (
+    feature === "inpaint" && workbenchImage
+      ? { width: workbenchImage.width, height: workbenchImage.height }
+      : feature === "i2i" && i2iSizeMode === "adaptive" && workbenchImage
+        ? adaptiveNAIImageSize(workbenchImage.width, workbenchImage.height, params)
+        : { width: params.width, height: params.height }
+  );
+  const i2iStrength = i2iOverrides?.strength ?? i2iParams.strength;
   const quoteKey = JSON.stringify({
     feature,
     model: params.model,
-    width: params.width,
-    height: params.height,
+    width: quoteSize.width,
+    height: quoteSize.height,
     steps: params.steps,
     smea: params.smea,
     smeaDyn: params.smeaDyn,
     batchCount,
-    strength: i2iParams.strength,
+    strength: i2iStrength,
     i2iSizeMode,
     inpaintStrength,
     inpaintModel,
@@ -1385,17 +1372,12 @@ function FeatureCostCard({
   useEffect(() => {
     let cancelled = false;
     if (!account.hasToken) {
-      setQuote(null);
+      setQuotedCost(null);
       setLoading(false);
       return;
     }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      const quoteSize = feature === "inpaint" && workbenchImage
-        ? { width: workbenchImage.width, height: workbenchImage.height }
-        : feature === "i2i" && i2iSizeMode === "adaptive" && workbenchImage
-          ? adaptiveNAIImageSize(workbenchImage.width, workbenchImage.height, params)
-          : { width: params.width, height: params.height };
       const quoteParams = {
         ...params,
         ...quoteSize,
@@ -1419,7 +1401,7 @@ function FeatureCostCard({
           params: quoteParams,
           extras,
           batchCount,
-          i2iParams: { ...i2iParams, noise: 0 },
+          i2iParams: { ...i2iParams, strength: i2iStrength, noise: 0 },
           inpaintStrength,
           inpaintNoise: 0,
           inpaintModel,
@@ -1432,7 +1414,10 @@ function FeatureCostCard({
           account,
         })
         .then((result) => {
-          if (!cancelled) setQuote(result);
+          if (!cancelled) setQuotedCost({ key: quoteKey, result });
+        })
+        .catch(() => {
+          if (!cancelled) setQuotedCost(null);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -1444,6 +1429,18 @@ function FeatureCostCard({
     };
   }, [quoteKey]);
 
+  const quote = quotedCost?.result;
+  const isEstimate = quote?.source === "estimate-formula" || quote?.source === "estimate-fixed";
+
+  if (compact) {
+    if (quotedCost?.key !== quoteKey || !quote?.ok || typeof quote.amount !== "number" || !Number.isFinite(quote.amount)) return null;
+    return (
+      <span className="workbench-settings-cost">
+        {f(isEstimate ? "workbench.costEstimate" : "workbench.cost", { amount: quote.amount })}
+      </span>
+    );
+  }
+
   const sourceLabel =
     quote?.source === "official-api"
       ? t("cost.official")
@@ -1452,7 +1449,6 @@ function FeatureCostCard({
         : quote?.source === "estimate-fixed"
           ? t("cost.estimateFixed")
           : "";
-  const isEstimate = quote?.source === "estimate-formula" || quote?.source === "estimate-fixed";
   const unavailableText =
     quote?.reason === "missing-token"
       ? t("cost.configureToken")
@@ -1775,34 +1771,28 @@ function AccountAndRunButton({
   );
 }
 
-// ── Generate panel (T2I) ──────────────────────────────────────────────────────
-function GeneratePanel({ openSettings }: { openSettings: () => void }) {
+function GenerationOutputFields({ showFileName = false }: { showFileName?: boolean }) {
   const language = useAppStore((state) => state.settings?.language);
-  const generate = useAppStore((state) => state.generate);
   const batchCount = useAppStore((state) => state.batchCount);
   const setBatchCount = useAppStore((state) => state.setBatchCount);
   const batchIntervalSeconds = useAppStore((state) => state.batchIntervalSeconds);
   const setBatchIntervalSeconds = useAppStore((state) => state.setBatchIntervalSeconds);
   const fileNamePrefix = useAppStore((state) => state.params.fileNamePrefix);
-  const model = useAppStore((state) => state.params.model);
   const setParam = useAppStore((state) => state.setParam);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
-  const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
-
   return (
     <>
-      <div className="panel-scroll">
-        <PromptAndParams>
-        <CommittedNumberInput label={t("generate.batchCount")} value={batchCount} min={1} max={999} normalize={(value) => Math.max(1, Math.min(999, Math.round(value)))} onCommit={setBatchCount} />
-        <CommittedNumberInput
-          label={t("generate.batchInterval")}
-          value={batchIntervalSeconds}
-          min={0}
-          max={3600}
-          normalize={(value) => Math.max(0, Math.min(3600, Math.round(value)))}
-          onCommit={setBatchIntervalSeconds}
-        />
-        <small className="field-hint">{t("generate.batchIntervalHint")}</small>
+      <CommittedNumberInput label={t("generate.batchCount")} value={batchCount} min={1} max={999} normalize={(value) => Math.max(1, Math.min(999, Math.round(value)))} onCommit={setBatchCount} />
+      <CommittedNumberInput
+        label={t("generate.batchInterval")}
+        value={batchIntervalSeconds}
+        min={0}
+        max={3600}
+        normalize={(value) => Math.max(0, Math.min(3600, Math.round(value)))}
+        onCommit={setBatchIntervalSeconds}
+      />
+      <small className="field-hint">{t("generate.batchIntervalHint")}</small>
+      {showFileName && (
         <label className="field">
           <span>{t("generate.fileNamePrefix")}</span>
           <input
@@ -1811,12 +1801,33 @@ function GeneratePanel({ openSettings }: { openSettings: () => void }) {
             onChange={(e) => setParam("fileNamePrefix", e.target.value)}
           />
         </label>
-        <p className="wildcard-hint">
-          <Icon name="bulb" /> {f("generate.wildcardHint", { example: "{red|blue|green} hair", tag: "{tag}" })}
-        </p>
-        <FeatureCostCard label={t("cost.beforeRun")} feature="generate" />
-        </PromptAndParams>
+      )}
+    </>
+  );
+}
+
+// ── Generate panel (T2I) ──────────────────────────────────────────────────────
+function GeneratePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
+  const language = useAppStore((state) => state.settings?.language);
+  const generate = useAppStore((state) => state.generate);
+  const batchCount = useAppStore((state) => state.batchCount);
+  const model = useAppStore((state) => state.params.model);
+  const t = useCallback((key: string) => desktopUiText(language, key), [language]);
+  const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
+
+  return (
+    <>
+      <div className="panel-scroll">
+        <WorkbenchPrompts />
       </div>
+      <WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "generate" }}>
+        <WorkbenchGenerationSettings>
+          <GenerationOutputFields showFileName />
+          <p className="wildcard-hint">
+            <Icon name="bulb" /> {f("generate.wildcardHint", { example: "{red|blue|green} hair", tag: "{tag}" })}
+          </p>
+        </WorkbenchGenerationSettings>
+      </WorkbenchSettingsCard>
       <AccountAndRunButton
         label={batchCount > 1 ? f("generate.batchRun", { count: batchCount }) : t("generate.run")}
         onRun={() => void generate()}
@@ -1830,8 +1841,82 @@ function GeneratePanel({ openSettings }: { openSettings: () => void }) {
   );
 }
 
+type WorkbenchPanelProps = {
+  openSettings: () => void;
+  settingsId: string;
+};
+
+function WorkbenchReferenceCard({ onOpen }: { onOpen: () => void }) {
+  const language = useAppStore((state) => state.settings?.language);
+  const vibeCount = useAppStore((state) => state.vibeImages.length);
+  const preciseCount = useAppStore((state) => state.preciseReferences.length);
+  const { prompt } = getGeneratePanelText(language);
+  const headingId = useId();
+
+  return (
+    <section className="workbench-reference-card" aria-labelledby={headingId}>
+      <h3 id={headingId} className="prompt-group-heading">{desktopUiText(language, "prompt.groupReferences")}</h3>
+      <Button onClick={onOpen}>
+        <IconText icon="◇">{prompt.preciseReference}{preciseCount > 0 ? ` · ${preciseCount}` : ""}</IconText>
+      </Button>
+      <Button onClick={onOpen}>
+        <IconText icon="◒">{prompt.vibeTransfer}{vibeCount > 0 ? ` · ${vibeCount}` : ""}</IconText>
+      </Button>
+    </section>
+  );
+}
+
+function WorkbenchSettingsCard({ id, children, costQuote, showReferences = false }: {
+  id: string;
+  children: React.ReactNode;
+  costQuote: FeatureCostQuote | null;
+  showReferences?: boolean;
+}) {
+  const language = useAppStore((state) => state.settings?.language);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(true);
+  const [showVibeModal, setShowVibeModal] = useState(false);
+  useLayoutEffect(() => {
+    const popover = popoverRef.current;
+    if (popover && !popover.matches(":popover-open")) popover.showPopover();
+  }, []);
+
+  return (
+    <>
+      <div
+        ref={popoverRef}
+        id={id}
+        popover="manual"
+        className={clsx("workbench-settings-popover", showReferences && "with-references")}
+        onToggle={(event) => {
+          if (event.target === event.currentTarget) setOpen(event.newState === "open");
+        }}
+      >
+        <section className="workbench-settings-card" aria-labelledby={`${id}-toggle`}>
+          <header className="workbench-settings-header">
+            {open && costQuote && <FeatureCostCard {...costQuote} compact />}
+            <Button
+              type="button"
+              variant="ghost"
+              className="workbench-settings-close"
+              popoverTarget={id}
+              popoverTargetAction="hide"
+              aria-label={desktopUiText(language, "common.close")}
+            >
+              <Icon name="close" />
+            </Button>
+          </header>
+          {open && children}
+        </section>
+        {open && showReferences && <WorkbenchReferenceCard onOpen={() => setShowVibeModal(true)} />}
+      </div>
+      {showVibeModal && <VibeTransferModal onClose={() => setShowVibeModal(false)} />}
+    </>
+  );
+}
+
 // ── I2I panel ─────────────────────────────────────────────────────────────────
-function I2IPanel({ openSettings }: { openSettings: () => void }) {
+function I2IPanel({ openSettings, settingsId }: WorkbenchPanelProps) {
   const language = useAppStore((state) => state.settings?.language);
   const i2iParams = useAppStore((state) => state.i2iParams);
   const batchCount = useAppStore((state) => state.batchCount);
@@ -1839,16 +1924,13 @@ function I2IPanel({ openSettings }: { openSettings: () => void }) {
   const setI2IParam = useAppStore((state) => state.setI2IParam);
   const i2iSourceMode = useAppStore((state) => state.i2iSourceMode);
   const setI2ISourceMode = useAppStore((state) => state.setI2ISourceMode);
-  const setBatchCount = useAppStore((state) => state.setBatchCount);
-  const batchIntervalSeconds = useAppStore((state) => state.batchIntervalSeconds);
-  const setBatchIntervalSeconds = useAppStore((state) => state.setBatchIntervalSeconds);
   const generateI2I = useAppStore((state) => state.generateI2I);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
   return (
     <>
-      <div className="panel-scroll">
-        <WorkbenchImageUpload />
+      <WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "i2i" }} showReferences>
+        <WorkbenchImageUpload allowWorkbenchSelection />
         <div className="field">
           <span>{t("inpaint.nextSource")}</span>
           <div className="mode-buttons i2i-source-policy" role="group" aria-label={t("inpaint.nextSourceLabel")}>
@@ -1859,20 +1941,12 @@ function I2IPanel({ openSettings }: { openSettings: () => void }) {
         </div>
         <SliderInput label={t("i2i.strength")} value={i2iParams.strength} min={0} max={1} step={0.01} onChange={(v) => setI2IParam("strength", v)} />
         <NumberInput label={t("i2i.extraNoiseSeed")} value={i2iParams.extraNoiseSeed} min={0} onChange={(v) => setI2IParam("extraNoiseSeed", v)} />
-        <div className="panel-divider" />
-        <PromptAndParams imageToImage>
-        <CommittedNumberInput label={t("generate.batchCount")} value={batchCount} min={1} max={999} normalize={(value) => Math.max(1, Math.min(999, Math.round(value)))} onCommit={setBatchCount} />
-        <CommittedNumberInput
-          label={t("generate.batchInterval")}
-          value={batchIntervalSeconds}
-          min={0}
-          max={3600}
-          normalize={(value) => Math.max(0, Math.min(3600, Math.round(value)))}
-          onCommit={setBatchIntervalSeconds}
-        />
-        <small className="field-hint">{t("generate.batchIntervalHint")}</small>
-        <FeatureCostCard label={t("cost.beforeRun")} feature="i2i" />
-        </PromptAndParams>
+        <WorkbenchGenerationSettings imageToImage>
+          <GenerationOutputFields />
+        </WorkbenchGenerationSettings>
+      </WorkbenchSettingsCard>
+      <div className="panel-scroll">
+        <WorkbenchPrompts />
       </div>
       <AccountAndRunButton
         label={batchCount > 1 ? f("generate.batchRun", { count: batchCount }) : t("i2i.run")}
@@ -1887,8 +1961,9 @@ function I2IPanel({ openSettings }: { openSettings: () => void }) {
 }
 
 // ── Inpaint panel ─────────────────────────────────────────────────────────────
-function InpaintPanel({ openSettings }: { openSettings: () => void }) {
+function InpaintPanel({ openSettings, settingsId }: WorkbenchPanelProps) {
   const language = useAppStore((state) => state.settings?.language);
+  const workbenchImage = useAppStore((state) => state.workbenchImage);
   const inpaintSourceMode = useAppStore((state) => state.inpaintSourceMode);
   const setInpaintSourceMode = useAppStore((state) => state.setInpaintSourceMode);
   const inpaintPositivePrompt = useAppStore((state) => state.inpaintPositivePrompt);
@@ -1912,8 +1987,8 @@ function InpaintPanel({ openSettings }: { openSettings: () => void }) {
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   return (
     <>
-      <div className="panel-scroll">
-        <WorkbenchImageUpload />
+      <WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "inpaint" }}>
+        <WorkbenchImageUpload allowWorkbenchSelection />
         <div className="field">
           <span>{t("inpaint.nextSource")}</span>
           <div className="mode-buttons i2i-source-policy" role="group" aria-label={t("inpaint.nextSourceLabel")}>
@@ -1922,15 +1997,6 @@ function InpaintPanel({ openSettings }: { openSettings: () => void }) {
           </div>
           <small className="field-hint">{t("inpaint.sourceHint")}</small>
         </div>
-        <label className="field">
-          <span>{t("inpaint.model")}</span>
-          <SelectMenuCompat value={inpaintModel} onChange={(e) => setInpaintModel(e.target.value as typeof inpaintModel)}>
-            {NAI_INPAINT_MODELS.map((m) => (
-              <option value={m.value} key={m.value}>{localizedDesktopOptionLabel(language, m.value, m.label)}</option>
-            ))}
-          </SelectMenuCompat>
-        </label>
-        {isNAIMediumModel(inpaintModel) && <small className="field-hint">Medium · 14 steps · Euler Ancestral · CFG ≤ 10 · 固定 Heavy 负面预设，CFG Rescale 关闭。</small>}
         <Button
           className="full"
           variant="ghost"
@@ -1994,14 +2060,40 @@ function InpaintPanel({ openSettings }: { openSettings: () => void }) {
         <Button className="full" onClick={clearInpaintMask}>
           <IconText icon={<Icon name="clear" />}>{t("inpaint.clearMask")}</IconText>
         </Button>
-        <div className="panel-divider" />
-        <PromptAndParams
-          includeModel={false}
-          lockSizeToSource
-          promptOverride={{ value: inpaintPositivePrompt, onChange: setInpaintPositivePrompt }}
-        >
-        <FeatureCostCard label={t("cost.beforeRun")} feature="inpaint" />
-        </PromptAndParams>
+        <WorkbenchGenerationSettings
+          modelGroup={{
+            title: t("inpaint.model"),
+            content: (
+              <div className="field prompt-model-field">
+                <SelectMenuCompat aria-label={t("inpaint.model")} value={inpaintModel} onChange={(e) => setInpaintModel(e.target.value as typeof inpaintModel)}>
+                  {NAI_INPAINT_MODELS.map((m) => (
+                    <option value={m.value} key={m.value}>{localizedDesktopOptionLabel(language, m.value, m.label)}</option>
+                  ))}
+                </SelectMenuCompat>
+                {isNAIMediumModel(inpaintModel) && <small className="field-hint">Medium · 14 steps · Euler Ancestral · CFG ≤ 10 · 固定 Heavy 负面预设，CFG Rescale 关闭。</small>}
+              </div>
+            ),
+          }}
+          sizeGroup={{
+            title: t("prompt.groupSize"),
+            content: (
+              <div className="workbench-size-summary">
+                <Icon name="image" />
+                <span>{t("inpaint.sourceSizeLocked")}</span>
+                {workbenchImage && <strong>{workbenchImage.width}×{workbenchImage.height}</strong>}
+              </div>
+            ),
+          }}
+        />
+      </WorkbenchSettingsCard>
+      <div className="panel-scroll">
+        <WorkbenchPrompts
+          promptOverride={{
+            value: inpaintPositivePrompt,
+            onChange: setInpaintPositivePrompt,
+            placeholder: t("inpaint.positivePlaceholder"),
+          }}
+        />
       </div>
       <AccountAndRunButton label={t("inpaint.run")} onRun={() => void inpaint()} openSettings={openSettings} showSeedControl />
     </>
@@ -2011,7 +2103,7 @@ function InpaintPanel({ openSettings }: { openSettings: () => void }) {
 // ── Upscale panel ─────────────────────────────────────────────────────────────
 function UpscalePanel({ openSettings }: { openSettings: () => void }) {
   const language = useAppStore((state) => state.settings?.language);
-  const workbenchImage = useAppStore((state) => state.workbenchImage);
+  const workbenchImage = useAppStore(selectWorkbenchSource);
   const scale = useAppStore((state) => state.upscaleScale);
   const setScale = useAppStore((state) => state.setUpscaleScale);
   const upscale = useAppStore((state) => state.upscaleCurrentImage);
@@ -2067,48 +2159,16 @@ function UpscalePanel({ openSettings }: { openSettings: () => void }) {
   );
 }
 
-function EnhancePanel({ openSettings }: { openSettings: () => void }) {
+function EnhancePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
   const language = useAppStore((state) => state.settings?.language);
-  const workbenchImage = useAppStore((state) => state.workbenchImage);
+  const workbenchImage = useAppStore(selectWorkbenchSource);
   const params = useAppStore((state) => state.params);
-  const i2iParams = useAppStore((state) => state.i2iParams);
-  const i2iSizeMode = useAppStore((state) => state.i2iSizeMode);
-  const applyParams = useAppStore((state) => state.applyParams);
-  const setI2IParam = useAppStore((state) => state.setI2IParam);
-  const setI2ISizeMode = useAppStore((state) => state.setI2ISizeMode);
+  const batchCount = useAppStore((state) => state.batchCount);
   const generateI2I = useAppStore((state) => state.generateI2I);
   const [magnitude, setMagnitude] = useState(3);
   const [enhanceScale, setEnhanceScale] = useState<1 | 2>(1);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
-
-  async function runEnhance() {
-    if (!workbenchImage) return;
-    const requestedTarget = resolveNAIEnhanceOutputSize(
-      workbenchImage.width,
-      workbenchImage.height,
-      enhanceScale,
-      params,
-    );
-    if (enhanceScale > 1 && requestedTarget.exceedsLimit) return;
-    const previous = { width: params.width, height: params.height, strength: i2iParams.strength, noise: i2iParams.noise, sizeMode: i2iSizeMode };
-    const target = adaptiveNAIImageSize(workbenchImage.width * enhanceScale, workbenchImage.height * enhanceScale, params);
-    setI2ISizeMode("custom");
-    applyParams({ width: target.width, height: target.height });
-    // Official Enhance is prompt-aware, but conservative defaults must keep the
-    // source pose/composition. The old 0.50/0.225 midpoint behaved like a
-    // redraw and routinely replaced limbs, expressions and framing.
-    setI2IParam("strength", Math.min(0.48, 0.10 + magnitude * 0.034));
-    setI2IParam("noise", Math.min(0.22, 0.018 + magnitude * 0.014));
-    try {
-      await generateI2I();
-    } finally {
-      applyParams({ width: previous.width, height: previous.height });
-      setI2IParam("strength", previous.strength);
-      setI2IParam("noise", previous.noise);
-      setI2ISizeMode(previous.sizeMode);
-    }
-  }
 
   const requestedTarget = workbenchImage
     ? resolveNAIEnhanceOutputSize(workbenchImage.width, workbenchImage.height, enhanceScale, params)
@@ -2122,9 +2182,17 @@ function EnhancePanel({ openSettings }: { openSettings: () => void }) {
   const outputLimitReason = outputTooLarge && target
     ? f("enhance.outputLimit", { size: `${target.width}×${target.height}`, pixels: (target.width * target.height).toLocaleString(), limit: NAI_MAX_PIXEL_AREA.toLocaleString() })
     : "";
+  const enhancement = target && !outputTooLarge ? {
+    size: { width: target.width, height: target.height },
+    strength: Math.min(0.48, 0.10 + magnitude * 0.034),
+  } : null;
+
   return (
     <>
       <div className="panel-scroll">
+        <WorkbenchPrompts />
+      </div>
+      <WorkbenchSettingsCard id={settingsId} costQuote={enhancement && { feature: "i2i", i2iOverrides: enhancement }}>
         <WorkbenchImageUpload />
         <SliderInput label={f("enhance.magnitude", { value: magnitude })} value={magnitude} min={1} max={10} step={1} onChange={setMagnitude} />
         <small className="field-hint">{t("enhance.explain")}</small>
@@ -2135,10 +2203,33 @@ function EnhancePanel({ openSettings }: { openSettings: () => void }) {
             <Button variant={enhanceScale === 2 ? "primary" : "secondary"} onClick={() => setEnhanceScale(2)}>{t("enhance.doubleResolution")}</Button>
           </div>
         </div>
-        {workbenchImage && target ? <div className={clsx("info-card", outputTooLarge && "limit-card")}><strong>{t("enhance.outputSize")}</strong><span>{workbenchImage.width}×{workbenchImage.height} → {target.width}×{target.height}</span><small>{outputTooLarge ? outputLimitReason : t("enhance.outputHint")}</small></div> : null}
-        <FeatureCostCard label={t("cost.beforeRun")} feature="i2i" />
-      </div>
-      <AccountAndRunButton label={f("enhance.run", { scale: enhanceScale })} onRun={() => void runEnhance()} openSettings={openSettings} disabled={outputTooLarge} disabledReason={outputLimitReason} />
+        <WorkbenchGenerationSettings
+          sizeGroup={workbenchImage && target ? {
+            title: t("enhance.outputSize"),
+            content: (
+              <>
+                <div className="workbench-size-summary">
+                  <Icon name="image" />
+                  <strong>{workbenchImage.width}×{workbenchImage.height} → {target.width}×{target.height}</strong>
+                </div>
+                <small className={clsx("field-hint", outputTooLarge && "workbench-size-warning")}>
+                  {outputTooLarge ? outputLimitReason : t("enhance.outputHint")}
+                </small>
+              </>
+            ),
+          } : null}
+        >
+          <GenerationOutputFields showFileName />
+        </WorkbenchGenerationSettings>
+      </WorkbenchSettingsCard>
+      <AccountAndRunButton
+        label={f(batchCount > 1 ? "enhance.batchRun" : "enhance.run", { scale: enhanceScale, count: batchCount })}
+        onRun={() => { if (enhancement) void generateI2I(enhancement); }}
+        openSettings={openSettings}
+        showSeedControl
+        disabled={!enhancement}
+        disabledReason={workbenchImage ? outputLimitReason : t("enhance.needImage")}
+      />
     </>
   );
 }
@@ -2146,7 +2237,7 @@ function EnhancePanel({ openSettings }: { openSettings: () => void }) {
 // ── Director Tools panel ──────────────────────────────────────────────────────
 function DirectorPanel({ openSettings }: { openSettings: () => void }) {
   const language = useAppStore((state) => state.settings?.language);
-  const workbenchImage = useAppStore((state) => state.workbenchImage);
+  const workbenchImage = useAppStore(selectWorkbenchSource);
   const tool = useAppStore((state) => state.directorTool);
   const setTool = useAppStore((state) => state.setDirectorTool);
   const options = useAppStore((state) => state.augmentOptions);
@@ -2232,29 +2323,9 @@ function PostprocessPanel({ openSettings }: { openSettings: () => void }) {
 function LeftPanel({ openSettings }: { openSettings: () => void }) {
   const activeTab = useAppStore((state) => state.activeTab);
   const language = useAppStore((state) => state.settings?.language);
-  const t = useCallback((key: string) => desktopUiText(language, key), [language]);
-  const [generateMode, setGenerateMode] = useState<"t2i" | "i2i" | "enhance">("t2i");
-  const setActiveCanvasSurface = useAppStore((state) => state.setActiveCanvasSurface);
-  const currentImage = useAppStore((state) => state.currentImage);
-  const workbenchImage = useAppStore((state) => state.workbenchImage);
-  const loadWorkbenchFromPath = useAppStore((state) => state.loadWorkbenchFromPath);
+  const workbenchSettingsId = useId();
   const tabItems = useMemo(() => getLocalizedTabItems(language), [language]);
-  const generateText = useMemo(() => getGeneratePanelText(language), [language]);
   const meta = tabItems.find((item) => item.value === activeTab) ?? tabItems[0];
-  useEffect(() => {
-    if (activeTab === "generate") setActiveCanvasSurface(`generate:${generateMode}`);
-    if (activeTab === "inpaint") setActiveCanvasSurface("inpaint");
-  }, [activeTab, generateMode, setActiveCanvasSurface]);
-  useEffect(() => {
-    if (
-      activeTab === "generate" &&
-      generateMode === "enhance" &&
-      !workbenchImage &&
-      currentImage?.filePath
-    ) {
-      void loadWorkbenchFromPath(currentImage.filePath, { silent: true });
-    }
-  }, [activeTab, currentImage?.filePath, generateMode, loadWorkbenchFromPath, workbenchImage]);
   return (
     <aside className="left-panel">
       <div className="panel-head">
@@ -2263,37 +2334,21 @@ function LeftPanel({ openSettings }: { openSettings: () => void }) {
           <strong>{meta.title}</strong>
           <small>{meta.desc}</small>
         </div>
+        {(isGenerationTab(activeTab) || activeTab === "inpaint") && (
+          <button
+            id={`${workbenchSettingsId}-toggle`}
+            type="button"
+            className="workbench-settings-toggle"
+            popoverTarget={workbenchSettingsId}
+          >
+            {desktopUiFormat(language, "workbench.settingsToggle", { title: meta.title })}
+          </button>
+        )}
       </div>
-      {activeTab === "generate" && (
-        <>
-          <div className="generate-mode-switcher">
-            <button
-              className={clsx(generateMode === "t2i" && "active")}
-              onClick={() => setGenerateMode("t2i")}
-            >
-              {generateText.modeSwitch.textToImage}
-            </button>
-            <button
-              className={clsx(generateMode === "i2i" && "active")}
-              onClick={() => setGenerateMode("i2i")}
-            >
-              {generateText.modeSwitch.imageToImage}
-            </button>
-            <button
-              className={clsx(generateMode === "enhance" && "active")}
-              onClick={() => setGenerateMode("enhance")}
-            >
-              {t("postprocess.enhance")}
-            </button>
-          </div>
-          {generateMode === "t2i"
-            ? <GeneratePanel openSettings={openSettings} />
-            : generateMode === "i2i"
-              ? <I2IPanel openSettings={openSettings} />
-              : <EnhancePanel openSettings={openSettings} />}
-        </>
-      )}
-      {activeTab === "inpaint" && <InpaintPanel openSettings={openSettings} />}
+      {activeTab === "generate" && <GeneratePanel openSettings={openSettings} settingsId={workbenchSettingsId} />}
+      {activeTab === "i2i" && <I2IPanel openSettings={openSettings} settingsId={workbenchSettingsId} />}
+      {activeTab === "inpaint" && <InpaintPanel openSettings={openSettings} settingsId={workbenchSettingsId} />}
+      {activeTab === "enhance" && <EnhancePanel openSettings={openSettings} settingsId={workbenchSettingsId} />}
       {activeTab === "postprocess" && <PostprocessPanel openSettings={openSettings} />}
     </aside>
   );
@@ -2625,7 +2680,7 @@ function ImageCanvas() {
   const selectedGenerationSlotId = useAppStore((state) => state.selectedGenerationSlotId);
   const showGeneration = isGenerating && generationSlotId !== null && selectedGenerationSlotId === generationSlotId;
   const superDrop = settings?.superDrop ?? false;
-  const dropEnabled = superDrop || activeTab === "generate" || activeTab === "postprocess";
+  const dropEnabled = superDrop || isGenerationTab(activeTab) || activeTab === "postprocess";
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
   const streamPreviewComplete = generationPhase === "saving" || (generationPreview?.progress ?? 0) >= 1;
@@ -2639,7 +2694,7 @@ function ImageCanvas() {
         ? { title: t("canvas.savingTitle"), hint: t("canvas.savingHint") }
         : { title: t("canvas.generatingTitle"), hint: t("canvas.generatingHint") };
   const comparisonBelongsToActiveTab =
-    (activeTab === "generate" && comparisonSurface?.startsWith("generate:")) ||
+    (isGenerationTab(activeTab) && comparisonSurface?.startsWith("generate:")) ||
     (activeTab === "inpaint" && comparisonSurface === "inpaint") ||
     (activeTab === "postprocess" && comparisonSurface?.startsWith("postprocess:"));
 
@@ -3048,7 +3103,7 @@ function OutputImageStrip() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (!["generate", "inpaint", "postprocess"].includes(activeTab)) return;
+      if (!isWorkbenchTab(activeTab)) return;
       if ((event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], .modal-overlay')) return;
       if (useAppStore.getState().showSettings || menu || rename) return;
       const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -3780,6 +3835,7 @@ function PersistentCanvasSurface({
 
 function MainPage() {
   const showSettings = useAppStore((state) => state.showSettings);
+  const [showCaptureReferenceModal, setShowCaptureReferenceModal] = useState(false);
   const setShowSettings = useAppStore((state) => state.setShowSettings);
   const statusText = useAppStore((state) => state.statusText);
   const toast = useAppStore((state) => state.toast);
@@ -3800,9 +3856,7 @@ function MainPage() {
     () => toast ? compactRemoteErrorText(toast, { serviceLabel: "NovelAI API 源", maxLength: 360 }) : "",
     [toast],
   );
-  const workbenchActive = activeTab === "generate"
-    || activeTab === "inpaint"
-    || activeTab === "postprocess";
+  const workbenchActive = isWorkbenchTab(activeTab);
 
   useEffect(() => {
     const captureSurface = uiCaptureParams.get("uiCapture");
@@ -3825,6 +3879,17 @@ function MainPage() {
 
     } else if (captureSurface === "settings") {
       useAppStore.getState().setShowSettings(true);
+    } else if (captureSurface === "referenceModal") {
+      const store = useAppStore.getState();
+      const base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+      const previewUrl = `data:image/png;base64,${base64}`;
+      if (store.vibeImages.length === 0) {
+        store.addVibeImage({ id: "ui-capture-vibe", previewUrl, base64, infoExtracted: 1, strength: 1 });
+      }
+      if (store.preciseReferences.length === 0) {
+        store.addPreciseReference({ id: "ui-capture-precise", previewUrl, base64, type: "character", strength: 1, fidelity: 1, informationExtracted: 1, srcWidth: 1024, srcHeight: 1536 });
+      }
+      setShowCaptureReferenceModal(true);
     }
   }, [uiCaptureParams]);
 
@@ -3916,6 +3981,7 @@ function MainPage() {
       </footer>
       <ImageSaveFeedback language={language} />
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showCaptureReferenceModal && <VibeTransferModal onClose={() => setShowCaptureReferenceModal(false)} />}
       {displayToast && (
         <div className="toast" role="alert">
           <span>{displayToast}</span>

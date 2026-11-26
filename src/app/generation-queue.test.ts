@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeBatchIntervalSeconds, useAppStore, waitForBatchInterval } from "./store";
+import { normalizeBatchIntervalSeconds, selectWorkbenchSource, useAppStore, waitForBatchInterval } from "./store";
 import * as artistSession from "../features/artists/random-artist-session";
 
 function deferred<T>() {
@@ -98,6 +98,40 @@ describe("main generation queue", () => {
     expect(state.params).toMatchObject({ stylePrompt: "artist", positivePrompt: "City.", negativePrompt: "blur" });
     expect(state.inpaintPositivePrompt).toBe("Sky, blue");
     expect(state.charCaptions[0]).toMatchObject({ prompt: "red", negativePrompt: "hat" });
+  });
+
+  it("uses Enhance dimensions and strength for quote and generation without changing the shared settings", async () => {
+    const generateI2I = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
+    const quoteAnlas = vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 });
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas,
+      generateI2I,
+    } });
+    useAppStore.setState(state => ({
+      activeTab: "enhance",
+      account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, width: 832, height: 1216, positivePrompt: "city", seed: 42, seedMode: "fixed" },
+      workbenchImage: { width: 512, height: 512, filePath: "source.png", fileUrl: "local-media://source.png" },
+      toolPreviewImage: { width: 512, height: 512, filePath: "enhance.png", fileUrl: "local-media://enhance.png" },
+      i2iParams: { ...state.i2iParams, strength: 0.7 },
+      charCaptions: [{ id: "char", prompt: "red coat", negativePrompt: "hat", useCoords: true, x: 0.25, y: 0.5 }],
+    }));
+
+    await useAppStore.getState().generateI2I({ size: { width: 1024, height: 1024 }, strength: 0.2 });
+
+    const requestParams = expect.objectContaining({
+      width: 1024, height: 1024, positivePrompt: "city", seed: 42, seedMode: "fixed",
+    });
+    const requestI2I = expect.objectContaining({ strength: 0.2 });
+    expect(quoteAnlas).toHaveBeenCalledWith(expect.objectContaining({
+      feature: "i2i", params: requestParams, i2iParams: requestI2I,
+    }));
+    expect(generateI2I).toHaveBeenCalledWith(requestParams, requestI2I, expect.objectContaining({
+      charCaptions: [{ prompt: "red coat", negativePrompt: "hat", useCoords: true, x: 0.25, y: 0.5 }],
+    }), "enhance.png");
+    expect(useAppStore.getState().params).toMatchObject({ width: 832, height: 1216 });
+    expect(useAppStore.getState().i2iParams.strength).toBe(0.7);
   });
 
   it.each([true, false])("rolls independently for each batch image only when enabled (%s)", async enabled => {
@@ -616,7 +650,7 @@ describe("main generation queue", () => {
     expect(state.statusText).not.toContain("<html");
   });
 
-  it("ignores deleted history metadata and keeps the active generation prompt snapshot", async () => {
+  it("ignores a pending load of a deleted history image during generation", async () => {
     const metadataLoad = deferred<any>();
     const generation = deferred<ReturnType<typeof generationResult>>();
     const generate = vi.fn().mockReturnValue(generation.promise);
@@ -652,6 +686,7 @@ describe("main generation queue", () => {
     }));
 
     useAppStore.getState().selectImage(deletedItem);
+    const loading = useAppStore.getState().loadSelectedWorkbenchImage();
     await vi.waitFor(() => expect(naiDesktop.loadImageFromPath).toHaveBeenCalledTimes(1));
     const running = useAppStore.getState().generate();
     await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
@@ -665,7 +700,8 @@ describe("main generation queue", () => {
         characterCaptions: [],
       },
     });
-    await Promise.resolve();
+    await loading;
+    expect(useAppStore.getState().workbenchImage).toBeNull();
     expect(useAppStore.getState().params.positivePrompt).toBe("active generation prompt");
     expect(useAppStore.getState().currentImage).toBeNull();
 
@@ -678,7 +714,7 @@ describe("main generation queue", () => {
     expect(useAppStore.getState().history.some((item) => item.id === deletedItem.id)).toBe(false);
   });
 
-  it("loads a clicked history image without importing its embedded prompt", async () => {
+  it.each(["i2i", "inpaint"] as const)("loads the selected thumbnail only on request in %s", async (tab) => {
     const loadImageFromPath = vi.fn().mockResolvedValue({
       ok: true,
       image: {
@@ -712,10 +748,27 @@ describe("main generation queue", () => {
     }));
 
     useAppStore.getState().selectImage(item);
-    await vi.waitFor(() => expect(useAppStore.getState().workbenchImage?.filePath).toBe("history.png"));
+    useAppStore.getState().setActiveTab("enhance");
+    expect(selectWorkbenchSource(useAppStore.getState())?.filePath).toBe("history.png");
+    useAppStore.getState().setActiveTab(tab);
+    expect(selectWorkbenchSource(useAppStore.getState())).toBeNull();
+    expect(loadImageFromPath).not.toHaveBeenCalled();
+
+    await useAppStore.getState().loadSelectedWorkbenchImage();
+    expect(loadImageFromPath).toHaveBeenCalledExactlyOnceWith("history.png");
+    expect(useAppStore.getState().workbenchImage?.filePath).toBe("history.png");
+    expect(useAppStore.getState().i2iOriginalImage?.filePath).toBe("history.png");
 
     expect(useAppStore.getState().currentImage?.id).toBe(item.id);
     expect(useAppStore.getState().params.positivePrompt).toBe("keep this editor prompt");
     expect(useAppStore.getState().params.seed).toBe(456);
+
+    const nextItem = { ...item, id: "next", filePath: "next.png" };
+    useAppStore.setState({ inpaintMask: "existing mask" });
+    useAppStore.getState().selectImage(nextItem);
+    expect(useAppStore.getState().currentImage?.id).toBe(nextItem.id);
+    expect(useAppStore.getState().workbenchImage?.filePath).toBe("history.png");
+    expect(useAppStore.getState().inpaintMask).toBe("existing mask");
+    expect(loadImageFromPath).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,196 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.MCP_TOOLS = exports.MCP_PROMPT_GUIDE_FILES = exports.MCP_PARAMETER_SCHEMA = void 0;
+exports.mcpParameters = mcpParameters;
+exports.mcpResult = mcpResult;
+exports.validateMcpCall = validateMcpCall;
+exports.validateMcpParameters = validateMcpParameters;
+const types_1 = require("./types");
+const text = (maxLength = 60_000) => ({ type: "string", maxLength });
+const identifier = { type: "string", minLength: 1, maxLength: 128 };
+const integer = (minimum, maximum) => ({ type: "integer", minimum, maximum });
+const number = (minimum, maximum) => ({ type: "number", minimum, maximum });
+const choice = (values) => ({ type: "string", enum: values });
+const object = (properties, required = []) => ({
+    type: "object", properties, required, additionalProperties: false,
+});
+exports.MCP_PARAMETER_SCHEMA = object({
+    model: { ...choice(types_1.NAI_MODELS.map(item => item.value)) },
+    positivePrompt: text(), negativePrompt: text(), stylePrompt: text(),
+    width: integer(64, 49_152), height: integer(64, 49_152), steps: integer(1, 50),
+    cfgScale: number(0, 10), cfgRescale: number(0, 1),
+    sampler: choice(types_1.NAI_SAMPLERS.map(item => item.value)),
+    noiseSchedule: choice(["native", "karras", "exponential"]),
+    seed: integer(0, types_1.MAX_NAI_SEED), seedMode: choice(["fixed", "random"]),
+    ucPreset: { ...integer(0, 3), enum: [0, 1, 2, 3] },
+    qualityPreset: choice(["standard", "light", "none"]),
+    transparentBackground: { type: "boolean" }, smea: { type: "boolean" },
+    smeaDyn: { type: "boolean" }, variety: { type: "boolean" }, fileNamePrefix: text(120),
+});
+const characterCaptions = {
+    type: "array", maxItems: types_1.MAX_NAI_CHARACTER_PROMPTS,
+    description: "编写多角色提示词时,一定要调用 get_prompt_guide,传入 topic: \"multi_character\",查看指南.整体替换角色列表,每项对应一个独立角色.省略时沿用桌面上的角色,初次生成时一定要传 [] 清空,防止之前的角色提示词污染.negativePrompt 默认为空.useCoords 默认为 false,x/y 默认均为 0.5,范围为 0(左/上)到 1(右/下).useCoords 为 true 时必须同时提供 x 和 y.仅设置参数或提交生图时更新桌面角色.",
+    items: object({ prompt: { ...text(), minLength: 1 }, negativePrompt: text(), useCoords: { type: "boolean" }, x: number(0, 1), y: number(0, 1) }, ["prompt"]),
+};
+const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+exports.MCP_PROMPT_GUIDE_FILES = {
+    multi_character: "multi-character.md",
+    model_full: "model-full.md",
+    model_medium: "model-medium.md",
+    base: "base.md",
+};
+exports.MCP_TOOLS = [
+    {
+        name: "get_prompt_guide",
+        description: "按主题读取随应用附带的提示词指南,返回 Markdown 原文.base 提供通用出图流程/NovelAI知识等.multi_character 提供多角色提示词/动作配对和站位示例.model_full 和 model_medium 分别提供 NAI Diffusion V5 Full 和 V5 Full Medium 的参数/负面提示词和生成模板.!!!在使用本mcp生图前,应先查看base.md,然后根据用户选择的生图模型和是否多角色,来查看对应指南!!!",
+        inputSchema: object({
+            topic: { ...choice(Object.keys(exports.MCP_PROMPT_GUIDE_FILES)), description: "指南主题.base 对应通用出图规范,multi_character 对应多角色提示词,model_full 对应 V5 Full,model_medium 对应 V5 Full Medium." },
+        }, ["topic"]),
+        annotations: readOnly,
+    },
+    {
+        name: "get_state", description: "读取运行中的桌面应用的当前参数/账户摘要/共享队列和 MCP 任务.账户仅返回摘要,不包含凭据.", inputSchema: object({}), annotations: readOnly
+    },
+    {
+        name: "set_parameters", description: "仅更新桌面工作台中的生图参数.宽高必须是 64 的倍数,总面积不得超过 3,145,728 像素.", inputSchema: object({
+            parameters: exports.MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, batchCount: integer(1, 20)
+        }, [
+            "parameters"
+        ]), annotations: write
+    },
+    {
+        name: "quote_generation", description: "使用当前参考图和可选的参数覆盖,对文生图批次报价.仅计算费用,报价可能是预估值,实际费用以扣费为准.", inputSchema: object({
+            parameters: exports.MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1, 20)
+        }), annotations: readOnly
+    },
+    {
+        name: "enqueue_generation", description: "向桌面共享队列提交 1–20 张文生图任务,立即返回任务 ID,报价在后台进行.requestId 必填,用于去重.超时或重连后请使用相同的 requestId 和参数.失败后不得自动换用新 ID 重新提交.maxAnlas 只限制提交前的报价,实际扣费可能不同.付费生图请求仅发送一次.", inputSchema: object({
+            requestId: identifier, parameters: exports.MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1, 20), maxAnlas: number(0, 100_000)
+        }, [
+            "requestId"
+        ]), annotations: write
+    },
+    {
+        name: "get_job",
+        description: "查询生图任务的状态/报价/成功/失败/取消的图片数量,以及已生成图片的 ID(outputIds).省略 timeoutMs 或设为 0 时立即返回当前状态.指定等待时间后,整批任务进入最终状态(completed/partial/failed 或 cancelled)时立即返回最终结果.等待超时则返回当前进度,后台任务继续运行,可用同一个 jobId 再次查询或等待.任务记录保留到桌面应用关闭或窗口重新加载.",
+        inputSchema: object({
+            jobId: { ...identifier, description: "enqueue_generation 返回的生图任务 ID." },
+            timeoutMs: { ...integer(0, 25_000), description: "本次最多等待的毫秒数,取值 0–25000.省略或设为 0 时立即查询." },
+        }, ["jobId"]),
+        annotations: readOnly,
+    },
+    {
+        name: "cancel_job", description: "取消 MCP 生图任务.报价中的任务直接结束,等待中的任务单独移除.取消正在生图的任务会停止整个共享队列,并清空其中所有等待任务,包括从桌面提交的任务.", inputSchema: object({
+            jobId: identifier
+        }, [
+            "jobId"
+        ]), annotations: write
+    },
+    {
+        name: "set_queue_paused", description: "暂停或恢复桌面共享队列.暂停在单张图片结束后生效,已发出的生图请求会正常完成.", inputSchema: object({
+            paused: {
+                type: "boolean"
+            }
+        }, [
+            "paused"
+        ]), annotations: write
+    },
+    {
+        name: "list_outputs", description: "按时间从新到旧列出已保存结果的元数据,可按日期或分组筛选.将结果 ID 传给 get_output_preview 即可读取预览图.", inputSchema: object({
+            date: text(10), groupId: identifier, limit: integer(1, 100), offset: integer(0, 100_000)
+        }), annotations: readOnly
+    },
+    {
+        name: "get_output_preview", description: "按已有的历史记录 ID 读取已保存结果,返回限制尺寸的 PNG 缩略图,输出为 MCP 图像内容.", inputSchema: object({
+            outputId: identifier, maxSize: integer(64, 1536)
+        }, [
+            "outputId"
+        ]), annotations: readOnly
+    },
+    {
+        name: "search_inspiration", description: "搜索本地灵感胶囊数据库中的画师/通用或角色标签,用于查询角色外观/服装或本地 Danbooru 标签记录.以空格分隔关键词,在文本字段中做不区分大小写的子串匹配.所有关键词须命中同一条记录,保留 blue_hair 等标签中的下划线.返回 entries 和匹配总数 total,未记录的字段留空.默认最多返回 3 条,limit 为 0 时返回全部.", inputSchema: object({
+            source: choice([
+                "artist",
+                "general",
+                "character"
+            ]), query: {
+                ...text(2000), minLength: 1, description: "一个或多个以空白分隔的关键词.多词标签用下划线连接,所有关键词须命中同一条记录."
+            }, limit: {
+                type: "integer", enum: [
+                    0,
+                    3
+                ], description: "优先使用 3,最多返回前 3 条.需要所有匹配记录时使用 0."
+            }
+        }, [
+            "source",
+            "query"
+        ]), annotations: readOnly
+    },
+    {
+        name: "roll_random_artist_string", description: "按事先设定的规则,抽取随机画师串.用户需先在桌面工具中配置规则.仅返回 prompt/count 和 shortages.", inputSchema: object({}), annotations: {
+            ...readOnly, idempotentHint: false
+        }
+    },
+];
+function mcpParameters(params) {
+    return Object.fromEntries(Object.keys(exports.MCP_PARAMETER_SCHEMA.properties).map(key => [key, params[key]]));
+}
+function mcpResult(data) {
+    return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+}
+function validate(schema, value, path) {
+    if (schema.type === "array") {
+        if (!Array.isArray(value))
+            throw new Error(`${path} must be an array.`);
+        if (schema.maxItems !== undefined && value.length > schema.maxItems)
+            throw new Error(`${path} exceeds the supported item count (${schema.maxItems}).`);
+        value.forEach((item, index) => validate(schema.items, item, `${path}[${index}]`));
+        return;
+    }
+    if (schema.type === "object") {
+        if (!value || typeof value !== "object" || Array.isArray(value))
+            throw new Error(`${path} must be an object.`);
+        const fields = value;
+        for (const key of schema.required ?? [])
+            if (!(key in fields))
+                throw new Error(`${path}.${key} is required.`);
+        for (const [key, child] of Object.entries(fields)) {
+            if (!Object.hasOwn(schema.properties ?? {}, key))
+                throw new Error(`Unknown argument: ${path}.${key}.`);
+            validate(schema.properties[key], child, `${path}.${key}`);
+        }
+        return;
+    }
+    if (schema.type === "integer" || schema.type === "number") {
+        if (typeof value !== "number" || !Number.isFinite(value) || (schema.type === "integer" && !Number.isInteger(value)))
+            throw new Error(`${path} must be a finite ${schema.type}.`);
+        if (schema.minimum !== undefined && value < schema.minimum || schema.maximum !== undefined && value > schema.maximum)
+            throw new Error(`${path} is outside the supported range.`);
+    }
+    else {
+        if (typeof value !== schema.type)
+            throw new Error(`${path} must be a ${schema.type}.`);
+        if (typeof value === "string" && (schema.minLength !== undefined && value.trim().length < schema.minLength || schema.maxLength !== undefined && value.length > schema.maxLength))
+            throw new Error(`${path} has an invalid length.`);
+    }
+    if (schema.enum && !schema.enum.includes(value))
+        throw new Error(`${path} has an unsupported value.`);
+}
+function validateMcpCall(name, args) {
+    const tool = exports.MCP_TOOLS.find(item => item.name === name);
+    if (!tool)
+        throw new Error(`Unknown MCP tool: ${name}.`);
+    validate(tool.inputSchema, args, "arguments");
+    const date = args.date;
+    if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(date)))
+        throw new Error("date must use YYYY-MM-DD.");
+}
+function validateMcpParameters(base, patch = {}) {
+    validate(exports.MCP_PARAMETER_SCHEMA, patch, "parameters");
+    const width = (patch.width ?? base.width);
+    const height = (patch.height ?? base.height);
+    if (width % 64 || height % 64 || width * height > 3_145_728)
+        throw new Error("Dimensions must be multiples of 64 with total area <= 3145728.");
+}
+//# sourceMappingURL=mcp.js.map

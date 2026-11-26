@@ -1,0 +1,222 @@
+"use strict";
+// Shared proxy support for every outbound axios request.
+//
+// Automatic mode follows Chromium/Electron's system proxy resolver. This
+// covers system proxy settings and PAC rules. When the resolver returns
+// DIRECT, Node requests stay direct so a VPN/TUN adapter can route them.
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.normalizeProxyUrl = normalizeProxyUrl;
+exports.parseSystemProxyResult = parseSystemProxyResult;
+exports.configureSystemProxyResolver = configureSystemProxyResolver;
+exports.refreshSystemProxy = refreshSystemProxy;
+exports.proxyConfig = proxyConfig;
+exports.sourceProxyConfig = sourceProxyConfig;
+const module_1 = require("module");
+const node_net_1 = require("node:net");
+const store_1 = require("./store");
+let HttpProxyAgent;
+let HttpsProxyAgent;
+let SocksProxyAgent;
+try {
+    const req = (0, module_1.createRequire)(__filename);
+    HttpProxyAgent = req("http-proxy-agent").HttpProxyAgent;
+    HttpsProxyAgent = req("https-proxy-agent").HttpsProxyAgent;
+    SocksProxyAgent = req("socks-proxy-agent").SocksProxyAgent;
+}
+catch (err) {
+    console.error("[proxy] proxy-agent packages unavailable; proxy disabled:", err);
+}
+const CATEGORY_FLAG = {
+    resources: undefined,
+    nai: "proxyForNai",
+    mcp: "proxyForMcp",
+};
+const CATEGORY_TARGET = {
+    resources: () => "https://danbooru.donmai.us",
+    nai: (settings) => settings.apiBaseUrl || "https://api.novelai.net",
+    mcp: (settings) => settings.tagServerUrl || "https://danbooru.donmai.us",
+};
+/** Add a default http:// scheme when the user omits the protocol. */
+function normalizeProxyUrl(raw) {
+    const value = (raw ?? "").trim();
+    if (!value)
+        return "";
+    if (/^(https?|socks[45]?h?):\/\//i.test(value))
+        return value;
+    return `http://${value}`;
+}
+/** Convert Electron resolveProxy() output into ordered proxy URL candidates. */
+function parseSystemProxyResult(raw) {
+    const proxies = [];
+    let allowsDirect = false;
+    for (const entry of String(raw ?? "").split(";")) {
+        const value = entry.trim();
+        if (!value)
+            continue;
+        if (/^DIRECT$/i.test(value)) {
+            allowsDirect = true;
+            continue;
+        }
+        const match = /^(PROXY|HTTP|HTTPS|SOCKS|SOCKS4|SOCKS5)\s+(.+)$/i.exec(value);
+        if (!match)
+            continue;
+        const kind = match[1].toUpperCase();
+        const endpoint = match[2].trim();
+        const scheme = kind === "SOCKS" || kind === "SOCKS5"
+            ? "socks5"
+            : kind === "SOCKS4"
+                ? "socks4"
+                : kind === "HTTPS"
+                    ? "https"
+                    : "http";
+        try {
+            const url = new URL(`${scheme}://${endpoint}`);
+            if (url.hostname && url.port)
+                proxies.push(url.toString().replace(/\/$/, ""));
+        }
+        catch {
+            // Ignore malformed entries and continue to the next PAC/system result.
+        }
+    }
+    return { proxies: [...new Set(proxies)], allowsDirect };
+}
+function isLoopbackHost(hostname) {
+    const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+async function probeLocalProxy(proxyUrl) {
+    let url;
+    try {
+        url = new URL(proxyUrl);
+    }
+    catch {
+        return false;
+    }
+    if (!isLoopbackHost(url.hostname))
+        return true;
+    const port = Number(url.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535)
+        return false;
+    return await new Promise((resolve) => {
+        const socket = (0, node_net_1.connect)({ host: url.hostname.replace(/^\[|\]$/g, ""), port });
+        const finish = (result) => {
+            socket.removeAllListeners();
+            socket.destroy();
+            resolve(result);
+        };
+        socket.setTimeout(700, () => finish(false));
+        socket.once("connect", () => finish(true));
+        socket.once("error", () => finish(false));
+    });
+}
+let systemProxyResolver;
+let reachabilityProbe = probeLocalProxy;
+const automaticProxy = new Map();
+let refreshInFlight;
+function configureSystemProxyResolver(resolver, probe = probeLocalProxy) {
+    systemProxyResolver = resolver;
+    reachabilityProbe = probe;
+    automaticProxy.clear();
+}
+async function resolveAutomaticProxy(category, settings) {
+    if (!systemProxyResolver)
+        return "";
+    const result = parseSystemProxyResult(await systemProxyResolver(CATEGORY_TARGET[category](settings)));
+    for (const candidate of result.proxies) {
+        if (await reachabilityProbe(candidate))
+            return candidate;
+    }
+    // Empty means direct. This is also the fallback for a stale localhost port,
+    // allowing an active TUN/VPN virtual adapter to route the socket.
+    return "";
+}
+/** Refresh cached system/PAC decisions without delaying individual requests. */
+function refreshSystemProxy() {
+    if (refreshInFlight)
+        return refreshInFlight;
+    refreshInFlight = (async () => {
+        const settings = (0, store_1.getSettings)();
+        if (settings.proxyMode !== "auto") {
+            automaticProxy.clear();
+            return;
+        }
+        const entries = await Promise.all(Object.keys(CATEGORY_TARGET).map(async (category) => {
+            try {
+                return [category, await resolveAutomaticProxy(category, settings)];
+            }
+            catch (error) {
+                console.warn(`[proxy] system proxy resolution failed for ${category}; using direct/TUN`, error);
+                return [category, ""];
+            }
+        }));
+        automaticProxy.clear();
+        for (const [category, proxy] of entries)
+            automaticProxy.set(category, proxy);
+    })().finally(() => {
+        refreshInFlight = undefined;
+    });
+    return refreshInFlight;
+}
+const agentCache = new Map();
+function agentsFor(proxy) {
+    const cached = agentCache.get(proxy);
+    if (cached)
+        return cached;
+    let result;
+    try {
+        if (/^socks/i.test(proxy)) {
+            const agent = SocksProxyAgent ? new SocksProxyAgent(proxy) : undefined;
+            result = { http: agent, https: agent };
+        }
+        else {
+            result = {
+                http: HttpProxyAgent ? new HttpProxyAgent(proxy) : undefined,
+                https: HttpsProxyAgent ? new HttpsProxyAgent(proxy) : undefined,
+            };
+        }
+    }
+    catch (err) {
+        console.error("[proxy] invalid proxy url:", proxy, err);
+        result = { http: undefined, https: undefined };
+    }
+    agentCache.set(proxy, result);
+    return result;
+}
+/** Axios request-config fragment for manual or automatically resolved proxy. */
+function proxyConfig(category) {
+    const settings = (0, store_1.getSettings)();
+    if ((CATEGORY_FLAG[category] && settings[CATEGORY_FLAG[category]] === false) || settings.proxyMode === "direct")
+        return {};
+    const proxy = settings.proxyMode === "auto"
+        ? automaticProxy.get(category) ?? ""
+        : normalizeProxyUrl(settings.proxyUrl);
+    if (!proxy)
+        return {};
+    const { http, https } = agentsFor(proxy);
+    if (!http && !https)
+        return {};
+    return { httpAgent: http, httpsAgent: https, proxy: false };
+}
+async function sourceProxyConfig(enabled, endpoint) {
+    const settings = (0, store_1.getSettings)();
+    if (!enabled || settings.proxyMode === "direct")
+        return { proxy: false };
+    let proxy = normalizeProxyUrl(settings.proxyUrl);
+    if (settings.proxyMode === "auto") {
+        proxy = "";
+        if (systemProxyResolver) {
+            const result = parseSystemProxyResult(await systemProxyResolver(endpoint));
+            for (const candidate of result.proxies) {
+                if (await reachabilityProbe(candidate)) {
+                    proxy = candidate;
+                    break;
+                }
+            }
+        }
+    }
+    if (!proxy)
+        return { proxy: false };
+    const agents = agentsFor(proxy);
+    return { httpAgent: agents.http, httpsAgent: agents.https, proxy: false };
+}
+//# sourceMappingURL=proxy.js.map

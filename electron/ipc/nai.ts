@@ -1609,20 +1609,20 @@ function readImageDimensions(buf: Buffer): { width: number; height: number } {
   return { width: 0, height: 0 };
 }
 
-async function readWorkbenchImage(): Promise<{
+async function readWorkbenchImage(sourcePath = workbenchImagePath): Promise<{
   base64: string;
   buffer: Buffer;
   image: WorkingImage;
 }> {
-  if (!workbenchImagePath) throw new Error("请先加载图片。");
-  const buffer = await processableImage(await fs.readFile(workbenchImagePath));
+  if (!sourcePath) throw new Error("请先加载图片。");
+  const buffer = await processableImage(await fs.readFile(sourcePath));
   const dims = readImageDimensions(buffer);
   return {
     base64: buffer.toString("base64"),
     buffer,
     image: {
-      filePath: workbenchImagePath,
-      fileUrl: toLocalMediaUrl(workbenchImagePath),
+      filePath: sourcePath,
+      fileUrl: toLocalMediaUrl(sourcePath),
       width: dims.width,
       height: dims.height,
     },
@@ -3151,13 +3151,14 @@ export async function generateI2I(
   params: GenerateParams,
   i2i: I2IParams,
   extras?: GenerateExtras,
+  sourcePath = workbenchImagePath,
 ): Promise<GenerateResult> {
   params = normalizeGenerateParams(params);
   const token = getToken();
   if (!token) return { ok: false, message: "请先配置 API Token。", items: [] };
   if (!params.positivePrompt.trim())
     return { ok: false, message: "请输入正面提示词。", items: [] };
-  if (!workbenchImagePath)
+  if (!sourcePath)
     return { ok: false, message: "请先加载参考图片。", items: [] };
   logInfo(
     `img2img: model=${params.model} size=${params.width}x${params.height} strength=${i2i?.strength}`,
@@ -3178,7 +3179,7 @@ export async function generateI2I(
     // Resize the source to the requested output dimensions — NovelAI's img2img
     // expects the input image to match width×height; sending an arbitrary size
     // risks a 400/500 or a misaligned composition.
-    const { buffer: workbenchBuffer } = await readWorkbenchImage();
+    const { buffer: workbenchBuffer } = await readWorkbenchImage(sourcePath);
     const base64Image = resizeImageBufferToPng(
       workbenchBuffer,
       params.width,
@@ -3232,13 +3233,14 @@ export async function inpaintImage(
   strength = 1,
   noise = 0,
   charCaptions: CharCaptionItem[] = [],
+  sourcePath = workbenchImagePath,
 ): Promise<GenerateResult> {
   params = normalizeGenerateParams(params);
   const token = getToken();
   if (!token) return { ok: false, message: "请先配置 API Token。", items: [] };
   if (!params.positivePrompt.trim())
     return { ok: false, message: "请输入正面提示词。", items: [] };
-  if (!workbenchImagePath)
+  if (!sourcePath)
     return { ok: false, message: "请先加载原图。", items: [] };
   if (!maskBase64)
     return { ok: false, message: "请先绘制需要重绘的蒙版区域。", items: [] };
@@ -3246,7 +3248,7 @@ export async function inpaintImage(
   const job = beginJob();
 
   try {
-    const { buffer } = await readWorkbenchImage();
+    const { buffer } = await readWorkbenchImage(sourcePath);
     const preparedAssets = prepareInpaintAssets(buffer, maskBase64);
     const actualSeed =
       params.seedMode !== "random" && params.seed >= 0
@@ -3333,17 +3335,18 @@ export async function inpaintImage(
 export async function upscaleImg(
   scale: UpscaleScale,
   model: string,
+  sourcePath = workbenchImagePath,
 ): Promise<SingleImageResult> {
   const token = getToken();
   if (!token) return { ok: false, message: "请先配置 API Token。" };
-  if (!workbenchImagePath) return { ok: false, message: "请先加载图片。" };
+  if (!sourcePath) return { ok: false, message: "请先加载图片。" };
   logInfo(`upscale: scale=${scale}x`);
 
   const job = beginJob();
   const abort = job.controller;
 
   try {
-    const { buffer, image } = await readWorkbenchImage();
+    const { buffer, image } = await readWorkbenchImage(sourcePath);
     if (!image.width || !image.height) {
       return { ok: false, message: "无法读取图片尺寸，请重新加载图片。" };
     }
@@ -3412,7 +3415,7 @@ export async function upscaleImg(
     const dir = settings.outputDir;
     await fs.mkdir(dir, { recursive: true });
     const baseName = path
-      .basename(workbenchImagePath, path.extname(workbenchImagePath))
+      .basename(sourcePath, path.extname(sourcePath))
       .replace(/[^\w.-]+/g, "-");
     const filePath = path.join(
       dir,
@@ -3474,17 +3477,18 @@ export async function upscaleImg(
 export async function augmentImg(
   tool: DirectorTool,
   options: AugmentOptions,
+  sourcePath = workbenchImagePath,
 ): Promise<GenerateResult> {
   const token = getToken();
   if (!token) return { ok: false, message: "请先配置 API Token。", items: [] };
-  if (!workbenchImagePath)
+  if (!sourcePath)
     return { ok: false, message: "请先加载图片。", items: [] };
   logInfo(`director: tool=${tool}`);
 
   const job = beginJob();
 
   try {
-    const { buffer, image } = await readWorkbenchImage();
+    const { buffer, image } = await readWorkbenchImage(sourcePath);
     if (!image.width || !image.height) {
       return {
         ok: false,

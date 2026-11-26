@@ -174,7 +174,7 @@ describe("desktop UI consistency guards", () => {
     expect(backupSource).toContain("positivePromptPresetStorageId(target.id)");
   });
 
-  it("uses non-blocking confirmations, moves Enhance into Generate, and keeps Post focused", () => {
+  it("uses non-blocking confirmations, gives image operations their own tabs, and keeps Post focused", () => {
     const sourceFiles = [
       "app/App.tsx",
       "features/presets/PositivePromptPresets.tsx",
@@ -194,7 +194,13 @@ describe("desktop UI consistency guards", () => {
     expect(promptData).not.toContain('value: "upscale"');
     expect(app).not.toContain('activeTab === "upscale"');
     expect(app).toContain('aria-label={t("postprocess.tools")}');
-    expect(app).toContain('generateMode === "enhance"');
+    expect(app).toContain('activeTab === "i2i" && <I2IPanel');
+    expect(app).toContain('activeTab === "enhance" && <EnhancePanel');
+    expect(app).not.toContain("generate-mode-switcher");
+    const referenceCardToggles = app.match(/<WorkbenchSettingsCard[^\n]* showReferences>/g);
+    expect(referenceCardToggles).toEqual([
+      '<WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "i2i" }} showReferences>',
+    ]);
     expect(app).toContain('mode === "upscale"');
     expect(app).toContain('t("upscale.explain")');
     expect(app).toContain('t("enhance.explain")');
@@ -216,7 +222,7 @@ describe("desktop UI consistency guards", () => {
     expect(app).toContain("comparisonBelongsToActiveTab && comparisonSurface === activeCanvasSurface");
     expect(app).toContain('comparisonSurface?.startsWith("generate:")');
     expect(app).toContain('comparisonSurface?.startsWith("postprocess:")');
-    expect(app).toContain('setActiveCanvasSurface(`generate:${generateMode}`)');
+    expect(store).toContain("activeCanvasSurface: isGenerationTab(tab) ? GENERATION_CANVAS_SURFACES[tab]");
     expect(app).toContain('setActiveCanvasSurface(mode === "upscale" ? "postprocess:upscale" : "postprocess:director")');
   });
 
@@ -576,12 +582,10 @@ describe("desktop UI consistency guards", () => {
       source.indexOf("function EnhancePanel"),
       source.indexOf("function DirectorPanel"),
     );
-    const guard = panel.indexOf("if (enhanceScale > 1 && requestedTarget.exceedsLimit) return;");
-    const request = panel.indexOf("await generateI2I()");
-    expect(guard).toBeGreaterThan(-1);
-    expect(request).toBeGreaterThan(guard);
-    expect(panel).toContain("disabled={outputTooLarge}");
-    expect(panel).toContain("disabledReason={outputLimitReason}");
+    expect(panel).toContain("const enhancement = target && !outputTooLarge");
+    expect(panel).toContain("if (enhancement) void generateI2I(enhancement)");
+    expect(panel).toContain("disabled={!enhancement}");
+    expect(panel).toContain("outputLimitReason");
   });
 
   it("pages the complete artist ranking and local preset libraries on Windows", () => {

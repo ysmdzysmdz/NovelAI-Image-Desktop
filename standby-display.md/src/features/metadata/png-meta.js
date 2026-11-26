@@ -1,0 +1,919 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.DESKTOP_PNG_PROMPTS_KEY = void 0;
+exports.parseNovelAICharCaptions = parseNovelAICharCaptions;
+exports.parsePngMeta = parsePngMeta;
+exports.parseImageMeta = parseImageMeta;
+exports.parseImportedParams = parseImportedParams;
+exports.novelAiPromptModelMode = novelAiPromptModelMode;
+exports.parseStableDiffusionParameters = parseStableDiffusionParameters;
+exports.inspectImageMetadata = inspectImageMetadata;
+const nai_prompt_presets_1 = require("../../shared/nai-prompt-presets");
+const metadata_replay_1 = require("./metadata-replay");
+// Embedded image metadata parsing and mapping to GenerateParams.
+//
+// Supported inputs:
+// - NovelAI PNG tEXt / uncompressed iTXt (Description + Comment JSON)
+// - AUTOMATIC1111 / Forge PNG parameters
+// - AUTOMATIC1111 / Forge JPEG/WebP EXIF UserComment
+// - ComfyUI PNG prompt + workflow
+//
+// The parser intentionally keeps the original metadata alongside the compatible
+// NovelAI patch. Unsupported SD/ComfyUI values remain visible instead of being
+// silently discarded.
+const types_1 = require("../../shared/types");
+const prompt_request_options_1 = require("../../shared/prompt-request-options");
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+exports.DESKTOP_PNG_PROMPTS_KEY = "NovelAIDesktopPrompts";
+function objectValue(value) {
+    return value && typeof value === "object" && !Array.isArray(value)
+        ? value
+        : undefined;
+}
+function readDesktopCharacterCaptions(value) {
+    if (!Array.isArray(value))
+        return undefined;
+    const coordinate = (value) => Math.min(1, Math.max(0, finiteNumber(value) ?? 0.5));
+    const captions = value.slice(0, 32).flatMap(raw => {
+        const caption = objectValue(raw);
+        if (typeof caption?.prompt !== "string")
+            return [];
+        return [{
+                prompt: caption.prompt,
+                negativePrompt: rawText(caption.negativePrompt),
+                useCoords: caption.useCoords === true,
+                x: coordinate(caption.x),
+                y: coordinate(caption.y),
+            }];
+    });
+    return value.length > 0 && captions.length === 0 ? undefined : captions;
+}
+function readDesktopPngPrompts(raw) {
+    if (!raw)
+        return undefined;
+    try {
+        const data = objectValue(JSON.parse(raw));
+        if (data?.version !== 1 || typeof data.stylePrompt !== "string" || typeof data.positivePrompt !== "string")
+            return undefined;
+        const { stylePrompt, positivePrompt, preservePromptText, qualityPreset, ucPreset } = data;
+        const options = (0, prompt_request_options_1.normalizePromptRequestOptions)(data.promptRequestOptions);
+        return {
+            stylePrompt,
+            positivePrompt,
+            negativePrompt: rawText(data.negativePrompt),
+            characterCaptions: readDesktopCharacterCaptions(data.characterCaptions),
+            preservePromptText: preservePromptText === true,
+            ...(options ? { promptRequestOptions: (0, prompt_request_options_1.resolvePromptRequestOptions)({
+                    preservePromptText: preservePromptText === true,
+                    promptRequestOptions: options,
+                }) } : {}),
+            ...(qualityPreset === "none" || qualityPreset === "standard" || qualityPreset === "light" ? { qualityPreset } : {}),
+            ...(ucPreset === 0 || ucPreset === 1 || ucPreset === 2 || ucPreset === 3 ? { ucPreset } : {}),
+        };
+    }
+    catch {
+        return undefined;
+    }
+}
+function modelToNai(value) {
+    if (typeof value !== "string")
+        return undefined;
+    if (types_1.NAI_MODELS.some((item) => item.value === value))
+        return value;
+    const name = value.toLowerCase();
+    if (name.includes("furry") && name.includes("v3"))
+        return "nai-diffusion-furry-3";
+    if (name.includes("v5")) {
+        return (name.includes("medium") || /\b70ab5786\b/.test(name)) ? "nai-diffusion-5-full-medium" : name.includes("curated") ? "nai-diffusion-5-curated" : "nai-diffusion-5-full";
+    }
+    if (name.includes("v4.5") || name.includes("v4 5")) {
+        return name.includes("curated") ? "nai-diffusion-4-5-curated" : "nai-diffusion-4-5-full";
+    }
+    if (name.includes("v4")) {
+        return name.includes("curated") ? "nai-diffusion-4-curated" : "nai-diffusion-4-full";
+    }
+    if (name.includes("v3"))
+        return "nai-diffusion-3";
+    return undefined;
+}
+/** Extract NovelAI V4/V4.5/V5 structured positive and negative character prompts. */
+function parseNovelAICharCaptions(meta) {
+    const savedCaptions = readDesktopPngPrompts(meta[exports.DESKTOP_PNG_PROMPTS_KEY])?.characterCaptions;
+    if (savedCaptions !== undefined)
+        return savedCaptions;
+    try {
+        return novelAiCharCaptionsFromComment(objectValue(JSON.parse(meta.Comment ?? meta.comment ?? "{}")) ?? {});
+    }
+    catch {
+        return [];
+    }
+}
+function novelAiCharCaptionsFromComment(comment) {
+    const prompt = objectValue(comment.v4_prompt);
+    const promptCaption = objectValue(prompt?.caption);
+    const negative = objectValue(comment.v4_negative_prompt);
+    const negativeCaption = objectValue(negative?.caption);
+    const positiveItems = Array.isArray(promptCaption?.char_captions)
+        ? promptCaption.char_captions
+        : [];
+    const negativeItems = Array.isArray(negativeCaption?.char_captions)
+        ? negativeCaption.char_captions
+        : [];
+    const useCoords = prompt?.use_coords === true;
+    return positiveItems.flatMap((raw, index) => {
+        const item = objectValue(raw);
+        const value = typeof item?.char_caption === 'string' ? item.char_caption : undefined;
+        if (!value?.trim())
+            return [];
+        const negativeItem = objectValue(negativeItems[index]);
+        const centers = Array.isArray(item?.centers) ? item.centers : [];
+        const center = objectValue(centers[0]);
+        return [{
+                prompt: value,
+                negativePrompt: typeof negativeItem?.char_caption === "string" ? negativeItem.char_caption : "",
+                useCoords,
+                x: finiteNumber(center?.x) ?? 0.5,
+                y: finiteNumber(center?.y) ?? 0.5,
+            }];
+    }).slice(0, 32);
+}
+function decodeUtf8(bytes) {
+    return new TextDecoder("utf-8").decode(bytes);
+}
+function decodeLatin1(bytes) {
+    return new TextDecoder("latin1").decode(bytes);
+}
+/** Read tEXt and uncompressed iTXt chunks from a PNG ArrayBuffer. */
+function parsePngMeta(buffer) {
+    if (buffer.byteLength < 8)
+        return {};
+    const sig = new Uint8Array(buffer, 0, 8);
+    if (PNG_SIG.some((b, i) => sig[i] !== b))
+        return {};
+    const view = new DataView(buffer);
+    const result = {};
+    let offset = 8;
+    while (offset + 12 <= buffer.byteLength) {
+        const length = view.getUint32(offset, false);
+        const dataStart = offset + 8;
+        const dataEnd = dataStart + length;
+        if (dataEnd + 4 > buffer.byteLength)
+            break;
+        const type = String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
+        if (type === "IEND")
+            break;
+        const data = new Uint8Array(buffer, dataStart, length);
+        if (type === "tEXt" && length > 0) {
+            const nullIdx = data.indexOf(0);
+            if (nullIdx >= 0) {
+                const key = decodeLatin1(data.subarray(0, nullIdx));
+                // A1111 and ComfyUI commonly write UTF-8 despite tEXt being Latin-1.
+                result[key] = decodeUtf8(data.subarray(nullIdx + 1));
+            }
+        }
+        else if (type === "iTXt" && length > 0) {
+            const keywordEnd = data.indexOf(0);
+            if (keywordEnd >= 0 && keywordEnd + 2 < data.length) {
+                const key = decodeLatin1(data.subarray(0, keywordEnd));
+                const compressionFlag = data[keywordEnd + 1];
+                let cursor = keywordEnd + 3;
+                const languageEnd = data.indexOf(0, cursor);
+                if (languageEnd >= 0) {
+                    cursor = languageEnd + 1;
+                    const translatedEnd = data.indexOf(0, cursor);
+                    if (translatedEnd >= 0 && compressionFlag === 0) {
+                        result[key] = decodeUtf8(data.subarray(translatedEnd + 1));
+                    }
+                }
+            }
+        }
+        offset = dataEnd + 4;
+    }
+    return result;
+}
+function readTiffMetadata(bytes, tiffStart) {
+    if (tiffStart + 8 > bytes.length)
+        return {};
+    const byteOrder = String.fromCharCode(bytes[tiffStart], bytes[tiffStart + 1]);
+    const little = byteOrder === "II";
+    if (!little && byteOrder !== "MM")
+        return {};
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const u16 = (at) => view.getUint16(at, little);
+    const u32 = (at) => view.getUint32(at, little);
+    if (u16(tiffStart + 2) !== 42)
+        return {};
+    const result = {};
+    const visited = new Set();
+    function readValue(entry, type, count) {
+        const unit = type === 1 || type === 2 || type === 7 ? 1 : type === 3 ? 2 : type === 4 ? 4 : 0;
+        if (!unit || count <= 0 || count > 16_000_000)
+            return null;
+        const size = unit * count;
+        const start = size <= 4 ? entry + 8 : tiffStart + u32(entry + 8);
+        if (start < 0 || start + size > bytes.length)
+            return null;
+        return bytes.subarray(start, start + size);
+    }
+    function decodeAscii(value) {
+        const end = value.indexOf(0);
+        return decodeUtf8(end >= 0 ? value.subarray(0, end) : value).trim();
+    }
+    function decodeUserComment(value) {
+        if (value.length <= 8)
+            return "";
+        const marker = decodeLatin1(value.subarray(0, 8));
+        const payload = value.subarray(8);
+        if (marker.startsWith("ASCII"))
+            return decodeAscii(payload);
+        if (marker.startsWith("UNICODE")) {
+            if (payload.length >= 2 && payload[0] === 0xff && payload[1] === 0xfe) {
+                return new TextDecoder("utf-16le").decode(payload.subarray(2)).replace(/\0+$/, "").trim();
+            }
+            if (payload.length >= 2 && payload[0] === 0xfe && payload[1] === 0xff) {
+                return new TextDecoder("utf-16be").decode(payload.subarray(2)).replace(/\0+$/, "").trim();
+            }
+            return new TextDecoder("utf-16be").decode(payload).replace(/\0+$/, "").trim();
+        }
+        return decodeAscii(value);
+    }
+    function visitIfd(relativeOffset) {
+        const ifd = tiffStart + relativeOffset;
+        if (relativeOffset <= 0 || visited.has(ifd) || ifd + 2 > bytes.length)
+            return;
+        visited.add(ifd);
+        const count = u16(ifd);
+        if (count > 4096 || ifd + 2 + count * 12 > bytes.length)
+            return;
+        for (let index = 0; index < count; index += 1) {
+            const entry = ifd + 2 + index * 12;
+            const tag = u16(entry);
+            const type = u16(entry + 2);
+            const valueCount = u32(entry + 4);
+            if (tag === 0x8769 || tag === 0x8825) {
+                visitIfd(u32(entry + 8));
+                continue;
+            }
+            const value = readValue(entry, type, valueCount);
+            if (!value)
+                continue;
+            if (tag === 0x010e)
+                result.ImageDescription = decodeAscii(value);
+            if (tag === 0x0131)
+                result.Software = decodeAscii(value);
+            if (tag === 0x9286)
+                result.UserComment = decodeUserComment(value);
+            if (tag === 0x9c9c) {
+                result.XPComment = new TextDecoder("utf-16le").decode(value).replace(/\0+$/, "").trim();
+            }
+        }
+    }
+    visitIfd(u32(tiffStart + 4));
+    const parameters = [result.UserComment, result.XPComment, result.ImageDescription]
+        .find((value) => value && /(?:^|\n)Steps:\s*\d+/m.test(value));
+    if (parameters)
+        result.parameters = parameters;
+    return result;
+}
+function parseJpegMeta(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8)
+        return {};
+    let offset = 2;
+    while (offset + 4 <= bytes.length) {
+        if (bytes[offset] !== 0xff) {
+            offset += 1;
+            continue;
+        }
+        const marker = bytes[offset + 1];
+        if (marker === 0xda || marker === 0xd9)
+            break;
+        if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+            offset += 2;
+            continue;
+        }
+        const length = (bytes[offset + 2] << 8) | bytes[offset + 3];
+        if (length < 2 || offset + 2 + length > bytes.length)
+            break;
+        if (marker === 0xe1 &&
+            length >= 8 &&
+            decodeLatin1(bytes.subarray(offset + 4, offset + 10)) === "Exif\u0000\u0000") {
+            return readTiffMetadata(bytes, offset + 10);
+        }
+        offset += 2 + length;
+    }
+    return {};
+}
+function parseWebpMeta(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 12 ||
+        decodeLatin1(bytes.subarray(0, 4)) !== "RIFF" ||
+        decodeLatin1(bytes.subarray(8, 12)) !== "WEBP")
+        return {};
+    const view = new DataView(buffer);
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+        const type = decodeLatin1(bytes.subarray(offset, offset + 4));
+        const length = view.getUint32(offset + 4, true);
+        const start = offset + 8;
+        if (start + length > bytes.length)
+            break;
+        if (type === "EXIF") {
+            const hasPrefix = length >= 6 && decodeLatin1(bytes.subarray(start, start + 6)) === "Exif\u0000\u0000";
+            return readTiffMetadata(bytes, start + (hasPrefix ? 6 : 0));
+        }
+        offset = start + length + (length % 2);
+    }
+    return {};
+}
+/** Read supported embedded text metadata from PNG, JPEG, or WebP. */
+function parseImageMeta(buffer) {
+    const png = parsePngMeta(buffer);
+    if (Object.keys(png).length)
+        return png;
+    const jpeg = parseJpegMeta(buffer);
+    if (Object.keys(jpeg).length)
+        return jpeg;
+    return parseWebpMeta(buffer);
+}
+function finiteNumber(value) {
+    if (typeof value === "number" && Number.isFinite(value))
+        return value;
+    if (typeof value === "string" && value.trim() && Number.isFinite(Number(value)))
+        return Number(value);
+    return undefined;
+}
+function finiteInteger(value) {
+    const number = finiteNumber(value);
+    return number === undefined ? undefined : Math.round(number);
+}
+function nonEmpty(value) {
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+function samplerToNai(value) {
+    if (typeof value !== "string")
+        return undefined;
+    const direct = types_1.NAI_SAMPLERS.find((item) => item.value === value)?.value;
+    if (direct)
+        return direct;
+    const normalized = value.toLowerCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ").trim();
+    const aliases = {
+        "euler a": "k_euler_ancestral",
+        "euler ancestral": "k_euler_ancestral",
+        euler: "k_euler",
+        "dpm++ 2m": "k_dpmpp_2m",
+        "dpmpp 2m": "k_dpmpp_2m",
+        "dpm++ 2m sde": "k_dpmpp_2m_sde",
+        "dpmpp 2m sde": "k_dpmpp_2m_sde",
+        "dpm++ sde": "k_dpmpp_sde",
+        "dpmpp sde": "k_dpmpp_sde",
+        "dpm++ 2s a": "k_dpmpp_2s_ancestral",
+        "dpm++ 2s ancestral": "k_dpmpp_2s_ancestral",
+        ddim: "ddim_v3",
+        "ddim v3": "ddim_v3",
+    };
+    return aliases[normalized];
+}
+function schedulerToNai(value) {
+    if (typeof value !== "string")
+        return undefined;
+    const normalized = value.toLowerCase().trim();
+    if (normalized.includes("karras"))
+        return "karras";
+    if (normalized.includes("exponential"))
+        return "exponential";
+    if (normalized === "normal" || normalized === "simple" || normalized === "native")
+        return "native";
+    return undefined;
+}
+function cleanImported(imported) {
+    const out = Object.fromEntries(Object.entries(imported).filter(([key, value]) => value !== undefined && (value !== "" || ["stylePrompt", "positivePrompt", "negativePrompt"].includes(key))));
+    if (out.seed !== undefined)
+        out.seedMode = out.seed >= 0 ? "fixed" : "random";
+    return out;
+}
+// Remove one complete preset only at a prompt boundary, retaining authored repeats.
+function stripPreset(prompt, tags, position) {
+    if (prompt === undefined || !tags)
+        return undefined;
+    if (prompt === tags)
+        return "";
+    if (position === "suffix" && prompt.endsWith(`, ${tags}`))
+        return prompt.slice(0, -tags.length - 2);
+    if (position === "prefix" && prompt.startsWith(`${tags}, `))
+        return prompt.slice(tags.length + 2);
+    return undefined;
+}
+/** Map NovelAI metadata to the compatible GenerateParams subset. */
+function parseImportedParams(meta) {
+    let comment = {};
+    try {
+        const decoded = JSON.parse(meta.Comment ?? meta.comment ?? "{}");
+        if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+            comment = decoded;
+        }
+    }
+    catch {
+        comment = {};
+    }
+    return importedParamsFromComment(meta, comment, readDesktopPngPrompts(meta[exports.DESKTOP_PNG_PROMPTS_KEY]));
+}
+function rawText(value) {
+    return typeof value === "string" ? value : undefined;
+}
+function novelAiBasePrompt(comment, description) {
+    const caption = objectValue(objectValue(comment.v4_prompt)?.caption);
+    return rawText(caption?.base_caption) ?? rawText(comment.prompt) ?? description;
+}
+function novelAiPromptModelMode(prompt, model) {
+    return model === "nai-diffusion-furry-3" || /(?:^|,\s*)fur dataset(?:\s*,|$)/i.test(prompt) ? "furry" : "anime";
+}
+function importedParamsFromComment(meta, comment, desktopPrompts) {
+    const samplerValues = types_1.NAI_SAMPLERS.map((item) => item.value);
+    const v4Prompt = objectValue(comment.v4_prompt);
+    const v4Negative = objectValue(comment.v4_negative_prompt);
+    const v4NegativeCaption = objectValue(v4Negative?.caption);
+    let prompt = novelAiBasePrompt(comment, meta.Description);
+    let negativePrompt = rawText(v4NegativeCaption?.base_caption) ?? rawText(comment.uc);
+    const modelCandidate = (typeof comment.model === "string" ? comment.model : undefined) ?? meta.Source ?? rawText(comment.model_name);
+    const isNovelAi = /novelai/i.test(`${meta.Software ?? ""} ${meta.Source ?? ""}`) || Boolean(v4Prompt);
+    // The checkpoint hash distinguishes Medium from the generic V5 name.
+    const mediumHash = /\b70ab5786\b/i.test(`${meta.Source ?? ""} ${comment.model_hash ?? ""}`);
+    const model = mediumHash ? "nai-diffusion-5-full-medium" : modelToNai(modelCandidate);
+    const replay = isNovelAi ? (0, metadata_replay_1.metadataReplayFromComment)(comment, model) : undefined;
+    let qualityPreset = "none";
+    let ucPreset = 3;
+    if (isNovelAi && model) {
+        for (const preset of ["standard", "light"]) {
+            if (preset === "light" && !model.startsWith("nai-diffusion-5"))
+                continue;
+            const stripped = stripPreset(prompt, (0, nai_prompt_presets_1.qualityTags)(model, preset, prompt), "suffix");
+            if (stripped !== undefined) {
+                prompt = stripped;
+                qualityPreset = preset;
+                break;
+            }
+        }
+        // Prefer the saved preset. With older metadata, match longer presets first.
+        const candidates = desktopPrompts?.ucPreset === undefined ? [2, 0, 1] : [desktopPrompts.ucPreset];
+        for (const preset of candidates) {
+            const tags = (0, nai_prompt_presets_1.ucPresetText)(model, preset);
+            const suffix = stripPreset(negativePrompt, tags, "suffix");
+            const prefix = suffix === undefined ? stripPreset(negativePrompt, tags, "prefix") : undefined;
+            if (suffix !== undefined || prefix !== undefined) {
+                negativePrompt = suffix ?? prefix;
+                ucPreset = preset;
+                if (replay)
+                    replay.ucPresetPosition = suffix !== undefined ? "suffix" : "prefix";
+                break;
+            }
+        }
+    }
+    const restoredQualityPreset = desktopPrompts?.qualityPreset ?? (isNovelAi ? qualityPreset : undefined);
+    return cleanImported({
+        positivePrompt: desktopPrompts?.positivePrompt ?? prompt,
+        negativePrompt: desktopPrompts?.negativePrompt ?? negativePrompt,
+        preservePromptText: desktopPrompts?.promptRequestOptions ? undefined : desktopPrompts?.preservePromptText ?? (isNovelAi ? true : undefined),
+        promptRequestOptions: desktopPrompts?.promptRequestOptions,
+        metadataReplay: replay,
+        // Preset text is separated from authored text; clear stale local styles.
+        stylePrompt: desktopPrompts?.stylePrompt ?? (isNovelAi ? "" : undefined),
+        steps: finiteInteger(comment.steps),
+        cfgScale: finiteNumber(comment.scale),
+        cfgRescale: finiteNumber(comment.cfg_rescale),
+        seed: finiteInteger(comment.seed),
+        width: finiteInteger(comment.width),
+        height: finiteInteger(comment.height),
+        sampler: typeof comment.sampler === "string" && samplerValues.includes(comment.sampler)
+            ? comment.sampler
+            : samplerToNai(comment.sampler),
+        noiseSchedule: nonEmpty(comment.noise_schedule),
+        smea: typeof comment.sm === "boolean" ? comment.sm : undefined,
+        smeaDyn: typeof comment.sm_dyn === "boolean" ? comment.sm_dyn : undefined,
+        model,
+        ucPreset: desktopPrompts?.ucPreset ?? (isNovelAi ? ucPreset : undefined),
+        qualityToggle: restoredQualityPreset === undefined ? undefined : restoredQualityPreset !== "none",
+        qualityPreset: restoredQualityPreset,
+        transparentBackground: isNovelAi ? comment.tag_hint_transparent_background === true : undefined,
+        variety: isNovelAi ? comment.skip_cfg_above_sigma === 58 : undefined,
+    });
+}
+function parseStableDiffusionParameters(text) {
+    const normalized = text.replace(/\r\n?/g, "\n").trim();
+    const markerMatches = [...normalized.matchAll(/(?:^|\n)Steps:\s*/g)];
+    if (!markerMatches.length)
+        return { parameters: {} };
+    const marker = markerMatches[markerMatches.length - 1];
+    const markerStart = marker.index ?? 0;
+    const parameterStart = markerStart + (marker[0].startsWith("\n") ? 1 : 0);
+    const promptBlock = normalized.slice(0, markerStart).trim();
+    const parameterText = normalized.slice(parameterStart).trim();
+    const negativeMarker = "\nNegative prompt:";
+    const negativeAt = promptBlock.lastIndexOf(negativeMarker);
+    const prompt = (negativeAt >= 0 ? promptBlock.slice(0, negativeAt) : promptBlock).trim();
+    const negativePrompt = negativeAt >= 0 ? promptBlock.slice(negativeAt + negativeMarker.length).trim() : undefined;
+    const parameters = {};
+    const keyPattern = /(?:^|,\s)([A-Za-z][A-Za-z0-9 +_./()%-]*?):\s/g;
+    const matches = [...parameterText.matchAll(keyPattern)];
+    for (let index = 0; index < matches.length; index += 1) {
+        const match = matches[index];
+        const key = match[1].trim();
+        const valueStart = (match.index ?? 0) + match[0].length;
+        const valueEnd = index + 1 < matches.length ? (matches[index + 1].index ?? parameterText.length) : parameterText.length;
+        parameters[key] = parameterText.slice(valueStart, valueEnd).replace(/,\s*$/, "").trim();
+    }
+    return {
+        prompt: nonEmpty(prompt),
+        negativePrompt: nonEmpty(negativePrompt),
+        parameters,
+    };
+}
+function importedFromStableDiffusion(info) {
+    const p = info.parameters;
+    const size = p.Size?.match(/(\d+)\s*[x×]\s*(\d+)/i);
+    const scheduler = p.Scheduler ?? p["Schedule type"];
+    return cleanImported({
+        positivePrompt: info.prompt,
+        negativePrompt: info.negativePrompt,
+        steps: finiteInteger(p.Steps),
+        cfgScale: finiteNumber(p["CFG scale"] ?? p.CFG),
+        seed: finiteInteger(p.Seed),
+        width: size ? Number(size[1]) : finiteInteger(p.Width),
+        height: size ? Number(size[2]) : finiteInteger(p.Height),
+        sampler: samplerToNai(p.Sampler),
+        noiseSchedule: schedulerToNai(scheduler),
+    });
+}
+function parseJsonObject(value) {
+    if (!value)
+        return null;
+    try {
+        const decoded = JSON.parse(value);
+        return decoded && typeof decoded === "object" && !Array.isArray(decoded)
+            ? decoded
+            : null;
+    }
+    catch {
+        return null;
+    }
+}
+function parseJsonValue(value) {
+    if (!value)
+        return null;
+    try {
+        return JSON.parse(value);
+    }
+    catch {
+        return null;
+    }
+}
+const COMFY_WIDGET_KEYS = {
+    KSampler: ["Seed", "Seed mode", "Steps", "CFG scale", "Sampler", "Scheduler", "Denoise"],
+    KSamplerAdvanced: ["Add noise", "Noise seed", "Seed mode", "Steps", "CFG scale", "Sampler", "Scheduler", "Start step", "End step", "Return with leftover noise"],
+    CheckpointLoaderSimple: ["Model"],
+    CheckpointLoader: ["Model", "Config"],
+    UNETLoader: ["Model", "Weight dtype"],
+    VAELoader: ["VAE"],
+    CLIPLoader: ["CLIP model", "CLIP type", "Device"],
+    DualCLIPLoader: ["CLIP model 1", "CLIP model 2", "CLIP type", "Device"],
+    CLIPTextEncode: ["Prompt"],
+    EmptyLatentImage: ["Width", "Height", "Batch size"],
+    EmptySD3LatentImage: ["Width", "Height", "Batch size"],
+    LatentUpscaleBy: ["Upscale method", "Upscale scale"],
+    LatentUpscale: ["Upscale method", "Width", "Height", "Crop"],
+    LoraLoader: ["LoRA", "LoRA model strength", "LoRA CLIP strength"],
+    LoraLoaderModelOnly: ["LoRA", "LoRA model strength"],
+    ControlNetLoader: ["ControlNet model"],
+    LoadImage: ["Input image", "Upload mode"],
+    SaveImage: ["Filename prefix"],
+    PreviewImage: [],
+    FluxGuidance: ["Guidance"],
+    CFGGuider: ["CFG scale"],
+    BasicScheduler: ["Scheduler", "Steps", "Denoise"],
+    RandomNoise: ["Seed", "Seed mode"],
+};
+function comfyWorkflowNodes(raw) {
+    const source = Array.isArray(raw)
+        ? raw
+        : raw && typeof raw === "object" && Array.isArray(raw.nodes)
+            ? raw.nodes
+            : [];
+    return source.filter((node) => Boolean(node && typeof node === "object"));
+}
+function comfyWorkflowEntries(value) {
+    const nodes = comfyWorkflowNodes(parseJsonValue(value));
+    const entries = [];
+    let imported = {};
+    const add = (key, raw, type, id) => {
+        if (raw === undefined || raw === null || raw === "")
+            return;
+        const valueText = typeof raw === "string" ? raw : stringifyValue(raw);
+        const group = /model|vae|clip|lora|controlnet|dtype|config/i.test(key)
+            ? "model"
+            : /width|height|size|upscale|crop|image/i.test(key)
+                ? "image"
+                : "generation";
+        entries.push({ key, value: nodes.length > 1 ? `[${type} #${String(id ?? "?")}] ${valueText}` : valueText, group });
+    };
+    for (const node of nodes) {
+        if (node.mode === 4)
+            continue;
+        const type = node.type ?? "ComfyUI node";
+        const widgets = Array.isArray(node.widgets_values) ? node.widgets_values : [];
+        const knownKeys = COMFY_WIDGET_KEYS[type];
+        if (knownKeys) {
+            knownKeys.forEach((key, index) => add(key, widgets[index], type, node.id));
+        }
+        else {
+            let widgetIndex = 0;
+            for (const input of node.inputs ?? []) {
+                if (!input.widget || input.link !== null && input.link !== undefined)
+                    continue;
+                add(`${type} · ${input.label || input.name || `Value ${widgetIndex + 1}`}`, widgets[widgetIndex], type, node.id);
+                widgetIndex += 1;
+            }
+        }
+        if (/^KSampler$/i.test(type)) {
+            imported = cleanImported({
+                ...imported,
+                seed: finiteInteger(widgets[0]),
+                steps: finiteInteger(widgets[2]),
+                cfgScale: finiteNumber(widgets[3]),
+                sampler: samplerToNai(nonEmpty(widgets[4])),
+                noiseSchedule: schedulerToNai(nonEmpty(widgets[5])),
+            });
+        }
+        else if (/Empty(?:SD3)?LatentImage/i.test(type)) {
+            imported = cleanImported({ ...imported, width: finiteInteger(widgets[0]), height: finiteInteger(widgets[1]) });
+        }
+        else if (/CLIPTextEncode/i.test(type) && !imported.positivePrompt) {
+            imported = cleanImported({ ...imported, positivePrompt: nonEmpty(widgets[0]) });
+        }
+    }
+    const unique = new Map(entries.map((entry) => [`${entry.key}\0${entry.value}`, entry]));
+    return { entries: [...unique.values()], imported };
+}
+function comfyReferenceId(value) {
+    return Array.isArray(value) && value.length > 0 && (typeof value[0] === "string" || typeof value[0] === "number")
+        ? String(value[0])
+        : undefined;
+}
+function findComfyUpstream(prompt, start, predicate) {
+    const queue = [comfyReferenceId(start)].filter(Boolean);
+    const seen = new Set();
+    while (queue.length) {
+        const id = queue.shift();
+        if (seen.has(id))
+            continue;
+        seen.add(id);
+        const node = prompt[id];
+        if (!node)
+            continue;
+        if (predicate(node))
+            return node;
+        for (const value of Object.values(node.inputs ?? {})) {
+            const next = comfyReferenceId(value);
+            if (next)
+                queue.push(next);
+        }
+    }
+    return undefined;
+}
+function comfyText(prompt, reference) {
+    const node = findComfyUpstream(prompt, reference, (candidate) => /CLIPTextEncode/i.test(candidate.class_type ?? "") ||
+        typeof candidate.inputs?.text === "string");
+    return nonEmpty(node?.inputs?.text);
+}
+function inspectComfy(meta) {
+    const workflow = comfyWorkflowEntries(meta.workflow);
+    const promptObject = parseJsonObject(meta.prompt);
+    if (!promptObject) {
+        return {
+            imported: workflow.imported,
+            entries: workflow.entries,
+            warnings: ["ComfyUI prompt JSON is missing or malformed; the raw workflow is still available."],
+        };
+    }
+    const prompt = promptObject;
+    const outputNodes = Object.entries(prompt)
+        .filter(([, node]) => /SaveImage|PreviewImage/i.test(node.class_type ?? ""))
+        .map(([id]) => id);
+    let sampler;
+    for (const id of outputNodes) {
+        sampler = findComfyUpstream(prompt, [id, 0], (node) => /KSampler/i.test(node.class_type ?? ""));
+        if (sampler)
+            break;
+    }
+    sampler ??= Object.values(prompt).find((node) => /KSampler/i.test(node.class_type ?? ""));
+    if (!sampler) {
+        return {
+            imported: workflow.imported,
+            entries: workflow.entries,
+            warnings: ["No compatible ComfyUI KSampler node was found; view the raw workflow for all node data."],
+        };
+    }
+    const inputs = sampler.inputs ?? {};
+    const latent = findComfyUpstream(prompt, inputs.latent_image, (node) => finiteInteger(node.inputs?.width) !== undefined && finiteInteger(node.inputs?.height) !== undefined);
+    const checkpoint = findComfyUpstream(prompt, inputs.model, (node) => typeof node.inputs?.ckpt_name === "string" || /CheckpointLoader/i.test(node.class_type ?? ""));
+    const positive = comfyText(prompt, inputs.positive);
+    const negative = comfyText(prompt, inputs.negative);
+    const modelName = nonEmpty(checkpoint?.inputs?.ckpt_name);
+    const scheduler = nonEmpty(inputs.scheduler);
+    const samplerName = nonEmpty(inputs.sampler_name);
+    const entries = [
+        positive ? { key: "Positive prompt", value: positive, group: "generation" } : null,
+        negative ? { key: "Negative prompt", value: negative, group: "generation" } : null,
+        finiteInteger(inputs.seed) !== undefined
+            ? { key: "Seed", value: String(finiteInteger(inputs.seed)), group: "generation" }
+            : null,
+        finiteInteger(inputs.steps) !== undefined
+            ? { key: "Steps", value: String(finiteInteger(inputs.steps)), group: "generation" }
+            : null,
+        finiteNumber(inputs.cfg) !== undefined
+            ? { key: "CFG scale", value: String(finiteNumber(inputs.cfg)), group: "generation" }
+            : null,
+        samplerName ? { key: "Sampler", value: samplerName, group: "generation" } : null,
+        scheduler ? { key: "Scheduler", value: scheduler, group: "generation" } : null,
+        finiteNumber(inputs.denoise) !== undefined
+            ? { key: "Denoise", value: String(finiteNumber(inputs.denoise)), group: "generation" }
+            : null,
+        finiteInteger(latent?.inputs?.width) !== undefined
+            ? { key: "Width", value: String(finiteInteger(latent?.inputs?.width)), group: "image" }
+            : null,
+        finiteInteger(latent?.inputs?.height) !== undefined
+            ? { key: "Height", value: String(finiteInteger(latent?.inputs?.height)), group: "image" }
+            : null,
+        modelName ? { key: "Model", value: modelName, group: "model" } : null,
+    ].filter(Boolean);
+    const promptImported = cleanImported({
+        positivePrompt: positive,
+        negativePrompt: negative,
+        steps: finiteInteger(inputs.steps),
+        cfgScale: finiteNumber(inputs.cfg),
+        seed: finiteInteger(inputs.seed),
+        width: finiteInteger(latent?.inputs?.width),
+        height: finiteInteger(latent?.inputs?.height),
+        sampler: samplerToNai(samplerName),
+        noiseSchedule: schedulerToNai(scheduler),
+    });
+    const allEntries = [...entries, ...workflow.entries];
+    return {
+        imported: cleanImported({ ...workflow.imported, ...promptImported }),
+        entries: [...new Map(allEntries.map((entry) => [`${entry.key}\0${entry.value}`, entry])).values()],
+        warnings: [],
+    };
+}
+function stringifyValue(value) {
+    if (typeof value === "string")
+        return value;
+    if (value === null)
+        return "null";
+    if (typeof value === "object") {
+        try {
+            return JSON.stringify(value, null, 2);
+        }
+        catch {
+            return String(value);
+        }
+    }
+    return String(value);
+}
+function rawTextFor(meta) {
+    const { [exports.DESKTOP_PNG_PROMPTS_KEY]: desktopPrompts, ...remaining } = meta;
+    const entries = Object.entries(remaining);
+    if (desktopPrompts !== undefined)
+        entries.unshift([exports.DESKTOP_PNG_PROMPTS_KEY, desktopPrompts]);
+    return entries
+        .map(([key, value]) => {
+        if (key === exports.DESKTOP_PNG_PROMPTS_KEY || key.toLowerCase() === "comment") {
+            try {
+                return key + "\n" + JSON.stringify(JSON.parse(value), null, 4);
+            }
+            catch {
+                // Leave unparseable metadata in its original form.
+            }
+        }
+        return key + "\n" + value;
+    })
+        .join("\n\n");
+}
+/** Detect the generator, list every available field, and build a safe NAI patch. */
+function inspectImageMetadata(meta) {
+    const lower = Object.fromEntries(Object.entries(meta).map(([key, value]) => [key.toLowerCase(), value]));
+    const software = meta.Software ?? meta.software ?? "";
+    const warnings = [];
+    if (lower.parameters && /(?:^|\n)Steps:\s*\d+/m.test(lower.parameters)) {
+        const sd = parseStableDiffusionParameters(lower.parameters);
+        const entries = [
+            sd.prompt ? { key: "Positive prompt", value: sd.prompt, group: "generation" } : null,
+            sd.negativePrompt ? { key: "Negative prompt", value: sd.negativePrompt, group: "generation" } : null,
+            ...Object.entries(sd.parameters).map(([key, value]) => ({
+                key,
+                value,
+                group: /model|vae|lora|checkpoint/i.test(key)
+                    ? "model"
+                    : /size|width|height/i.test(key)
+                        ? "image"
+                        : "generation",
+            })),
+        ].filter(Boolean);
+        const imported = importedFromStableDiffusion(sd);
+        if (sd.parameters.Sampler && !imported.sampler) {
+            warnings.push("Sampler “" + sd.parameters.Sampler + "” is not available in NovelAI and will remain view-only.");
+        }
+        if (sd.parameters.Model || sd.parameters["Model hash"]) {
+            warnings.push("Stable Diffusion checkpoints cannot be selected in NovelAI; model fields are view-only.");
+        }
+        return {
+            kind: "stable-diffusion",
+            software: software || "Stable Diffusion WebUI",
+            imported,
+            characterCaptions: [],
+            entries,
+            rawMetadata: meta,
+            rawText: lower.parameters,
+            warnings,
+        };
+    }
+    if (lower.prompt || lower.workflow) {
+        const comfy = inspectComfy({
+            ...meta,
+            prompt: lower.prompt ?? "",
+            workflow: lower.workflow ?? "",
+        });
+        return {
+            kind: "comfyui",
+            software: software || "ComfyUI",
+            imported: comfy.imported,
+            characterCaptions: [],
+            entries: comfy.entries,
+            rawMetadata: meta,
+            rawText: rawTextFor(meta),
+            warnings: comfy.warnings,
+        };
+    }
+    let comment = {};
+    try {
+        const decoded = JSON.parse(meta.Comment ?? meta.comment ?? "{}");
+        if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+            comment = decoded;
+        }
+    }
+    catch {
+        if (meta.Comment || meta.comment)
+            warnings.push("NovelAI Comment JSON is malformed.");
+    }
+    const desktopPrompts = readDesktopPngPrompts(meta[exports.DESKTOP_PNG_PROMPTS_KEY]);
+    const looksNovelAi = desktopPrompts !== undefined ||
+        /novelai/i.test(software) ||
+        Boolean(meta.Description ?? meta.description) ||
+        Boolean(meta.Comment ?? meta.comment) ||
+        /stable diffusion (?:xl|nai)/i.test(meta.Source ?? meta.source ?? "");
+    if (looksNovelAi) {
+        const description = meta.Description ?? meta.description;
+        const source = meta.Source ?? meta.source;
+        const originalPrompt = novelAiBasePrompt(comment, description);
+        const imported = importedParamsFromComment({
+            ...meta,
+            Description: description ?? "",
+            Source: source ?? "",
+        }, comment, desktopPrompts);
+        const entries = [
+            description ? { key: "Description", value: description, group: "generation" } : null,
+            source ? { key: "Source", value: source, group: "model" } : null,
+            ...Object.entries(comment).map(([key, value]) => ({
+                key,
+                value: stringifyValue(value),
+                group: /model|source|lora|reference/i.test(key)
+                    ? "model"
+                    : /width|height/i.test(key)
+                        ? "image"
+                        : "generation",
+            })),
+        ].filter(Boolean);
+        return {
+            kind: "novelai",
+            software: software || "NovelAI",
+            imported,
+            ...(desktopPrompts && originalPrompt !== undefined ? { modelMode: novelAiPromptModelMode(originalPrompt, imported.model) } : {}),
+            characterCaptions: desktopPrompts?.characterCaptions ?? novelAiCharCaptionsFromComment(comment),
+            entries,
+            rawMetadata: meta,
+            rawText: rawTextFor(meta),
+            warnings,
+        };
+    }
+    return {
+        kind: "unknown",
+        software: software || "Unknown",
+        imported: {},
+        characterCaptions: [],
+        entries: Object.entries(meta).map(([key, value]) => ({ key, value, group: "raw" })),
+        rawMetadata: meta,
+        rawText: rawTextFor(meta),
+        warnings: Object.keys(meta).length
+            ? ["Embedded metadata was found, but its generator format is not recognized."]
+            : ["No supported embedded generation metadata was found."],
+    };
+}
+//# sourceMappingURL=png-meta.js.map

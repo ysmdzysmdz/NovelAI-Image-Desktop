@@ -50,9 +50,9 @@ export function IconText({ icon, children }: { icon: ReactNode; children: ReactN
   );
 }
 
-export function AppPortal({ children }: { children: ReactNode }) {
+export function AppPortal({ children, container }: { children: ReactNode; container?: Element | null }) {
   if (typeof document === "undefined") return <>{children}</>;
-  return createPortal(children, document.body);
+  return createPortal(children, container ?? document.body);
 }
 
 export type SelectMenuOption = { value: string; label: string; disabled?: boolean };
@@ -169,6 +169,11 @@ export function SelectMenu({
 
   useEffect(() => {
     if (!open || !renderMenu) return;
+    const parentPopover = triggerRef.current?.closest("[popover]");
+    const closeMenu = () => {
+      setOpen(false);
+      setRenderMenu(false);
+    };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
@@ -176,17 +181,18 @@ export function SelectMenu({
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target as Node;
       if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      setOpen(false);
-      setRenderMenu(false);
+      closeMenu();
     };
     const onViewportChange = () => updatePosition();
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
+    parentPopover?.addEventListener("beforetoggle", closeMenu);
     window.addEventListener("resize", onViewportChange);
     window.addEventListener("scroll", onViewportChange, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
+      parentPopover?.removeEventListener("beforetoggle", closeMenu);
       window.removeEventListener("resize", onViewportChange);
       window.removeEventListener("scroll", onViewportChange, true);
     };
@@ -308,7 +314,8 @@ export function SelectMenu({
         <strong className="select-menu-value">{selected?.label ?? ""}</strong>
         <Icon name="chevronDown" className={clsx("select-menu-chevron", open && "open")} />
       </button>
-      {renderMenu && <AppPortal><div
+      {/* A menu inside a native popover needs to render in the same top layer as its trigger. */}
+      {renderMenu && <AppPortal container={triggerRef.current?.closest("[popover]")}><div
         ref={menuRef}
         id={menuId}
         className="select-menu-popover"

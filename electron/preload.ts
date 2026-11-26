@@ -148,7 +148,8 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     params: GenerateParams,
     i2i: I2IParams,
     extras: GenerateExtras,
-  ) => ipcRenderer.invoke("nai:generateI2I", params, i2i, extras),
+    sourcePath?: string,
+  ) => ipcRenderer.invoke("nai:generateI2I", params, i2i, extras, sourcePath),
   inpaint: (
     params: GenerateParams,
     inpaintModel: NAIInpaintModel,
@@ -156,6 +157,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     strength: number,
     noise: number,
     charCaptions?: GenerateExtras["charCaptions"],
+    sourcePath?: string,
   ) =>
     ipcRenderer.invoke(
       "nai:inpaint",
@@ -165,11 +167,12 @@ contextBridge.exposeInMainWorld("naiDesktop", {
       strength,
       noise,
       charCaptions,
+      sourcePath,
     ),
-  upscaleImage: (scale: UpscaleScale, model: string) =>
-    ipcRenderer.invoke("nai:upscale", scale, model),
-  augmentImage: (tool: DirectorTool, options: AugmentOptions) =>
-    ipcRenderer.invoke("nai:augment", tool, options),
+  upscaleImage: (scale: UpscaleScale, model: string, sourcePath?: string) =>
+    ipcRenderer.invoke("nai:upscale", scale, model, sourcePath),
+  augmentImage: (tool: DirectorTool, options: AugmentOptions, sourcePath?: string) =>
+    ipcRenderer.invoke("nai:augment", tool, options, sourcePath),
   cancel: () => ipcRenderer.invoke("nai:cancel"),
   tagComicResolveProjectMedia: (project: unknown) =>
     ipcRenderer.invoke("tagComic:resolveProjectMedia", project),

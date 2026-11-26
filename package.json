@@ -25,8 +25,8 @@
     "test:watch": "vitest",
     "test:prompt-editor": "node scripts/test-prompt-undo.cjs",
     "start": "npm run build && electron .",
-    "pack": "node scripts/cleanup-portable-release.mjs && npm run build && electron-builder --win portable nsis && node scripts/copy-ascii-release.mjs && node scripts/cleanup-portable-release.mjs",
-    "pack:portable": "node scripts/cleanup-portable-release.mjs && npm run build && electron-builder --win portable && node scripts/copy-ascii-release.mjs && node scripts/cleanup-portable-release.mjs",
+    "pack": "node scripts/cleanup-portable-release.mjs && npm run build && cross-env ELECTRON_BUILDER_COMPRESSION_LEVEL=5 electron-builder --win portable nsis && node scripts/copy-ascii-release.mjs && node scripts/cleanup-portable-release.mjs",
+    "pack:portable": "node scripts/cleanup-portable-release.mjs && npm run build && cross-env ELECTRON_BUILDER_COMPRESSION_LEVEL=5 electron-builder --win portable && node scripts/copy-ascii-release.mjs && node scripts/cleanup-portable-release.mjs",
     "pack:dir": "npm run build && electron-builder --win --dir",
     "dist": "npm run build && electron-builder --win portable nsis"
   },

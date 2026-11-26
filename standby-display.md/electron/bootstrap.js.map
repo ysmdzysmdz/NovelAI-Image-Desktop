@@ -1,0 +1,1 @@
+{"version":3,"file":"bootstrap.js","sourceRoot":"","sources":["../../electron/bootstrap.ts"],"names":[],"mappings":";;AAAA,gFAAgF;AAChF,IAAI,OAAO,CAAC,GAAG,CAAC,6BAA6B,KAAK,GAAG,EAAE,CAAC;IACtD,OAAO,CAAC,qBAAqB,CAAC,CAAC,mBAAmB,EAAE,CAAC;AACvD,CAAC;KAAM,CAAC;IACN,OAAO,CAAC,QAAQ,CAAC,CAAC;AACpB,CAAC"}

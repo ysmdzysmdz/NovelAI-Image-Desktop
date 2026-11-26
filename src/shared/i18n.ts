@@ -65,19 +65,21 @@ type MainTabLocale = Record<
 const MAIN_TAB_LOCALES: Record<AppLanguage, MainTabLocale> = {
   "zh-CN": {
     generate: {
-      label: "生成",
-      title: "文生图 / 图生图",
+      label: "文生图",
+      title: "文生图",
       desc: "提示词、参考图、批量生成",
     },
+    i2i: { label: "图生图", title: "图生图", desc: "以底图为基础生成整张变体" },
     inpaint: {
-      label: "重绘",
+      label: "局部重绘",
       title: "局部重绘",
       desc: "涂抹蒙版后重绘指定区域",
     },
+    enhance: { label: "增强", title: "图像增强", desc: "改善细节，可同时放大至 2×" },
     postprocess: {
       label: "后期",
       title: "图像后期",
-      desc: "增强、超分、移除背景、线稿、上色、表情",
+      desc: "超分、移除背景、线稿、上色、表情",
     },
     metadata: {
       label: "原数据",
@@ -98,19 +100,21 @@ const MAIN_TAB_LOCALES: Record<AppLanguage, MainTabLocale> = {
   },
   "zh-TW": {
     generate: {
-      label: "生成",
-      title: "文生圖 / 圖生圖",
+      label: "文生圖",
+      title: "文生圖",
       desc: "提示詞、參考圖、批次生成",
     },
+    i2i: { label: "圖生圖", title: "圖生圖", desc: "以底圖為基礎生成整張變體" },
     inpaint: {
-      label: "重繪",
+      label: "局部重繪",
       title: "局部重繪",
       desc: "塗抹蒙版後重繪指定區域",
     },
+    enhance: { label: "增強", title: "圖片增強", desc: "改善細節，可同時放大至 2×" },
     postprocess: {
       label: "後期",
       title: "圖片後期",
-      desc: "增強、超分、移除背景、線稿、上色、表情",
+      desc: "超分、移除背景、線稿、上色、表情",
     },
     metadata: {
       label: "原始資料",
@@ -131,19 +135,21 @@ const MAIN_TAB_LOCALES: Record<AppLanguage, MainTabLocale> = {
   },
   "en-US": {
     generate: {
-      label: "Generate",
-      title: "Text / Image to Image",
+      label: "Text to Image",
+      title: "Text to Image",
       desc: "Prompts, references, and batch generation",
     },
+    i2i: { label: "Image to Image", title: "Image to Image", desc: "Generate a full-image variation from a source image" },
     inpaint: {
       label: "Inpaint",
       title: "Local Inpainting",
       desc: "Paint a mask and redraw the selected area",
     },
+    enhance: { label: "Enhance", title: "Image Enhancement", desc: "Refine details with optional 2× enlargement" },
     postprocess: {
       label: "Post",
       title: "Image Post-processing",
-      desc: "Enhance, upscale, background removal, lineart, colorize, and emotions",
+      desc: "Upscale, background removal, lineart, colorize, and emotions",
     },
     metadata: {
       label: "Metadata",
@@ -168,19 +174,21 @@ const MAIN_TAB_LOCALES: Record<AppLanguage, MainTabLocale> = {
   },
   "ja-JP": {
     generate: {
-      label: "生成",
-      title: "テキスト / 画像生成",
+      label: "テキスト生成",
+      title: "テキストから画像生成",
       desc: "プロンプト、参照画像、バッチ生成",
     },
+    i2i: { label: "画像から生成", title: "画像から画像生成", desc: "元画像をもとに画像全体のバリエーションを生成" },
     inpaint: {
-      label: "再描画",
+      label: "部分再描画",
       title: "部分再描画",
       desc: "マスクを塗って指定範囲を再生成",
     },
+    enhance: { label: "強化", title: "画像強化", desc: "細部を調整し、必要に応じて 2 倍に拡大" },
     postprocess: {
       label: "後処理",
       title: "画像の後処理",
-      desc: "強化、拡大、背景除去、線画化、彩色、表情変更",
+      desc: "拡大、背景除去、線画化、彩色、表情変更",
     },
     metadata: {
       label: "元データ",
@@ -205,19 +213,21 @@ const MAIN_TAB_LOCALES: Record<AppLanguage, MainTabLocale> = {
   },
   "ko-KR": {
     generate: {
-      label: "생성",
-      title: "텍스트 / 이미지 생성",
+      label: "텍스트로 생성",
+      title: "텍스트로 이미지 생성",
       desc: "프롬프트, 참고 이미지, 배치 생성",
     },
+    i2i: { label: "이미지로 생성", title: "이미지로 이미지 생성", desc: "원본 이미지 전체를 바탕으로 변형 이미지 생성" },
     inpaint: {
-      label: "리드로우",
+      label: "부분 리드로우",
       title: "부분 리드로우",
       desc: "마스크를 칠한 영역만 다시 생성",
     },
+    enhance: { label: "향상", title: "이미지 향상", desc: "세부 묘사를 개선하고 필요하면 2배 확대" },
     postprocess: {
       label: "후처리",
       title: "이미지 후처리",
-      desc: "향상, 업스케일, 배경 제거, 선화, 채색, 표정 변경",
+      desc: "업스케일, 배경 제거, 선화, 채색, 표정 변경",
     },
     metadata: {
       label: "원본 데이터",
@@ -543,10 +553,6 @@ export function getTokenGuideText(language: unknown) {
 }
 
 type GeneratePanelText = {
-  modeSwitch: {
-    textToImage: string;
-    imageToImage: string;
-  };
   prompt: {
     model: string;
     animeMode: string;
@@ -601,10 +607,6 @@ type GeneratePanelText = {
 
 const GENERATE_PANEL_TEXT = {
   "zh-CN": {
-    modeSwitch: {
-      textToImage: "文生图",
-      imageToImage: "图生图",
-    },
     prompt: {
       model: "模型",
       animeMode: "动漫模式",
@@ -658,10 +660,6 @@ const GENERATE_PANEL_TEXT = {
     },
   },
   "zh-TW": {
-    modeSwitch: {
-      textToImage: "文生圖",
-      imageToImage: "圖生圖",
-    },
     prompt: {
       model: "模型",
       animeMode: "動漫模式",
@@ -715,10 +713,6 @@ const GENERATE_PANEL_TEXT = {
     },
   },
   "en-US": {
-    modeSwitch: {
-      textToImage: "Text to Image",
-      imageToImage: "Image to Image",
-    },
     prompt: {
       model: "Model",
       animeMode: "Anime",
@@ -774,10 +768,6 @@ const GENERATE_PANEL_TEXT = {
     },
   },
   "ja-JP": {
-    modeSwitch: {
-      textToImage: "テキスト生成",
-      imageToImage: "画像から生成",
-    },
     prompt: {
       model: "モデル",
       animeMode: "アニメ",
@@ -833,10 +823,6 @@ const GENERATE_PANEL_TEXT = {
     },
   },
   "ko-KR": {
-    modeSwitch: {
-      textToImage: "텍스트 생성",
-      imageToImage: "이미지 생성",
-    },
     prompt: {
       model: "모델",
       animeMode: "애니메",
@@ -1291,6 +1277,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "inpaint.beforeAfter": "前后对比",
     "inpaint.resetZoom": "复位缩放",
     "inpaint.baseAlt": "局部重绘原图",
+    "inpaint.positivePlaceholder": "局部重绘的提示词不是整幅画的重新描述，也不是完全孤立的局部描述，而是以重绘区域为中心、以必要的全局信息为辅助",
     "inpaint.beforeAlt": "重绘前图片",
     "inpaint.afterAlt": "重绘后图片",
     "inpaint.dividerLabel": "拖动查看重绘前后差异",
@@ -1435,6 +1422,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "workbench.reload": "重新加载",
     "workbench.clear": "清除",
     "workbench.load": "加载图片...",
+    "workbench.loadSelected": "加载工作台图片",
     "workbench.dropHint": "拖入图片可直接加载",
     "cost.official": "NovelAI 官方报价接口（实际扣费）",
     "cost.estimateFormula": "本地估算（官网前端公式，非实际扣费）",
@@ -1631,6 +1619,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "inpaint.beforeAfter": "前後對比",
     "inpaint.resetZoom": "復位縮放",
     "inpaint.baseAlt": "局部重繪原圖",
+    "inpaint.positivePlaceholder": "局部重繪的提示詞不是整幅畫的重新描述，也不是完全孤立的局部描述，而是以重繪區域為中心、以必要的全局資訊為輔助",
     "inpaint.beforeAlt": "重繪前圖片",
     "inpaint.afterAlt": "重繪後圖片",
     "inpaint.dividerLabel": "拖動查看重繪前後差異",
@@ -1775,6 +1764,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "workbench.reload": "重新載入",
     "workbench.clear": "清除",
     "workbench.load": "載入圖片...",
+    "workbench.loadSelected": "載入工作台圖片",
     "workbench.dropHint": "拖入圖片可直接載入",
     "cost.official": "NovelAI 官方報價介面（實際扣費）",
     "cost.estimateFormula": "本地估算（官網前端公式，非實際扣費）",
@@ -1973,6 +1963,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "inpaint.beforeAfter": "Before / After",
     "inpaint.resetZoom": "Reset zoom",
     "inpaint.baseAlt": "Original inpaint image",
+    "inpaint.positivePlaceholder": "Focus your prompt on the area being redrawn and include the broader image context it needs. Avoid describing the whole image again or treating the selected area in isolation.",
     "inpaint.beforeAlt": "Before inpaint",
     "inpaint.afterAlt": "After inpaint",
     "inpaint.dividerLabel": "Drag to compare before and after",
@@ -2125,6 +2116,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "workbench.reload": "Reload",
     "workbench.clear": "Clear",
     "workbench.load": "Load image...",
+    "workbench.loadSelected": "Load workbench image",
     "workbench.dropHint": "Drop an image here to load it",
     "cost.official": "NovelAI official quote API (actual charge)",
     "cost.estimateFormula":
@@ -2326,6 +2318,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "inpaint.beforeAfter": "前後比較",
     "inpaint.resetZoom": "ズームをリセット",
     "inpaint.baseAlt": "部分再描画の元画像",
+    "inpaint.positivePlaceholder": "部分再描画では、描き直す領域を中心に、必要な範囲で画像全体の情報を添えます。画像全体を改めて説明したり、選択した領域だけを切り離して説明したりする必要はありません。",
     "inpaint.beforeAlt": "再描画前の画像",
     "inpaint.afterAlt": "再描画後の画像",
     "inpaint.dividerLabel": "ドラッグして再描画前後を比較",
@@ -2478,6 +2471,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "workbench.reload": "再読み込み",
     "workbench.clear": "クリア",
     "workbench.load": "画像を読み込み...",
+    "workbench.loadSelected": "ワークベンチ画像を読み込み",
     "workbench.dropHint": "画像をドロップして直接読み込み",
     "cost.official": "NovelAI 公式見積 API（実課金）",
     "cost.estimateFormula": "ローカル見積（公式 Web 式、実課金ではありません）",
@@ -2677,6 +2671,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "inpaint.beforeAfter": "전후 비교",
     "inpaint.resetZoom": "줌 초기화",
     "inpaint.baseAlt": "부분 리드로우 원본",
+    "inpaint.positivePlaceholder": "다시 그릴 영역을 중심으로 설명하고 필요한 전체 이미지 맥락을 덧붙이세요. 이미지 전체를 다시 묘사하거나 선택 영역만 따로 떼어 설명할 필요는 없습니다.",
     "inpaint.beforeAlt": "리드로우 전 이미지",
     "inpaint.afterAlt": "리드로우 후 이미지",
     "inpaint.dividerLabel": "드래그해 리드로우 전후 비교",
@@ -2829,6 +2824,7 @@ const DESKTOP_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "workbench.reload": "다시 불러오기",
     "workbench.clear": "지우기",
     "workbench.load": "이미지 불러오기...",
+    "workbench.loadSelected": "작업대 이미지 불러오기",
     "workbench.dropHint": "이미지를 드롭하면 바로 불러옵니다",
     "cost.official": "NovelAI 공식 견적 API(실제 차감)",
     "cost.estimateFormula": "로컬 추정(공식 웹 공식, 실제 차감 아님)",
@@ -2986,7 +2982,7 @@ const DESKTOP_EXTRA_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "canvas.emptyHint":
       "在左侧输入英文 tag 或自然提示词，点击下方生成按钮；结果会自动保存并进入右侧历史。",
     "postprocess.emptyTitle": "加载图片开始后期处理",
-    "postprocess.emptyHint": "从左侧加载或拖入图片，再选择增强、超分或导演工具。处理结果会自动保存到历史。",
+    "postprocess.emptyHint": "从左侧加载或拖入图片，再选择超分或导演工具。处理结果会自动保存到历史。",
     "canvas.shortcutAutocomplete": "Tag 自动补全",
     "canvas.shortcutDrop": "支持拖入图片到工作台",
     "canvas.shortcutApiOnly": "API-only 生成",
@@ -3060,7 +3056,7 @@ const DESKTOP_EXTRA_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "canvas.emptyHint":
       "在左側輸入英文 tag 或自然提示詞，點擊下方生成按鈕；結果會自動保存並進入右側歷史。",
     "postprocess.emptyTitle": "載入圖片開始後期處理",
-    "postprocess.emptyHint": "從左側載入或拖入圖片，再選擇增強、超分或導演工具。結果會自動保存到歷史。",
+    "postprocess.emptyHint": "從左側載入或拖入圖片，再選擇超分或導演工具。結果會自動保存到歷史。",
     "canvas.shortcutAutocomplete": "Tag 自動補全",
     "canvas.shortcutDrop": "支援拖入圖片到工作台",
     "canvas.shortcutApiOnly": "API-only 生成",
@@ -3135,7 +3131,7 @@ const DESKTOP_EXTRA_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "canvas.emptyHint":
       "Enter English tags or a natural prompt on the left, then click Generate. Results are saved and added to history automatically.",
     "postprocess.emptyTitle": "Load an image to start post-processing",
-    "postprocess.emptyHint": "Load or drop an image on the left, then choose Enhance, Upscale, or a Director tool. Results are saved to history automatically.",
+    "postprocess.emptyHint": "Load or drop an image on the left, then choose Upscale or a Director tool. Results are saved to history automatically.",
     "canvas.shortcutAutocomplete": "Tag autocomplete",
     "canvas.shortcutDrop": "Drop images into the workbench",
     "canvas.shortcutApiOnly": "API-only generation",
@@ -3211,7 +3207,7 @@ const DESKTOP_EXTRA_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "canvas.emptyHint":
       "左側で英語タグまたは自然文プロンプトを入力し、生成ボタンを押してください。結果は自動保存され履歴へ入ります。",
     "postprocess.emptyTitle": "画像を読み込んで後処理を開始",
-    "postprocess.emptyHint": "左側から画像を読み込むかドロップし、強化・拡大・Director ツールを選択してください。結果は履歴へ自動保存されます。",
+    "postprocess.emptyHint": "左側から画像を読み込むかドロップし、拡大または Director ツールを選択してください。結果は履歴へ自動保存されます。",
     "canvas.shortcutAutocomplete": "Tag 自動補完",
     "canvas.shortcutDrop": "画像をワークベンチへドロップ可能",
     "canvas.shortcutApiOnly": "API-only 生成",
@@ -3286,7 +3282,7 @@ const DESKTOP_EXTRA_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "canvas.emptyHint":
       "왼쪽에 영어 tag 또는 자연어 프롬프트를 입력하고 생성 버튼을 누르세요. 결과는 자동 저장되고 오른쪽 기록에 추가됩니다.",
     "postprocess.emptyTitle": "이미지를 불러와 후처리 시작",
-    "postprocess.emptyHint": "왼쪽에서 이미지를 불러오거나 드롭한 뒤 향상, 업스케일 또는 Director 도구를 선택하세요. 결과는 기록에 자동 저장됩니다.",
+    "postprocess.emptyHint": "왼쪽에서 이미지를 불러오거나 드롭한 뒤 업스케일 또는 Director 도구를 선택하세요. 결과는 기록에 자동 저장됩니다.",
     "canvas.shortcutAutocomplete": "Tag 자동완성",
     "canvas.shortcutDrop": "작업대에 이미지 드롭 지원",
     "canvas.shortcutApiOnly": "API-only 생성",
@@ -4536,7 +4532,12 @@ const DESKTOP_FIX_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "upscale.explain": "超分只负责扩大输出并补足清晰度，不进行第二次创意扩散；画面变化通常小于“增强”。2×/4×会直接改变分辨率。",
     "upscale.outputLimit": "超分后尺寸将达到 {output}，超过允许的最大尺寸 {limit}。请选择 2× 或换用更小的原图。",
     "enhance.magnitude": "增强幅度 {value}",
-    "enhance.explain": "增强会使用当前正面、风格与负面提示词。默认采用保守强度以保留姿势和构图；提高幅度仍可能改变局部结构。",
+    "workbench.settingsToggle": "{title}设置",
+    "workbench.cost": "本次扣费 {amount} Anlas",
+    "workbench.costEstimate": "本次扣费 {amount} Anlas(估算)",
+    "enhance.needImage": "请在「图像增强设置」中加载底图。",
+    "enhance.batchRun": "增强 {count} 张 · {scale}×",
+    "enhance.explain": "幅度越低越接近底图。提高幅度可能改变局部结构。",
     "enhance.scale": "输出倍率",
     "enhance.keepResolution": "1× 保持分辨率",
     "enhance.doubleResolution": "2× 同时放大",
@@ -4559,7 +4560,12 @@ const DESKTOP_FIX_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "inpaint.nextSource": "生成後下次重繪使用", "inpaint.nextSourceLabel": "下次局部重繪來源", "inpaint.sourceOriginal": "始終使用原圖", "inpaint.sourceLatest": "使用最新結果",
     "i2i.sourceHint": "生成後自動開啟原圖/結果對比；選擇原圖可連續嘗試而無需重複載入。", "inpaint.sourceHint": "預設保留最初載入的圖片連續重繪；切換來源時會清除舊蒙版，完成後自動開啟前後對比。",
     "upscale.explain": "超分只負責放大輸出並補足清晰度，不進行第二次創意擴散；畫面變化通常小於「增強」。2×/4× 會直接改變解析度。", "upscale.outputLimit": "超分後尺寸將達到 {output}，超過允許的最大尺寸 {limit}。請選擇 2× 或使用較小的原圖。",
-    "enhance.magnitude": "增強幅度 {value}", "enhance.explain": "增強會使用目前正面、風格與負面提示詞。預設採用保守強度以保留姿勢和構圖；提高幅度仍可能改變局部結構。", "enhance.scale": "輸出倍率", "enhance.keepResolution": "1× 保持解析度", "enhance.doubleResolution": "2× 同時放大", "enhance.outputSize": "輸出尺寸", "enhance.outputHint": "1× 只做二次擴散增強；2× 會改變解析度。尺寸會依 NovelAI 支援範圍自動對齊。", "enhance.outputLimit": "增強並放大後的目標尺寸 {size}（{pixels} 像素）超過 NovelAI 允許的 {limit} 像素上限。請選擇 1× 或使用較小的原圖；未送出請求。", "enhance.run": "增強圖像 {scale}×",
+    "workbench.settingsToggle": "{title}設定",
+    "workbench.cost": "本次扣費 {amount} Anlas",
+    "workbench.costEstimate": "本次扣費 {amount} Anlas(估算)",
+    "enhance.needImage": "請在「圖像增強設定」中載入底圖。",
+    "enhance.batchRun": "增強 {count} 張 · {scale}×",
+    "enhance.magnitude": "增強幅度 {value}", "enhance.explain": "幅度越低越接近底圖。提高幅度可能改變局部結構。", "enhance.scale": "輸出倍率", "enhance.keepResolution": "1× 保持解析度", "enhance.doubleResolution": "2× 同時放大", "enhance.outputSize": "輸出尺寸", "enhance.outputHint": "1× 只做二次擴散增強；2× 會改變解析度。尺寸會依 NovelAI 支援範圍自動對齊。", "enhance.outputLimit": "增強並放大後的目標尺寸 {size}（{pixels} 像素）超過 NovelAI 允許的 {limit} 像素上限。請選擇 1× 或使用較小的原圖；未送出請求。", "enhance.run": "增強圖像 {scale}×",
     "postprocess.tools": "後期工具", "postprocess.upscale": "超分", "postprocess.director": "導演工具", "postprocess.enhance": "增強",
     "errorBoundary.title": "這個介面暫時發生問題", "errorBoundary.root": "應用程式外殼仍保留，請重試或重新載入。", "errorBoundary.tab": "其他頁籤仍可使用；切換頁籤或按重試即可恢復。", "errorBoundary.retry": "重試", "errorBoundary.copy": "複製錯誤", "errorBoundary.reload": "重新載入"
   },
@@ -4567,20 +4573,35 @@ const DESKTOP_FIX_UI_TEXT: Record<AppLanguage, Record<string, string>> = {
     "inpaint.nextSource": "Use for the next redraw", "inpaint.nextSourceLabel": "Next redraw source", "inpaint.sourceOriginal": "Always use original", "inpaint.sourceLatest": "Use latest result",
     "i2i.sourceHint": "The before/after comparison opens automatically. Keep the original selected to try again without reloading.", "inpaint.sourceHint": "The initially loaded image is kept by default. Changing the source clears the old mask, and comparison opens after completion.",
     "upscale.explain": "Upscaling enlarges the output and restores detail without a second creative diffusion pass. Changes are usually smaller than Enhance; 2×/4× directly change resolution.", "upscale.outputLimit": "The upscaled size would be {output}, exceeding the maximum {limit}. Choose 2× or use a smaller source image.",
-    "enhance.magnitude": "Enhance strength {value}", "enhance.explain": "Enhance uses the current positive, style, and negative prompts. Conservative defaults preserve pose and composition; higher strength can still alter local structure.", "enhance.scale": "Output scale", "enhance.keepResolution": "1× Keep resolution", "enhance.doubleResolution": "2× Enlarge", "enhance.outputSize": "Output size", "enhance.outputHint": "1× performs a second diffusion pass only; 2× also changes resolution. The size is aligned to NovelAI-supported values.", "enhance.outputLimit": "The enhanced target {size} ({pixels} pixels) exceeds NovelAI's {limit}-pixel limit. Choose 1× or use a smaller source image; no request was sent.", "enhance.run": "Enhance image {scale}×",
+    "workbench.settingsToggle": "{title} Settings",
+    "workbench.cost": "Run cost {amount} Anlas",
+    "workbench.costEstimate": "Run cost {amount} Anlas (estimate)",
+    "enhance.needImage": "Load a source image in Image Enhancement Settings.",
+    "enhance.batchRun": "Enhance {count} images · {scale}×",
+    "enhance.magnitude": "Enhance strength {value}", "enhance.explain": "Lower strengths stay closer to the source image. Higher strengths can change local structure.", "enhance.scale": "Output scale", "enhance.keepResolution": "1× Keep resolution", "enhance.doubleResolution": "2× Enlarge", "enhance.outputSize": "Output size", "enhance.outputHint": "1× performs a second diffusion pass only; 2× also changes resolution. The size is aligned to NovelAI-supported values.", "enhance.outputLimit": "The enhanced target {size} ({pixels} pixels) exceeds NovelAI's {limit}-pixel limit. Choose 1× or use a smaller source image; no request was sent.", "enhance.run": "Enhance image {scale}×",
     "postprocess.tools": "Post-processing tools", "postprocess.upscale": "Upscale", "postprocess.director": "Director tools", "postprocess.enhance": "Enhance",
     "errorBoundary.title": "This view encountered a problem", "errorBoundary.root": "The app shell is still available. Retry or reload.", "errorBoundary.tab": "Other tabs remain available. Switch tabs or retry to recover.", "errorBoundary.retry": "Retry", "errorBoundary.copy": "Copy error", "errorBoundary.reload": "Reload"
   },
   "ja-JP": {
     "inpaint.nextSource": "次回の再描画に使用", "inpaint.nextSourceLabel": "次回の再描画元", "inpaint.sourceOriginal": "常に元画像を使用", "inpaint.sourceLatest": "最新結果を使用", "i2i.sourceHint": "生成後に元画像と結果の比較を自動表示します。元画像を選ぶと再読み込みせず続けて試せます。", "inpaint.sourceHint": "最初の画像を既定で保持します。元画像を切り替えると古いマスクを消去し、完了後に比較を表示します。",
     "upscale.explain": "アップスケールは出力を拡大して鮮明さを補い、追加の創造的拡散は行いません。変化は通常「強化」より小さく、2×/4× は解像度を直接変更します。", "upscale.outputLimit": "出力サイズ {output} は最大 {limit} を超えます。2× を選ぶか、より小さい元画像を使用してください。",
-    "enhance.magnitude": "強化の強さ {value}", "enhance.explain": "現在のポジティブ、スタイル、ネガティブプロンプトを使用します。控えめな既定値でポーズと構図を保ちますが、強さを上げると部分構造が変わる場合があります。", "enhance.scale": "出力倍率", "enhance.keepResolution": "1× 解像度を維持", "enhance.doubleResolution": "2× 同時に拡大", "enhance.outputSize": "出力サイズ", "enhance.outputHint": "1× は再拡散強化のみ、2× は解像度も変更します。NovelAI 対応値に自動調整されます。", "enhance.outputLimit": "目標サイズ {size}（{pixels} ピクセル）は NovelAI の上限 {limit} を超えます。1× または小さい元画像を選んでください。リクエストは送信されません。", "enhance.run": "画像を強化 {scale}×",
+    "workbench.settingsToggle": "{title}設定",
+    "workbench.cost": "今回の消費 {amount} Anlas",
+    "workbench.costEstimate": "今回の消費 {amount} Anlas（見積）",
+    "enhance.needImage": "画像強化設定で元画像を読み込んでください。",
+    "enhance.batchRun": "{count} 枚を強化 · {scale}×",
+    "enhance.magnitude": "強化の強さ {value}", "enhance.explain": "強さを下げると元画像に近づきます。強さを上げると部分構造が変わる場合があります。", "enhance.scale": "出力倍率", "enhance.keepResolution": "1× 解像度を維持", "enhance.doubleResolution": "2× 同時に拡大", "enhance.outputSize": "出力サイズ", "enhance.outputHint": "1× は再拡散強化のみ、2× は解像度も変更します。NovelAI 対応値に自動調整されます。", "enhance.outputLimit": "目標サイズ {size}（{pixels} ピクセル）は NovelAI の上限 {limit} を超えます。1× または小さい元画像を選んでください。リクエストは送信されません。", "enhance.run": "画像を強化 {scale}×",
     "postprocess.tools": "後処理ツール", "postprocess.upscale": "アップスケール", "postprocess.director": "ディレクターツール", "postprocess.enhance": "強化", "errorBoundary.title": "この画面で問題が発生しました", "errorBoundary.root": "アプリ本体は維持されています。再試行または再読み込みしてください。", "errorBoundary.tab": "他のタブは利用できます。タブ切替または再試行で復旧できます。", "errorBoundary.retry": "再試行", "errorBoundary.copy": "エラーをコピー", "errorBoundary.reload": "再読み込み"
   },
   "ko-KR": {
     "inpaint.nextSource": "다음 다시 그리기에 사용", "inpaint.nextSourceLabel": "다음 다시 그리기 원본", "inpaint.sourceOriginal": "항상 원본 사용", "inpaint.sourceLatest": "최신 결과 사용", "i2i.sourceHint": "생성 후 원본/결과 비교가 자동으로 열립니다. 원본을 선택하면 다시 불러오지 않고 계속 시도할 수 있습니다.", "inpaint.sourceHint": "처음 불러온 이미지를 기본으로 유지합니다. 원본을 바꾸면 이전 마스크를 지우고 완료 후 비교를 엽니다.",
     "upscale.explain": "업스케일은 출력을 키우고 선명도를 보완하며 추가 창작 확산을 하지 않습니다. 변화는 보통 강화보다 작고 2×/4×는 해상도를 직접 바꿉니다.", "upscale.outputLimit": "업스케일 크기 {output}은 최대 {limit}을 초과합니다. 2×를 선택하거나 더 작은 원본을 사용하세요.",
-    "enhance.magnitude": "강화 강도 {value}", "enhance.explain": "현재 긍정, 스타일, 부정 프롬프트를 사용합니다. 보수적인 기본값으로 자세와 구도를 유지하지만 강도를 높이면 일부 구조가 바뀔 수 있습니다.", "enhance.scale": "출력 배율", "enhance.keepResolution": "1× 해상도 유지", "enhance.doubleResolution": "2× 함께 확대", "enhance.outputSize": "출력 크기", "enhance.outputHint": "1×는 두 번째 확산 강화만 수행하고 2×는 해상도도 바꿉니다. NovelAI 지원 크기에 자동 정렬됩니다.", "enhance.outputLimit": "목표 크기 {size}({pixels}픽셀)는 NovelAI 제한 {limit}픽셀을 초과합니다. 1× 또는 더 작은 원본을 선택하세요. 요청은 전송되지 않았습니다.", "enhance.run": "이미지 강화 {scale}×",
+    "workbench.settingsToggle": "{title} 설정",
+    "workbench.cost": "이번 차감 {amount} Anlas",
+    "workbench.costEstimate": "이번 차감 {amount} Anlas(추정)",
+    "enhance.needImage": "이미지 향상 설정에서 원본 이미지를 불러오세요.",
+    "enhance.batchRun": "{count}장 향상 · {scale}×",
+    "enhance.magnitude": "강화 강도 {value}", "enhance.explain": "강도가 낮을수록 원본 이미지에 가까워집니다. 강도가 높으면 일부 구조가 바뀔 수 있습니다.", "enhance.scale": "출력 배율", "enhance.keepResolution": "1× 해상도 유지", "enhance.doubleResolution": "2× 함께 확대", "enhance.outputSize": "출력 크기", "enhance.outputHint": "1×는 두 번째 확산 강화만 수행하고 2×는 해상도도 바꿉니다. NovelAI 지원 크기에 자동 정렬됩니다.", "enhance.outputLimit": "목표 크기 {size}({pixels}픽셀)는 NovelAI 제한 {limit}픽셀을 초과합니다. 1× 또는 더 작은 원본을 선택하세요. 요청은 전송되지 않았습니다.", "enhance.run": "이미지 강화 {scale}×",
     "postprocess.tools": "후처리 도구", "postprocess.upscale": "업스케일", "postprocess.director": "디렉터 도구", "postprocess.enhance": "강화", "errorBoundary.title": "이 화면에 문제가 발생했습니다", "errorBoundary.root": "앱 셸은 유지됩니다. 다시 시도하거나 새로고침하세요.", "errorBoundary.tab": "다른 탭은 사용할 수 있습니다. 탭을 전환하거나 다시 시도하세요.", "errorBoundary.retry": "다시 시도", "errorBoundary.copy": "오류 복사", "errorBoundary.reload": "새로고침"
   }
 };

@@ -682,8 +682,8 @@ function registerIpc() {
       : undefined;
     return generateImage(params, extras, { onPreview, deferAccountRefresh: Boolean(onPreview) });
   });
-  ipcMain.handle("nai:generateI2I", (_event, params, i2i: I2IParams, extras) =>
-    generateI2I(params, i2i, extras),
+  ipcMain.handle("nai:generateI2I", (_event, params, i2i: I2IParams, extras, sourcePath?: string) =>
+    generateI2I(params, i2i, extras, sourcePath),
   );
   ipcMain.handle(
     "nai:inpaint",
@@ -695,15 +695,16 @@ function registerIpc() {
       strength: number,
       noise: number,
       charCaptions?: CharCaptionItem[],
-    ) => inpaintImage(params, inpaintModel, maskBase64, strength, noise, charCaptions),
+      sourcePath?: string,
+    ) => inpaintImage(params, inpaintModel, maskBase64, strength, noise, charCaptions, sourcePath),
   );
-    ipcMain.handle("nai:upscale", (_event, scale: UpscaleScale, model: string) =>
-      upscaleImg(scale, model),
-    );
+  ipcMain.handle("nai:upscale", (_event, scale: UpscaleScale, model: string, sourcePath?: string) =>
+    upscaleImg(scale, model, sourcePath),
+  );
   ipcMain.handle(
     "nai:augment",
-    (_event, tool: DirectorTool, options: AugmentOptions) =>
-      augmentImg(tool, options),
+    (_event, tool: DirectorTool, options: AugmentOptions, sourcePath?: string) =>
+      augmentImg(tool, options, sourcePath),
   );
   ipcMain.handle("imageInput:readClipboard", () => readClipboardImageFiles());
   ipcMain.handle("image:copyToClipboard", (_event, filePath: string) => copyImageToClipboard(filePath));

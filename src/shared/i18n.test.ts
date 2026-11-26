@@ -121,7 +121,6 @@ describe("desktop i18n resources", () => {
   it("has complete localized generation panel text for every locale", () => {
     for (const language of SUPPORTED_APP_LANGUAGES) {
       const text = getGeneratePanelText(language.code);
-      expect(Object.keys(text.modeSwitch)).toEqual(["textToImage", "imageToImage"]);
       for (const value of collectStrings(text)) {
         expect(value.trim()).not.toBe("");
       }

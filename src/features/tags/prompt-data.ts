@@ -526,9 +526,11 @@ export const TAG_ZH: Record<string, string> = {
 };
 
 export const TAB_ITEMS = [
-  { value: "generate", label: "生成", icon: "sparkles", title: "文生图 / 图生图", desc: "提示词、参考图、批量生成" },
-  { value: "inpaint", label: "重绘", icon: "brush", title: "局部重绘", desc: "涂抹蒙版后重绘指定区域" },
-  { value: "postprocess", label: "后期", icon: "wand", title: "图像后期", desc: "增强、超分、移除背景、线稿、上色、表情" },
+  { value: "generate", label: "文生图", icon: "sparkles", title: "文生图", desc: "提示词、参考图、批量生成" },
+  { value: "i2i", label: "图生图", icon: "image", title: "图生图", desc: "以底图为基础生成整张变体" },
+  { value: "inpaint", label: "局部重绘", icon: "brush", title: "局部重绘", desc: "涂抹蒙版后重绘指定区域" },
+  { value: "enhance", label: "增强", icon: "upgrade", title: "图像增强", desc: "改善细节，可同时放大至 2×" },
+  { value: "postprocess", label: "后期", icon: "wand", title: "图像后期", desc: "超分、移除背景、线稿、上色、表情" },
   { value: "metadata", label: "原数据", icon: "fileSearch", title: "恢复图片原数据", desc: "查看并套用 NAI / SD / ComfyUI 图片参数" },
   { value: "tools", label: "工具", icon: "toolbox", title: "工具板块", desc: "漫画生成器、批量工作流" },
   { value: "referencePresets", label: "参考预设", icon: "images", title: "参考图预设", desc: "管理氛围迁移与精准参考图片预设" },

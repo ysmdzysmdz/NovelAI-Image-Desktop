@@ -1315,6 +1315,7 @@ export interface NaiDesktopApi {
     params: GenerateParams,
     i2i: I2IParams,
     extras: GenerateExtras,
+    sourcePath?: string,
   ) => Promise<GenerateResult>;
   inpaint: (
     params: GenerateParams,
@@ -1323,11 +1324,13 @@ export interface NaiDesktopApi {
     strength: number,
     noise: number,
     charCaptions?: CharCaptionItem[],
+    sourcePath?: string,
   ) => Promise<GenerateResult>;
-  upscaleImage: (scale: UpscaleScale, model: string) => Promise<SingleImageResult>;
+  upscaleImage: (scale: UpscaleScale, model: string, sourcePath?: string) => Promise<SingleImageResult>;
   augmentImage: (
     tool: DirectorTool,
     options: AugmentOptions,
+    sourcePath?: string,
   ) => Promise<GenerateResult>;
   cancel: () => Promise<{ ok: boolean }>;
   readClipboardImageFiles: () => Promise<Array<{name:string;bytes:Uint8Array}>>;

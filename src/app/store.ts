@@ -12,7 +12,7 @@ import { resolvePromptRequestOptions } from "../shared/prompt-request-options";
 import { adaptiveNAIImageSize } from "../features/generation/nai-dimensions";
 import { normalizeInpaintBrushSize } from "../features/inpaint/inpaint-brush";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
-import type { ActiveTab } from "./navigation";
+import { GENERATION_CANVAS_SURFACES, isGenerationTab, type ActiveTab } from "./navigation";
 import { emitGenerationQueueEvent } from "./generation-events";
 
 type PromptTab = "positive" | "negative";
@@ -359,6 +359,11 @@ export type CanvasSurface =
   | "postprocess:upscale"
   | "postprocess:director";
 
+export type I2IRunOverrides = {
+  size: Pick<GenerateParams, "width" | "height">;
+  strength: number;
+};
+
 interface AppState {
   bootDone: boolean;
   // Set only when a critical boot read (settings) fails outright — lets the
@@ -383,6 +388,8 @@ interface AppState {
   generationGroupId: string;
   currentImage: HistoryItem | null;
   workbenchImage: WorkingImage | null;
+  /** Thumbnail input used by Enhance and Postprocess without changing the redraw source. */
+  toolPreviewImage: WorkingImage | null;
   /** First image explicitly loaded by the user for the current img2img session. */
   i2iOriginalImage: WorkingImage | null;
   /** Choose whether the next redraw starts from the original or the latest result. */
@@ -477,6 +484,7 @@ interface AppState {
   refreshSettings: () => Promise<void>;
   refreshAccount: () => Promise<AccountSummary>;
   loadWorkbenchImage: () => Promise<void>;
+  loadSelectedWorkbenchImage: () => Promise<void>;
   loadWorkbenchFromPath: (
     filePath: string,
     options?: { silent?: boolean; restoreMetadata?: boolean },
@@ -526,7 +534,7 @@ interface AppState {
   removeQueueJob: (id: string) => void;
   clearQueue: () => void;
   toggleQueueCollapsed: () => void;
-  generateI2I: () => Promise<void>;
+  generateI2I: (overrides?: I2IRunOverrides) => Promise<void>;
   inpaint: () => Promise<void>;
   upscaleCurrentImage: () => Promise<void>;
   runDirectorTool: () => Promise<void>;
@@ -823,7 +831,11 @@ async function refreshAfterImageInBackground(
   // once after the whole run rather than once per image.
   void get().refreshHistory(item.date).catch(() => undefined);
   if (options.loadWorkbench) {
-    void get().loadWorkbenchFromPath(item.filePath, { silent: true }).catch(() => undefined);
+    if (options.comparisonSurface === GENERATION_CANVAS_SURFACES.enhance) {
+      set({ toolPreviewImage: item });
+    } else {
+      void get().loadWorkbenchFromPath(item.filePath, { silent: true }).catch(() => undefined);
+    }
   }
 }
 
@@ -985,6 +997,16 @@ function persistGenerationState(get: () => AppState) {
   void window.naiDesktop.setSetting("lastGenerationState", buildLastGenerationState(state));
 }
 
+export function selectWorkbenchSource(state: AppState): WorkingImage | null {
+  if (state.activeTab === "enhance") {
+    return state.toolPreviewImage ?? state.workbenchImage ?? state.currentImage;
+  }
+  if (state.activeTab === "postprocess") {
+    return state.toolPreviewImage ?? state.workbenchImage;
+  }
+  return state.workbenchImage;
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   bootDone: false,
   bootError: null,
@@ -1007,6 +1029,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   generationGroupId: "",
   currentImage: null,
   workbenchImage: null,
+  toolPreviewImage: null,
   i2iOriginalImage: null,
   i2iSourceMode: "original",
   inpaintSourceMode: "original",
@@ -1175,15 +1198,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setActiveTab(tab) {
-    set({ activeTab: tab });
-    const state = get();
-    if (
-      (tab === "inpaint" || tab === "postprocess") &&
-      !state.workbenchImage &&
-      state.currentImage?.filePath
-    ) {
-      void get().loadWorkbenchFromPath(state.currentImage.filePath, { silent: true });
-    }
+    set((state) => ({
+      activeTab: tab,
+      activeCanvasSurface: isGenerationTab(tab) ? GENERATION_CANVAS_SURFACES[tab]
+        : tab === "inpaint" ? "inpaint"
+        : state.activeCanvasSurface,
+      toolPreviewImage: (tab === "enhance" || tab === "postprocess") && !state.workbenchImage
+        ? state.toolPreviewImage ?? state.currentImage
+        : state.toolPreviewImage,
+    }));
   },
 
   setPromptTab(tab) {
@@ -1414,9 +1437,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const result = await window.naiDesktop.loadImage();
     if (loadRevision !== workbenchLoadRevision) return;
     if (result.ok && result.image) {
-      const restoreMetadata = get().activeTab === "generate" && result.metadata;
+      const restoreMetadata = isGenerationTab(get().activeTab) && result.metadata;
       set({
         workbenchImage: result.image,
+        toolPreviewImage: null,
         i2iOriginalImage: result.image,
         comparisonBeforeImage: null,
         inpaintMask: null,
@@ -1441,6 +1465,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  async loadSelectedWorkbenchImage() {
+    const { currentImage, selectedGenerationSlotId } = get();
+    if (currentImage && selectedGenerationSlotId === null) {
+      await get().loadWorkbenchFromPath(currentImage.filePath, { restoreMetadata: false });
+    }
+  },
+
   async loadWorkbenchFromPath(filePath, options) {
     const loadRevision = ++workbenchLoadRevision;
     let result;
@@ -1458,10 +1489,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (loadRevision !== workbenchLoadRevision) return;
     if (result.ok && result.image) {
-      // History metadata may update prompts. Never let a delayed selection do
-      // that after generation has begun; the paid request already owns a fixed
-      // parameter snapshot and the editor must keep the user's current prompt.
-      if (options?.silent || get().isGenerating) {
+      if (options?.silent) {
         set({
           workbenchImage: result.image,
           inpaintMask: null,
@@ -1471,10 +1499,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       const restoreMetadata =
         options?.restoreMetadata !== false &&
-        get().activeTab === "generate" &&
+        !get().isGenerating &&
+        isGenerationTab(get().activeTab) &&
         result.metadata;
       set({
         workbenchImage: result.image,
+        toolPreviewImage: null,
         i2iOriginalImage: result.image,
         comparisonBeforeImage: null,
         inpaintMask: null,
@@ -1505,6 +1535,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (loadRevision !== workbenchLoadRevision) return;
     set({
       workbenchImage: null,
+      toolPreviewImage: null,
       i2iOriginalImage: null,
       comparisonBeforeImage: null,
       inpaintMask: null,
@@ -1528,7 +1559,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async setInpaintSourceMode(mode) {
     const state = get();
-    const latestResult = state.comparisonBeforeImage ? state.currentImage : null;
+    const latestResult = state.comparisonSurface === "inpaint" && state.comparisonBeforeImage
+      ? state.currentImage
+      : null;
     const target = mode === "original"
       ? state.i2iOriginalImage ?? state.workbenchImage
       : latestResult ?? state.workbenchImage;
@@ -2236,12 +2269,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     }).catch(() => undefined);
   },
 
-  async generateI2I() {
+  async generateI2I(overrides) {
     if (get().isGenerating) return;
     normalizeEditorPrompts();
     const state = get();
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
-    if (!state.workbenchImage) {
+    const workbenchImage = selectWorkbenchSource(state);
+    if (!workbenchImage) {
       set({ toast: storeText(state.settings, "toast.needReference"), statusText: storeText(state.settings, "status.needImage") });
       return;
     }
@@ -2253,14 +2287,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     const initialBatchIntervalSeconds = initialTotal > 1
       ? normalizeBatchIntervalSeconds(state.batchIntervalSeconds)
       : 0;
-    const sourceImage = state.i2iSourceMode === "original"
-      ? state.i2iOriginalImage ?? state.workbenchImage
-      : state.workbenchImage;
+    const sourceImage = state.activeTab !== "enhance" && state.i2iSourceMode === "original"
+      ? state.i2iOriginalImage ?? workbenchImage
+      : workbenchImage;
     const initialExtras = buildExtras(state);
-    const initialI2IParams = { ...state.i2iParams };
-    const outputSize = state.i2iSizeMode === "adaptive"
+    const initialI2IParams = { ...state.i2iParams, strength: overrides?.strength ?? state.i2iParams.strength };
+    const outputSize = overrides?.size ?? (state.i2iSizeMode === "adaptive"
       ? adaptiveNAIImageSize(sourceImage.width, sourceImage.height, state.params)
-      : { width: state.params.width, height: state.params.height };
+      : { width: state.params.width, height: state.params.height });
     const initialParams: GenerateParams = { ...state.params, ...outputSize };
     const initialSeed = initialParams.seed;
     const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -2359,6 +2393,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           withAutomaticArtistRoll(runParams),
           initialI2IParams,
           initialExtras,
+          sourceImage.filePath,
         );
       } catch (error) {
         result = {
@@ -2532,6 +2567,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         state.inpaintStrength,
         0,
         state.charCaptions,
+        sourceImage.filePath,
       ),
       anlasBefore,
       "status.inpaintFailed",
@@ -2557,8 +2593,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async upscaleCurrentImage() {
     const state = get();
+    const sourceImage = selectWorkbenchSource(state);
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
-    if (!state.workbenchImage) {
+    if (!sourceImage) {
       set({ toast: storeText(state.settings, "toast.needLoadedImage"), statusText: storeText(state.settings, "status.needImage") });
       return;
     }
@@ -2581,7 +2618,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       (account) => ({
         feature: "upscale",
         upscaleScale: state.upscaleScale,
-        image: { width: state.workbenchImage!.width, height: state.workbenchImage!.height },
+        image: { width: sourceImage.width, height: sourceImage.height },
         account,
       }),
       storeFormat(state.settings, "action.upscale", { scale: state.upscaleScale }),
@@ -2604,14 +2641,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     const result = await invokePaidRequest(
       set,
       get,
-      () => window.naiDesktop.upscaleImage(state.upscaleScale, state.params.model),
+      () => window.naiDesktop.upscaleImage(state.upscaleScale, state.params.model, sourceImage.filePath),
       anlasBefore,
       "status.upscaleFailed",
     );
     if (!result) return;
     if (result.ok && result.item) {
       await refreshAfterImage(set, get, result.item, {
-        compareBefore: state.workbenchImage,
+        compareBefore: sourceImage,
         comparisonSurface: "postprocess:upscale",
       });
       const spent = anlasSpent(anlasBefore, get().account.anlasBalance);
@@ -2627,8 +2664,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async runDirectorTool() {
     const state = get();
+    const sourceImage = selectWorkbenchSource(state);
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
-    if (!state.workbenchImage) {
+    if (!sourceImage) {
       set({ toast: storeText(state.settings, "toast.needLoadedImage"), statusText: storeText(state.settings, "status.needImage") });
       return;
     }
@@ -2651,7 +2689,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       (account) => ({
         feature: "director",
         directorTool: state.directorTool,
-        image: { width: state.workbenchImage!.width, height: state.workbenchImage!.height },
+        image: { width: sourceImage.width, height: sourceImage.height },
         account,
       }),
       storeText(state.settings, "action.postprocess"),
@@ -2674,7 +2712,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const result = await invokePaidRequest(
       set,
       get,
-      () => window.naiDesktop.augmentImage(state.directorTool, state.augmentOptions),
+      () => window.naiDesktop.augmentImage(state.directorTool, state.augmentOptions, sourceImage.filePath),
       anlasBefore,
       "status.postFailed",
     );
@@ -2682,7 +2720,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (result.ok && result.items.length > 0) {
       const current = result.items[0];
       await refreshAfterImage(set, get, current, {
-        compareBefore: state.workbenchImage,
+        compareBefore: sourceImage,
         comparisonSurface: "postprocess:director",
       });
       const spent = anlasSpent(anlasBefore, get().account.anlasBalance);
@@ -2727,15 +2765,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   selectImage(item) {
-    const generating = get().isGenerating;
-    set({ selectedGenerationSlotId: null, currentImage: item, comparisonBeforeImage: null, statusText: storeFormat(get().settings, "status.historySelected", { date: item.date }) });
-    // A history thumbnail is always a preview-only action. Embedded PNG
-    // metadata must never replace the user's current prompt or generation
-    // parameters implicitly; explicit parameter/variation actions own that job.
-    void get().loadWorkbenchFromPath(item.filePath, {
-      silent: generating,
-      restoreMetadata: false,
-    });
+    set((state) => ({
+      selectedGenerationSlotId: null,
+      currentImage: item,
+      comparisonBeforeImage: null,
+      statusText: storeFormat(state.settings, "status.historySelected", { date: item.date }),
+      toolPreviewImage: state.activeTab === "enhance" || state.activeTab === "postprocess"
+        ? item
+        : state.toolPreviewImage,
+    }));
   },
 
   variationFromImage(item) {
@@ -2745,6 +2783,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({
       params: normalizeGenerateParams({ ...state.params, ...item.params, seed }),
       activeTab: "generate",
+      activeCanvasSurface: GENERATION_CANVAS_SURFACES.generate,
       currentImage: item,
       comparisonBeforeImage: null,
       toast: seed > 0

@@ -1,0 +1,175 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.LOCAL_MEDIA_SCHEME = void 0;
+exports.registerLocalMediaScheme = registerLocalMediaScheme;
+exports.toLocalMediaUrl = toLocalMediaUrl;
+exports.localMediaUrlToPath = localMediaUrlToPath;
+exports.installLocalMediaProtocol = installLocalMediaProtocol;
+const electron_1 = require("electron");
+const promises_1 = __importDefault(require("fs/promises"));
+const path_1 = __importDefault(require("path"));
+const url_1 = require("url");
+exports.LOCAL_MEDIA_SCHEME = "nai-local";
+const ALLOWED_MEDIA_EXTENSIONS = new Set([
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".bmp",
+    ".avif",
+    ".svg",
+    ".mp3",
+    ".wav",
+    ".ogg",
+    ".m4a",
+    ".aac",
+    ".flac",
+    ".webm",
+    ".mp4",
+]);
+const MEDIA_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+    ".avif": "image/avif",
+    ".svg": "image/svg+xml",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".flac": "audio/flac",
+    ".webm": "video/webm",
+    ".mp4": "video/mp4",
+};
+// A renderer URL is usable only after trusted main-process code has explicitly
+// exposed that exact path. This keeps a compromised renderer from guessing a
+// private image path elsewhere on disk and reading it through the protocol.
+const allowedMediaPaths = new Set();
+function mediaPathKey(filePath) {
+    const resolved = path_1.default.resolve(filePath);
+    return resolved.toLowerCase();
+}
+/** Register before Electron becomes ready. */
+function registerLocalMediaScheme() {
+    electron_1.protocol.registerSchemesAsPrivileged([
+        {
+            scheme: exports.LOCAL_MEDIA_SCHEME,
+            privileges: {
+                standard: true,
+                secure: true,
+                supportFetchAPI: true,
+                corsEnabled: true,
+                stream: true,
+            },
+        },
+    ]);
+}
+/** Build a renderer-safe URL without disabling Chromium web security. */
+function toLocalMediaUrl(filePath) {
+    const resolved = path_1.default.resolve(filePath);
+    allowedMediaPaths.add(mediaPathKey(resolved));
+    const fileUrl = (0, url_1.pathToFileURL)(resolved).toString();
+    return `${exports.LOCAL_MEDIA_SCHEME}://file/${encodeURIComponent(fileUrl)}`;
+}
+function localMediaUrlToPath(value) {
+    try {
+        const url = new URL(value);
+        if (url.protocol !== `${exports.LOCAL_MEDIA_SCHEME}:` || url.hostname !== "file")
+            return null;
+        const encoded = url.pathname.replace(/^\/+/, "");
+        if (!encoded)
+            return null;
+        const filePath = (0, url_1.fileURLToPath)(decodeURIComponent(encoded));
+        if (!path_1.default.isAbsolute(filePath))
+            return null;
+        if (!ALLOWED_MEDIA_EXTENSIONS.has(path_1.default.extname(filePath).toLowerCase()))
+            return null;
+        const resolved = path_1.default.resolve(filePath);
+        return allowedMediaPaths.has(mediaPathKey(resolved)) ? resolved : null;
+    }
+    catch {
+        return null;
+    }
+}
+function errorResponse(status, message) {
+    return new Response(message, {
+        status,
+        headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-store",
+            "Content-Type": "text/plain; charset=utf-8",
+        },
+    });
+}
+function requestedRange(value, size) {
+    if (!value)
+        return null;
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(value.trim());
+    if (!match)
+        return null;
+    let start = match[1] ? Number(match[1]) : Number.NaN;
+    let end = match[2] ? Number(match[2]) : Number.NaN;
+    if (!Number.isFinite(start) && Number.isFinite(end)) {
+        const suffix = Math.max(0, Math.floor(end));
+        start = Math.max(0, size - suffix);
+        end = size - 1;
+    }
+    else {
+        start = Math.max(0, Math.floor(start));
+        end = Number.isFinite(end) ? Math.min(size - 1, Math.floor(end)) : size - 1;
+    }
+    if (!Number.isFinite(start) || start >= size || end < start)
+        return null;
+    return { start, end };
+}
+/** Install after app.whenReady(), before creating the BrowserWindow. */
+async function installLocalMediaProtocol() {
+    if (electron_1.protocol.isProtocolHandled(exports.LOCAL_MEDIA_SCHEME)) {
+        await electron_1.protocol.unhandle(exports.LOCAL_MEDIA_SCHEME);
+    }
+    await electron_1.protocol.handle(exports.LOCAL_MEDIA_SCHEME, async (request) => {
+        const filePath = localMediaUrlToPath(request.url);
+        if (!filePath)
+            return errorResponse(400, "Invalid local media URL");
+        try {
+            const [buffer, stat] = await Promise.all([promises_1.default.readFile(filePath), promises_1.default.stat(filePath)]);
+            if (!stat.isFile())
+                return errorResponse(404, "Local media was not found");
+            const contentType = MEDIA_TYPES[path_1.default.extname(filePath).toLowerCase()] ?? "application/octet-stream";
+            const rangeHeader = request.headers.get("range");
+            const range = requestedRange(rangeHeader, buffer.byteLength);
+            if (rangeHeader && !range) {
+                return new Response(null, {
+                    status: 416,
+                    headers: {
+                        "Access-Control-Allow-Origin": "*",
+                        "Content-Range": `bytes */${buffer.byteLength}`,
+                    },
+                });
+            }
+            const body = range ? buffer.subarray(range.start, range.end + 1) : buffer;
+            const headers = {
+                "Access-Control-Allow-Origin": "*",
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "no-store",
+                "Content-Length": String(body.byteLength),
+                "Content-Type": contentType,
+            };
+            if (range)
+                headers["Content-Range"] = `bytes ${range.start}-${range.end}/${buffer.byteLength}`;
+            return new Response(body, { status: range ? 206 : 200, headers });
+        }
+        catch {
+            return errorResponse(404, "Local media was not found");
+        }
+    });
+}
+//# sourceMappingURL=local-media-protocol.js.map
