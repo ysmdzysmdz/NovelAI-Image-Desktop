@@ -102,7 +102,7 @@ export function LocalOutfitGallery({ onClose }: { onClose: () => void }) {
             onClick={() => { setCategory(value); setPage(0); }}>{value} ({counts.get(value) ?? 0}){adultCategories.has(value) && " · 18+"}</button>)}
         </div>
         <div className="portrait-search">
-          <label><Icon name="search" /><input type="search" value={query} placeholder={t("outfit.search")} aria-label={t("outfit.search")}
+          <label><Icon name="search" /><input type="search" autoFocus value={query} placeholder={t("outfit.search")} aria-label={t("outfit.search")}
             onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
           <SelectMenu value={tag} options={tagOptions} ariaLabel={t("outfit.allTags")} onChange={value => { setTag(value); setPage(0); }} />
           <Button disabled={scope === "all" && !category && !tag && !query && !page} onClick={reset}>{t("common.reset")}</Button>

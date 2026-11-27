@@ -10,7 +10,8 @@ import { expandWildcards } from "../../src/features/prompt-editor/wildcards";
 import { resolvePromptRequestOptions } from "../../src/shared/prompt-request-options";
 import type { CharCaptionItem } from "../../src/shared/types";
 import {normalizeNovelAiEndpoint} from '../../src/features/generation/nai-endpoint';
-import { processableImage } from "./image-codec";
+import sharp from "sharp";
+import { MAX_IMAGE_PIXELS, processableImage } from "./image-codec";
 import { app, nativeImage } from "electron";
 import { standbyDialog as dialog } from "./standby-dialog";
 import axios from "axios";
@@ -23,6 +24,7 @@ import path from "path";
 import { crc32 } from "node:zlib";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { DEFAULT_PARAMS, isNAIV4PlusModel, isNAIV5Model, maxNAICharacterPrompts, MAX_NAI_SEED, normalizeGenerateParams, NAI_INPAINT_MODELS, supportsNAIPreciseReference, supportsNAIVibeTransfer, supportsNAIVariety, MAX_NAI_DIRECTOR_INPUT_PIXELS, MAX_NAI_UPSCALE_INPUT_PIXELS, MAX_NAI_UPSCALE_OUTPUT_DIMENSION, type AccountSummary, type AnlasQuoteRequest, type AnlasQuoteResult, type AugmentOptions, type TagComicExportZipRequest, type TagComicGenerateRequest, type TagComicReferenceImportRequest, type TagComicReferenceImportResult, type DirectorTool, type GenerateExtras, type GenerateParams, type GenerateResult, type GenerationPreviewEvent, type HistoryItem, type I2IParams, type LoadImageResult, type NAIInpaintModel, type PreciseReferenceItem, type SingleImageResult, type TagSuggestion, type TokenStatus, type UpscaleScale, type WorkingImage } from "../../src/shared/types";
+import { basePreciseReferenceType, MAX_NAI_PRECISE_REFERENCE_STRENGTH, supportsNAIOutfitReference } from "../../src/shared/types";
 import { DESKTOP_PNG_PROMPTS_KEY, inspectImageMetadata, parseImageMeta, type DesktopPngPrompts } from "../../src/features/metadata/png-meta";
 import { calculateFeatureAnlasQuote } from "../../src/features/generation/anlas";
 import { compactRemoteErrorText } from "../../src/shared/utils/error-message";
@@ -581,10 +583,9 @@ export function buildPayload(
     );
   }
 
-  // Precise / Director Reference — V4.5 only. Distinct from Vibe Transfer: uses
-  // the director_reference_* fields with a type (character/style/character&style),
-  // strength, and secondary strength derived from fidelity (1 - fidelity).
-  const preciseRefs = extras?.preciseReferences ?? [];
+  // Precise Reference uses director_reference_* fields for the type and strength.
+  const outfitSupported = supportsNAIOutfitReference(params.model);
+  const preciseRefs = extras?.preciseReferences?.filter((ref) => outfitSupported || ref.type !== "costume") ?? [];
   if (v4Plus && supportsNAIPreciseReference(params.model) && preciseRefs.length > 0) {
     // Confirmed against the official client's real request (F12 HAR): V4.5 precise
     // references are uploaded as multipart BINARY parts named director_ref_N (done
@@ -607,15 +608,20 @@ export function buildPayload(
       }),
     );
     parameters.normalize_reference_strength_multiple = true;
-    parameters.director_reference_descriptions = preciseRefs.map((r) => ({
-      caption: { base_caption: r.type || "character&style", char_captions: [] },
-      legacy_uc: false,
-    }));
+    parameters.director_reference_descriptions = preciseRefs.map((r) => {
+      const type = r.type || "character&style";
+      return {
+        caption: { base_caption: outfitSupported ? type : basePreciseReferenceType(type), char_captions: [] },
+        legacy_uc: false,
+      };
+    });
+    const maxStrength = outfitSupported ? MAX_NAI_PRECISE_REFERENCE_STRENGTH : 1;
     parameters.director_reference_strength_values = preciseRefs.map((r) =>
-      round2(clamp01(r.strength, 1)),
+      round2(Number.isFinite(r.strength) ? Math.min(maxStrength, Math.max(0, r.strength)) : 1),
     );
+    // V5 fixes fidelity at 1, which is encoded as secondary strength 0.
     parameters.director_reference_secondary_strength_values = preciseRefs.map(
-      (r) => round2(clamp01(1 - r.fidelity, 0)),
+      (r) => v5 ? 0 : round2(clamp01(1 - r.fidelity, 0)),
     );
     // NovelAI's Precise Reference UI exposes only Strength and Fidelity.
     // Keep this compatibility transport field fixed instead of presenting a
@@ -681,6 +687,36 @@ const DIRECTOR_REFERENCE_SIZES: Array<{ width: number; height: number }> = [
   { width: 1472, height: 1472 },
   { width: 1536, height: 1024 },
 ];
+
+// V5 uses aspect-ratio buckets near one megapixel, including transposed portrait sizes.
+const V5_DIRECTOR_REFERENCE_PORTRAIT_SIZES = [
+  [256, 4096], [256, 4032], [256, 3968], [256, 3904], [256, 3840], [256, 3776], [256, 3712],
+  [256, 3648], [256, 3584], [256, 3520], [256, 3456], [256, 3392], [256, 3328],
+  [320, 3264], [320, 3200], [320, 3136], [320, 3072], [320, 3008], [320, 2944], [320, 2880], [320, 2816], [320, 2752],
+  [384, 2688], [384, 2624], [384, 2560], [384, 2496], [384, 2432], [384, 2368],
+  [448, 2304], [448, 2240], [448, 2176], [448, 2112],
+  [512, 2048], [512, 1984], [512, 1920], [512, 1856],
+  [576, 1792], [576, 1728], [576, 1664], [640, 1600], [640, 1536],
+  [704, 1472], [704, 1408], [768, 1344], [768, 1280],
+  [832, 1216], [896, 1152], [960, 1088],
+] as const;
+
+const V5_DIRECTOR_REFERENCE_SIZES = [
+  ...V5_DIRECTOR_REFERENCE_PORTRAIT_SIZES,
+  [1024, 1024] as const,
+  ...[...V5_DIRECTOR_REFERENCE_PORTRAIT_SIZES].reverse().map(([width, height]) => [height, width] as const),
+];
+
+async function prepareV5DirectorReferenceImage(bytes: Buffer): Promise<Buffer> {
+  const image = sharp(bytes, { limitInputPixels: MAX_IMAGE_PIXELS });
+  const { autoOrient: { width, height } } = await image.metadata();
+  const aspect = Math.log(width / height);
+  const distance = ([w, h]: readonly [number, number]) => Math.abs(aspect - Math.log(w / h));
+  const [targetWidth, targetHeight] = V5_DIRECTOR_REFERENCE_SIZES.reduce((best, candidate) =>
+    distance(candidate) < distance(best) ? candidate : best,
+  );
+  return image.autoOrient().resize(targetWidth, targetHeight, { fit: "cover", position: "centre" }).png().toBuffer();
+}
 
 function prepareDirectorReferenceImage(
   rawBase64: string,
@@ -795,23 +831,23 @@ export async function prepareExtras(
   if (!extras) return extras;
   if (extras.vibeImages?.length) extras = {...extras, vibeImages: await Promise.all(extras.vibeImages.map(async ref => ({...ref, base64:(await processableImage(Buffer.from(stripBase64Prefix(ref.base64), "base64"))).toString("base64")})))};
 
-  // Precise/director references: any size accepted, preprocessed to the nearest
-  // of NovelAI's three official sizes (scale-to-fit + black pad), matching the
-  // official client.
-  let preciseReferences = extras.preciseReferences;
+  // The reference encoder expects different input sizes on V4.5 and V5.
+  const outfitSupported = supportsNAIOutfitReference(params.model);
+  let preciseReferences = extras.preciseReferences?.filter((ref) => outfitSupported || ref.type !== "costume");
   if (preciseReferences && preciseReferences.length > 0) {
     if (!supportsNAIPreciseReference(params.model)) {
       throw new Error(
-        "精准参考当前仅支持 NovelAI V4.5；V5 首发尚未开放该功能。请切换到 V4.5 Full/Curated，或移除精准参考图。",
+        "当前模型不支持精准参考。请切换到支持的模型，或移除精准参考图。",
       );
     }
-    preciseReferences = await Promise.all(preciseReferences.map(async (ref, index) => ({
-      ...ref,
-      base64: prepareDirectorReferenceImage(
-        (await processableImage(Buffer.from(stripBase64Prefix(ref.base64), "base64"))).toString("base64"),
-        index,
-      ),
-    })));
+    preciseReferences = await Promise.all(preciseReferences.map(async (ref, index) => {
+      const bytes = Buffer.from(stripBase64Prefix(ref.base64), "base64");
+      if (outfitSupported) {
+        return { ...ref, base64: (await prepareV5DirectorReferenceImage(bytes)).toString("base64") };
+      }
+      const base64 = prepareDirectorReferenceImage((await processableImage(bytes)).toString("base64"), index);
+      return { ...ref, base64 };
+    }));
   }
 
   if (!extras.vibeImages || extras.vibeImages.length === 0) {

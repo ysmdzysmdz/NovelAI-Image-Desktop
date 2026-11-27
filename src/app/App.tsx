@@ -62,6 +62,7 @@ import { AppTitleBar } from "./AppChrome";
 import AppTabBar from "./AppTabBar";
 import { isActiveTab, isGenerationTab, isWorkbenchTab } from "./navigation";
 import { PositivePromptPresetControl } from "../features/presets/PositivePromptPresets";
+import { PreciseReferenceTypeControl } from "../features/presets/PreciseReferenceTypeControl";
 import { rollCurrentArtistString, artistRollNotice, useRandomArtistSession } from "../features/artists/random-artist-session";
 import ReferencePresetManager, {
   ReferencePresetQuickSaveDialog,
@@ -76,6 +77,7 @@ import {
   DIRECTOR_TOOLS,
   EMOTION_OPTIONS,
   MAX_NAI_DIRECTOR_INPUT_PIXELS,
+  MAX_NAI_PRECISE_REFERENCE_STRENGTH,
   MAX_NAI_SEED,
   MAX_NAI_UPSCALE_INPUT_PIXELS,
   MAX_NAI_UPSCALE_OUTPUT_DIMENSION,
@@ -90,6 +92,7 @@ import {
   maxNAICharacterPrompts,
   supportsNAICharacterPrompts,
   supportsNAINoiseScheduleControl,
+  supportsNAIOutfitReference,
   supportsNAIPreciseReference,
   supportsNAIVibeTransfer,
   supportsNAIVariety,
@@ -99,7 +102,7 @@ import {
   type AppSettings,
   type GenerateParams,
   type StylePromptPreset,
-  type PreciseReferenceType,
+  type ReferencePresetKind,
   type TokenStatus,
 } from "../shared/types";
 import {
@@ -185,7 +188,6 @@ function GenerationParameters() {
 
   return (
     <div className="generation-parameters">
-        {isNAIMediumModel(params.model) && <p className="muted">Medium · 14 steps · Euler Ancestral · CFG ≤ 10 · 固定 Heavy 负面预设；不使用自定义负面提示词。可在正面使用 -3::hat:: 排除元素。</p>}
         <div className="generation-parameters-grid">
           <NumberInput disabled={isNAIMediumModel(params.model)} label={t("advanced.steps")} value={params.steps} min={isNAIMediumModel(params.model) ? 14 : 1} max={isNAIMediumModel(params.model) ? 14 : 50} onChange={(v) => setParam("steps", v)} />
           <NumberInput label={t("advanced.cfgScale")} value={params.cfgScale} min={1} max={10} step={0.1} onChange={(v) => setParam("cfgScale", Math.min(10, Math.max(1, v)))} />
@@ -243,7 +245,7 @@ function GenerationParameters() {
   );
 }
 
-// ── Vibe Transfer modal ───────────────────────────────────────────────────────
+// ── Reference image dialogs ──────────────────────────────────────────────────
 // The three official precise-reference sizes. Given a source image, recommend the
 // one whose aspect ratio is closest (which the main process will scale+pad to),
 // and estimate how much black bar that leaves — so the user can pre-resize to
@@ -267,7 +269,29 @@ function recommendPreciseSize(w?: number, h?: number) {
   return { target, exact, padPercent };
 }
 
-function VibeTransferModal({ onClose }: { onClose: () => void }) {
+function useEscapeToClose(surfaceRef: React.RefObject<HTMLDivElement | null>, onClose: () => void) {
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
+      const surface = surfaceRef.current;
+      if (!surface?.getClientRects().length || surface.closest('[aria-hidden="true"]')) return;
+
+      const topModal = Array.from(document.querySelectorAll('.modal-backdrop, [aria-modal="true"]'))
+        .filter((modal) => modal.getClientRects().length && !modal.closest('[aria-hidden="true"]'))
+        .at(-1);
+      if (topModal ? !surface.contains(topModal) : !surface.matches(":popover-open")) return;
+
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [surfaceRef, onClose]);
+}
+
+function ReferenceImageModal({ kind, onClose }: { kind: ReferencePresetKind; onClose: () => void }) {
+  const backdropRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(backdropRef, onClose);
   const language = useAppStore((state) => state.settings?.language);
   const vibeImages = useAppStore((state) => state.vibeImages);
   const addVibeImage = useAppStore((state) => state.addVibeImage);
@@ -282,9 +306,14 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
   const setToast = useAppStore((state) => state.setToast);
   const setParam = useAppStore((state) => state.setParam);
   const model = useAppStore((state) => state.params.model);
-  const preciseSupported = supportsNAIPreciseReference(model);
-  const vibeSupported = supportsNAIVibeTransfer(model);
+  const precise = kind === "precise";
+  const supported = precise ? supportsNAIPreciseReference(model) : supportsNAIVibeTransfer(model);
+  const isEmpty = precise ? preciseReferences.length === 0 : vibeImages.length === 0;
+  const v5 = isNAIV5Model(model);
+  const strengthMax = v5 ? MAX_NAI_PRECISE_REFERENCE_STRENGTH : 1;
   const presetText = referencePresetTextFor(language);
+  const titleId = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [showPresetLibrary, setShowPresetLibrary] = useState(false);
   const [quickSaveSource, setQuickSaveSource] = useState<QuickPresetSource | null>(null);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
@@ -304,12 +333,12 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
     );
   };
 
-  function handleVibeFile(file: File, infoExtracted: number, strength: number) {
+  function handleVibeFile(file: File) {
     const reader = new FileReader();
     reader.onload = (ev) => {
       const dataUrl = ev.target?.result as string;
       const base64 = dataUrl.split(",")[1] ?? "";
-      addVibeImage({ id: crypto.randomUUID(), previewUrl: dataUrl, base64, infoExtracted, strength });
+      addVibeImage({ id: crypto.randomUUID(), previewUrl: dataUrl, base64, infoExtracted: 1, strength: 1 });
     };
     reader.readAsDataURL(file);
   }
@@ -318,8 +347,7 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
     const reader = new FileReader();
     reader.onload = (ev) => {
       const dataUrl = ev.target?.result as string;
-      // Any decodable image is accepted — the main process preprocesses it to the
-      // nearest official size (scale-to-fit + black pad), matching NovelAI.
+      // The main process prepares the image for the selected model.
       const probe = new Image();
       probe.onload = () => {
         const base64 = dataUrl.split(",")[1] ?? "";
@@ -347,22 +375,25 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
 
   return (
     <AppPortal>
-      <div className="modal-backdrop">
-      <div className="modal vibe-modal">
+      <div className="modal-backdrop" ref={backdropRef}>
+      <div className="modal vibe-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} data-image-input-area>
         <header>
-          <h2>{t("reference.title")}</h2>
+          <h2 id={titleId}>{t(precise ? "reference.preciseTitle" : "reference.vibeTitle")}</h2>
           <div className="vibe-header-actions">
-            <Button className="vibe-open-presets" onClick={() => setShowPresetLibrary(true)}>{presetText.open}</Button>
+            <Button className="vibe-open-presets" disabled={!supported} onClick={() => setShowPresetLibrary(true)}>{presetText.open}</Button>
             <button aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
           </div>
         </header>
         <div className="vibe-body">
-          <h3 className="vibe-section-title">
-            {t("reference.vibeTitle")}
-            {!vibeSupported && <span className="vibe-hint">{t("reference.vibeUnsupportedV5")}</span>}
-          </h3>
-          {vibeImages.length === 0 && <p className="vibe-empty">{t("reference.emptyVibe")}</p>}
-          {vibeImages.map((img) => (
+          {!supported && (
+            <>
+              <p className="vibe-hint">{t(precise ? "reference.preciseUnsupported" : "reference.vibeUnsupportedV5")}</p>
+              <Button onClick={switchToV45}>{t("reference.switchV45")}</Button>
+            </>
+          )}
+          {precise && supported && <p className="vibe-hint">{t(v5 ? "reference.preciseHintV5" : "reference.preciseHint")}</p>}
+          {isEmpty && <p className="vibe-empty">{t(precise ? "reference.emptyPrecise" : "reference.emptyVibe")}</p>}
+          {!precise && vibeImages.map((img) => (
             <div className="vibe-row" key={img.id}>
               <img src={img.previewUrl} className="vibe-thumb" alt={t("reference.thumbAlt")} />
               <div className="vibe-row-sliders">
@@ -398,56 +429,37 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
             </div>
           ))}
 
-          <h3 className="vibe-section-title">
-            {t("reference.preciseTitle")}
-            {!preciseSupported && <span className="vibe-hint">{t("reference.preciseUnsupported")}</span>}
-          </h3>
-          {!preciseSupported && (
-            <Button className="vibe-switch-model" onClick={switchToV45}>
-              {t("reference.switchV45")}
-            </Button>
-          )}
-          <p className="vibe-hint">{t("reference.preciseHint")}</p>
-          {preciseReferences.length === 0 && <p className="vibe-empty">{t("reference.emptyPrecise")}</p>}
-          {preciseReferences.map((ref) => (
+          {precise && preciseReferences.map((ref) => (
             <div className="vibe-row" key={ref.id}>
               <img src={ref.previewUrl} className="vibe-thumb" alt={t("reference.preciseAlt")} />
               <div className="vibe-row-sliders">
-                <label className="field">
-                  <span>{t("reference.type")}</span>
-                  <SelectMenuCompat
-                    value={ref.type}
-                    onChange={(e) => updatePreciseReference(ref.id, { type: e.target.value as PreciseReferenceType })}
-                  >
-                    {(["character", "style", "character&style"] as PreciseReferenceType[]).map((type) => (
-                      <option key={type} value={type}>{t(`reference.type.${type}`)}</option>
-                    ))}
-                  </SelectMenuCompat>
-                  <small className="reference-control-help">{t("reference.typeHelp")}</small>
-                </label>
+                <PreciseReferenceTypeControl model={model} type={ref.type} showHelp
+                  onChange={(type) => updatePreciseReference(ref.id, { type })} />
                 <div className="reference-control">
                   <SliderInput
                     label={t("reference.preciseStrength")}
-                    value={ref.strength}
+                    value={Math.min(ref.strength, strengthMax)}
                     min={0}
-                    max={1}
-                    step={0.01}
+                    max={strengthMax}
+                    step={v5 ? 0.05 : 0.01}
                     onChange={(v) => updatePreciseReference(ref.id, { strength: v })}
                   />
                   <p>{t("reference.preciseStrengthHelp")}</p>
                 </div>
-                <div className="reference-control">
-                  <SliderInput
-                    label={t("reference.fidelity")}
-                    value={ref.fidelity}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    onChange={(v) => updatePreciseReference(ref.id, { fidelity: v })}
-                  />
-                  <p>{t("reference.fidelityHelp")}</p>
-                </div>
-                {(() => {
+                {!v5 && (
+                  <div className="reference-control">
+                    <SliderInput
+                      label={t("reference.fidelity")}
+                      value={ref.fidelity}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePreciseReference(ref.id, { fidelity: v })}
+                    />
+                    <p>{t("reference.fidelityHelp")}</p>
+                  </div>
+                )}
+                {!v5 && (() => {
                   const rec = recommendPreciseSize(ref.srcWidth, ref.srcHeight);
                   if (!rec) return null;
                   return (
@@ -472,38 +484,28 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
             </div>
           ))}
 
-          <div className="vibe-add-row">
-            <label className={clsx("btn btn-secondary vibe-add-btn", !vibeSupported && "disabled")} aria-disabled={!vibeSupported}>
-              <IconText icon="+">{t("reference.addVibe")}</IconText>
-              <input
-                type="file"
-                hidden
-                accept="image/png,image/jpeg,image/webp"
-                disabled={!vibeSupported}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) { handleVibeFile(f, 1, 1); e.target.value = ""; }
-                }}
-              />
-            </label>
-            <label className={clsx("btn btn-secondary vibe-add-btn", !preciseSupported && "disabled")} aria-disabled={!preciseSupported}>
-              <IconText icon="+">{t("reference.addPrecise")}</IconText>
-              <input
-                type="file"
-                hidden
-                accept="image/png,image/jpeg,image/webp"
-                disabled={!preciseSupported}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) { handlePreciseFile(f); e.target.value = ""; }
-                }}
-              />
-            </label>
-          </div>
+          <Button className="vibe-add-btn" disabled={!supported} onClick={() => fileInput.current?.click()}>
+            <IconText icon="+">{t(precise ? "reference.addPrecise" : "reference.addVibe")}</IconText>
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            accept="image/png,image/jpeg,image/webp"
+            disabled={!supported}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) {
+                if (precise) handlePreciseFile(file);
+                else handleVibeFile(file);
+              }
+              event.target.value = "";
+            }}
+          />
         </div>
         <footer>
-          <Button onClick={() => { clearVibeImages(); clearPreciseReferences(); }}>
-            <IconText icon="⌧">{t("reference.clearAll")}</IconText>
+          <Button disabled={isEmpty} onClick={precise ? clearPreciseReferences : clearVibeImages}>
+            <IconText icon="⌧">{t("reference.clearImages")}</IconText>
           </Button>
           <Button variant="primary" onClick={onClose}>
             <IconText icon="✓">{t("reference.done")}</IconText>
@@ -514,6 +516,7 @@ function VibeTransferModal({ onClose }: { onClose: () => void }) {
       {showPresetLibrary && (
         <ReferencePresetManager
           modal
+          allowedKinds={[kind]}
           onBack={() => setShowPresetLibrary(false)}
           onApplied={() => setShowPresetLibrary(false)}
         />
@@ -1325,7 +1328,10 @@ function FeatureCostCard({ label, feature, i2iOverrides, compact = false }: Feat
   const directorTool = useAppStore((state) => state.directorTool);
   const workbenchImage = useAppStore(selectWorkbenchSource);
   const vibeCount = useAppStore((state) => state.vibeImages.length);
-  const preciseCount = useAppStore((state) => state.preciseReferences.length);
+  const preciseCount = useAppStore((state) => {
+    const outfitSupported = supportsNAIOutfitReference(feature === "inpaint" ? state.inpaintModel : state.params.model);
+    return state.preciseReferences.filter((ref) => outfitSupported || ref.type !== "costume").length;
+  });
   const isGenerating = useAppStore((state) => state.isGenerating);
   const currentAnlasSpent = useAppStore((state) => state.currentAnlasSpent);
   const lastAnlasSpent = useAppStore((state) => state.lastAnlasSpent);
@@ -1820,7 +1826,7 @@ function GeneratePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
       <div className="panel-scroll">
         <WorkbenchPrompts />
       </div>
-      <WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "generate" }}>
+      <WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "generate" }} showReferences>
         <WorkbenchGenerationSettings>
           <GenerationOutputFields showFileName />
           <p className="wildcard-hint">
@@ -1846,7 +1852,11 @@ type WorkbenchPanelProps = {
   settingsId: string;
 };
 
-function WorkbenchReferenceCard({ onOpen }: { onOpen: () => void }) {
+function WorkbenchReferenceCard({ preciseSupported, vibeSupported, onOpen }: {
+  preciseSupported: boolean;
+  vibeSupported: boolean;
+  onOpen: (kind: ReferencePresetKind) => void;
+}) {
   const language = useAppStore((state) => state.settings?.language);
   const vibeCount = useAppStore((state) => state.vibeImages.length);
   const preciseCount = useAppStore((state) => state.preciseReferences.length);
@@ -1856,12 +1866,16 @@ function WorkbenchReferenceCard({ onOpen }: { onOpen: () => void }) {
   return (
     <section className="workbench-reference-card" aria-labelledby={headingId}>
       <h3 id={headingId} className="prompt-group-heading">{desktopUiText(language, "prompt.groupReferences")}</h3>
-      <Button onClick={onOpen}>
-        <IconText icon="◇">{prompt.preciseReference}{preciseCount > 0 ? ` · ${preciseCount}` : ""}</IconText>
-      </Button>
-      <Button onClick={onOpen}>
-        <IconText icon="◒">{prompt.vibeTransfer}{vibeCount > 0 ? ` · ${vibeCount}` : ""}</IconText>
-      </Button>
+      {preciseSupported && (
+        <Button onClick={() => onOpen("precise")}>
+          <IconText icon="◇">{prompt.preciseReference}{preciseCount > 0 ? ` · ${preciseCount}` : ""}</IconText>
+        </Button>
+      )}
+      {vibeSupported && (
+        <Button onClick={() => onOpen("vibe")}>
+          <IconText icon="◒">{prompt.vibeTransfer}{vibeCount > 0 ? ` · ${vibeCount}` : ""}</IconText>
+        </Button>
+      )}
     </section>
   );
 }
@@ -1873,13 +1887,29 @@ function WorkbenchSettingsCard({ id, children, costQuote, showReferences = false
   showReferences?: boolean;
 }) {
   const language = useAppStore((state) => state.settings?.language);
+  const model = useAppStore((state) => state.params.model);
+  const preciseSupported = showReferences && supportsNAIPreciseReference(model);
+  const vibeSupported = showReferences && supportsNAIVibeTransfer(model);
+  const hasReferences = preciseSupported || vibeSupported;
   const popoverRef = useRef<HTMLDivElement>(null);
+  const initialCloseTimer = useRef<number | undefined>(undefined);
+  useEscapeToClose(popoverRef, () => popoverRef.current?.hidePopover());
   const [open, setOpen] = useState(true);
-  const [showVibeModal, setShowVibeModal] = useState(false);
+  const [referenceKind, setReferenceKind] = useState<ReferencePresetKind | null>(null);
+  const cancelInitialClose = useCallback(() => {
+    window.clearTimeout(initialCloseTimer.current);
+    initialCloseTimer.current = undefined;
+  }, []);
   useLayoutEffect(() => {
     const popover = popoverRef.current;
-    if (popover && !popover.matches(":popover-open")) popover.showPopover();
-  }, []);
+    if (!popover) return;
+    if (!popover.matches(":popover-open")) popover.showPopover();
+    initialCloseTimer.current = window.setTimeout(() => {
+      initialCloseTimer.current = undefined;
+      if (popover.matches(":popover-open:not(:hover)")) popover.hidePopover();
+    }, 3000);
+    return cancelInitialClose;
+  }, [cancelInitialClose]);
 
   return (
     <>
@@ -1887,7 +1917,13 @@ function WorkbenchSettingsCard({ id, children, costQuote, showReferences = false
         ref={popoverRef}
         id={id}
         popover="manual"
-        className={clsx("workbench-settings-popover", showReferences && "with-references")}
+        className={clsx("workbench-settings-popover", hasReferences && "with-references")}
+        onMouseEnter={cancelInitialClose}
+        onPointerDownCapture={cancelInitialClose}
+        onClickCapture={cancelInitialClose}
+        onBeforeToggle={(event) => {
+          if (event.target === event.currentTarget && event.newState === "closed") cancelInitialClose();
+        }}
         onToggle={(event) => {
           if (event.target === event.currentTarget) setOpen(event.newState === "open");
         }}
@@ -1908,9 +1944,15 @@ function WorkbenchSettingsCard({ id, children, costQuote, showReferences = false
           </header>
           {open && children}
         </section>
-        {open && showReferences && <WorkbenchReferenceCard onOpen={() => setShowVibeModal(true)} />}
+        {open && hasReferences && (
+          <WorkbenchReferenceCard
+            preciseSupported={preciseSupported}
+            vibeSupported={vibeSupported}
+            onOpen={setReferenceKind}
+          />
+        )}
       </div>
-      {showVibeModal && <VibeTransferModal onClose={() => setShowVibeModal(false)} />}
+      {referenceKind && <ReferenceImageModal kind={referenceKind} onClose={() => setReferenceKind(null)} />}
     </>
   );
 }
@@ -2070,7 +2112,6 @@ function InpaintPanel({ openSettings, settingsId }: WorkbenchPanelProps) {
                     <option value={m.value} key={m.value}>{localizedDesktopOptionLabel(language, m.value, m.label)}</option>
                   ))}
                 </SelectMenuCompat>
-                {isNAIMediumModel(inpaintModel) && <small className="field-hint">Medium · 14 steps · Euler Ancestral · CFG ≤ 10 · 固定 Heavy 负面预设，CFG Rescale 关闭。</small>}
               </div>
             ),
           }}
@@ -2945,6 +2986,8 @@ function TokenGuideModal({ onClose }: { onClose: () => void }) {
 
 // ── History panel ─────────────────────────────────────────────────────────────
 function OutputImageStrip() {
+  const followGeneratedThumbnail = useAppStore(state => state.followGeneratedThumbnail);
+  const setFollowGeneratedThumbnail = useAppStore(state => state.setFollowGeneratedThumbnail);
   const imageList = useAppStore(state => state.history);
   const history = useMemo(() => [...imageList].reverse(), [imageList]);
   const currentImage = useAppStore(state => state.currentImage);
@@ -2954,6 +2997,7 @@ function OutputImageStrip() {
   const generationPreview = useAppStore(state => state.generationPreview);
   const generationPhase = useAppStore(state => state.generationPhase);
   const language = useAppStore(state => state.settings?.language);
+  const followLabel = desktopUiText(language, "canvas.followGeneratedThumbnail");
   const hasGenerationSlot = isGenerating && generationSlotId !== null;
   const slotOffset = hasGenerationSlot ? 1 : 0;
   const slotSelected = hasGenerationSlot && selectedGenerationSlotId === generationSlotId;
@@ -3130,7 +3174,11 @@ function OutputImageStrip() {
   }
   const menuItem = history.find(item => item.id === menu?.id);
   const menuImage = menuItem ? { filePath: menuItem.filePath, name: menuItem.filePath.split(/[\\/]/).pop() ?? "图片" } : null;
-  return <><div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: event.clientX, y: event.clientY }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
+  return <><div className="output-image-strip-row">
+    <button type="button" className="output-image-follow-switch" role="switch"
+      aria-checked={followGeneratedThumbnail} aria-label={followLabel} title={followLabel}
+      onClick={() => setFollowGeneratedThumbnail(!followGeneratedThumbnail)} />
+    <div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: event.clientX, y: event.clientY }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
     {history.length + slotOffset ? <div style={{ width: virtualizer.getTotalSize(), height: "100%", position: "relative", flexShrink: 0 }}>{virtualizer.getVirtualItems().map(entry => {
       if (hasGenerationSlot && entry.index === 0) return <button type="button" key={generationSlotId}
         className="output-generation-slot" tabIndex={slotSelected || !currentImage ? 0 : -1}
@@ -3175,6 +3223,7 @@ function OutputImageStrip() {
         <span>{name}</span>
       </button>;
     })}</div> : <span className="output-image-strip-empty">输出目录中暂无图片</span>}
+    </div>
   </div>
     {dragPreview && <AppPortal><div className="output-image-drag-preview" aria-hidden="true" style={{ left: dragPreview.x, top: dragPreview.y, width: dragPreview.width, height: dragPreview.height }}>
       <img src={dragPreview.src} alt="" draggable={false} />
@@ -3203,6 +3252,8 @@ function OutputImageStrip() {
 
 // ── Settings modal ────────────────────────────────────────────────────────────
 function SettingsModal({ onClose }: { onClose: () => void }) {
+  const backdropRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(backdropRef, onClose);
   const [section, setSection] = useState<SettingsSectionId>(() => {
     const requested = new URLSearchParams(window.location.search).get("uiSettingsSection");
     return settingsSectionFromQuery(requested);
@@ -3304,7 +3355,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   ];
   return (
     <AppPortal>
-      <div className="modal-backdrop settings-grid-backdrop">
+      <div className="modal-backdrop settings-grid-backdrop" ref={backdropRef}>
         <div className="modal settings-modal settings-grid-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
           <header>
             <div className="settings-dialog-heading"><span>{layoutText.eyebrow}</span><h2 id="settings-title">{settingsShellText.title}</h2></div>
@@ -3883,9 +3934,6 @@ function MainPage() {
       const store = useAppStore.getState();
       const base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
       const previewUrl = `data:image/png;base64,${base64}`;
-      if (store.vibeImages.length === 0) {
-        store.addVibeImage({ id: "ui-capture-vibe", previewUrl, base64, infoExtracted: 1, strength: 1 });
-      }
       if (store.preciseReferences.length === 0) {
         store.addPreciseReference({ id: "ui-capture-precise", previewUrl, base64, type: "character", strength: 1, fidelity: 1, informationExtracted: 1, srcWidth: 1024, srcHeight: 1536 });
       }
@@ -3981,14 +4029,16 @@ function MainPage() {
       </footer>
       <ImageSaveFeedback language={language} />
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
-      {showCaptureReferenceModal && <VibeTransferModal onClose={() => setShowCaptureReferenceModal(false)} />}
+      {showCaptureReferenceModal && <ReferenceImageModal kind="precise" onClose={() => setShowCaptureReferenceModal(false)} />}
       {displayToast && (
-        <div className="toast" role="alert">
-          <span>{displayToast}</span>
-          <button type="button" aria-label={t("common.close")} title={t("common.close")} onClick={clearToast}>
-            <Icon name="close" />
-          </button>
-        </div>
+        <AppPortal>
+          <div className="toast" role="alert">
+            <span>{displayToast}</span>
+            <button type="button" aria-label={t("common.close")} title={t("common.close")} onClick={clearToast}>
+              <Icon name="close" />
+            </button>
+          </div>
+        </AppPortal>
       )}
     </div>
   );

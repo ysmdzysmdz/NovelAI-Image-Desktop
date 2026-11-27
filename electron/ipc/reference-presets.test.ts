@@ -78,6 +78,20 @@ describe("reference preset persistence", () => {
     expect(saved.preset).toMatchObject({ infoExtracted: 1, strength: 1 });
   });
 
+  it.each(["costume", "character_mainoutfit", "character&style_anyoutfit"] as const)("round-trips the V5 caption %s and strength above one", async (preciseType) => {
+    const root = temporaryRoot();
+    const saved = await saveReferencePreset({
+      name: "V5 reference",
+      kind: "precise",
+      base64: Buffer.from("image").toString("base64"),
+      preciseType,
+      strength: 4.35,
+    }, root);
+
+    const read = await readReferencePreset(saved.preset!.id, root);
+    expect(read.preset).toMatchObject({ preciseType, strength: 4.35 });
+  });
+
   it("saves, reads, groups and deletes a local preset", async () => {
     const root = temporaryRoot();
     const image = Buffer.from("local-image-bytes");

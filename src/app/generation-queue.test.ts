@@ -100,6 +100,93 @@ describe("main generation queue", () => {
     expect(state.charCaptions[0]).toMatchObject({ prompt: "red", negativePrompt: "hat" });
   });
 
+  it("quotes and sends only supported img2img references after a model switch", async () => {
+    const generateI2I = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
+    const quoteAnlas = vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 });
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas,
+      generateI2I,
+    } });
+    useAppStore.setState(state => ({
+      activeTab: "i2i",
+      account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, model: "nai-diffusion-4-5-full", positivePrompt: "city" },
+      workbenchImage: { width: 832, height: 1216, filePath: "source.png", fileUrl: "local-media://source.png" },
+      vibeImages: [{ id: "vibe", previewUrl: "", base64: "vibe", infoExtracted: 1, strength: 1 }],
+      preciseReferences: [{ id: "precise", previewUrl: "", base64: "precise", type: "character", strength: 1, fidelity: 1 }],
+    }));
+
+    useAppStore.getState().setParam("model", "nai-diffusion-5-curated");
+    await useAppStore.getState().generateI2I();
+    const v5Extras = expect.objectContaining({ vibeImages: [], preciseReferences: [expect.objectContaining({ base64: "precise" })] });
+    expect(quoteAnlas).toHaveBeenLastCalledWith(expect.objectContaining({ extras: v5Extras }));
+    expect(generateI2I).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), v5Extras, "source.png");
+
+    useAppStore.getState().setParam("model", "nai-diffusion-4-full");
+    await useAppStore.getState().generateI2I();
+    const v4Extras = expect.objectContaining({ preciseReferences: [], vibeImages: [expect.objectContaining({ base64: "vibe" })] });
+    expect(quoteAnlas).toHaveBeenLastCalledWith(expect.objectContaining({ extras: v4Extras }));
+    expect(generateI2I).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), v4Extras, "source.png");
+    expect(useAppStore.getState().preciseReferences).toHaveLength(1);
+    expect(useAppStore.getState().vibeImages).toHaveLength(1);
+  });
+
+  it.each([
+    ["nai-diffusion-5-full", ["costume", "character"], 0],
+    ["nai-diffusion-4-5-full", ["character"], 1],
+    ["nai-diffusion-4-full", [], 1],
+  ] as const)("uses supported references in text-to-image for %s", async (model, types, vibeCount) => {
+    const generate = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
+    const quoteAnlas = vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 });
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas,
+      generate,
+    } });
+    useAppStore.setState(state => ({
+      activeTab: "generate",
+      account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, model, positivePrompt: "city" },
+      preciseReferences: [
+        { id: "outfit", previewUrl: "", base64: "outfit", type: "costume", strength: 3, fidelity: 1 },
+        { id: "character", previewUrl: "", base64: "character", type: "character", strength: 1, fidelity: 1 },
+      ],
+      vibeImages: [{ id: "vibe", previewUrl: "", base64: "vibe", infoExtracted: 1, strength: 1 }],
+    }));
+
+    await useAppStore.getState().generate();
+
+    const extras = expect.objectContaining({
+      preciseReferences: types.map((type) => expect.objectContaining({ type })),
+      vibeImages: vibeCount ? [expect.objectContaining({ base64: "vibe" })] : [],
+    });
+    expect(quoteAnlas).toHaveBeenCalledWith(expect.objectContaining({ feature: "generate", extras }));
+    expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model }), extras, expect.any(String));
+    expect(useAppStore.getState().workbenchImage).toBeNull();
+  });
+
+  it("requires an img2img base even with Precise Reference and Vibe Transfer loaded", async () => {
+    const quoteAnlas = vi.fn();
+    const generateI2I = vi.fn();
+    const generate = vi.fn();
+    vi.stubGlobal("window", { naiDesktop: { quoteAnlas, generateI2I, generate } });
+    useAppStore.setState((state) => ({
+      activeTab: "i2i",
+      account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, model: "nai-diffusion-4-5-full", positivePrompt: "city" },
+      preciseReferences: [{ id: "precise", previewUrl: "", base64: "AQ==", type: "character", strength: 1, fidelity: 1 }],
+      vibeImages: [{ id: "vibe", previewUrl: "", base64: "Ag==", infoExtracted: 1, strength: 1 }],
+    }));
+
+    await useAppStore.getState().generateI2I();
+
+    expect(useAppStore.getState().toast).toBe("请先加载参考图片。");
+    expect(quoteAnlas).not.toHaveBeenCalled();
+    expect(generateI2I).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("uses Enhance dimensions and strength for quote and generation without changing the shared settings", async () => {
     const generateI2I = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
     const quoteAnlas = vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 });
@@ -381,7 +468,7 @@ describe("main generation queue", () => {
     expect(useAppStore.getState().history[0]?.fileUrl).toBe(item.fileUrl);
   });
 
-  it("keeps non-stream generation in the saving phase until the local image is decoded", async () => {
+  it.each([false, true])("waits for local image decoding before following the result (follow: %s)", async (followGeneratedThumbnail) => {
     const imageResult = deferred<any>();
     const decoded = deferred<void>();
     const item = {
@@ -424,6 +511,7 @@ describe("main generation queue", () => {
       currentImage: previous,
       history: [previous],
       batchCount: 1,
+      followGeneratedThumbnail,
     }));
 
     const running = useAppStore.getState().generate();
@@ -441,8 +529,8 @@ describe("main generation queue", () => {
 
     expect(useAppStore.getState().generationPhase).toBe("idle");
     expect(useAppStore.getState().isGenerating).toBe(false);
-    expect(useAppStore.getState().currentImage?.id).toBe(previous.id);
-    expect(useAppStore.getState().currentImage?.fileUrl).toBe(previous.fileUrl);
+    const expectedSelection = followGeneratedThumbnail ? item : previous;
+    expect(useAppStore.getState().currentImage).toMatchObject({ id: expectedSelection.id, fileUrl: expectedSelection.fileUrl });
     expect(useAppStore.getState().history.some(candidate => candidate.id === item.id)).toBe(true);
   });
 

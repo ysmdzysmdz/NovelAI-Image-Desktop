@@ -88,12 +88,13 @@ export function supportsNAIModelMode(model: string, mode: ModelMode): boolean {
 }
 
 export function supportsNAIPreciseReference(model: string): boolean {
-  const normalized = normalizeNAIBaseModel(model);
-  // NovelAI's V5 launch does not include Precise Reference. Keep this
-  // capability separate from the V4+/structured-prompt capability so adding a
-  // new base model cannot accidentally send Director Reference fields to an
-  // unsupported backend again.
-  return normalized.startsWith("nai-diffusion-4-5-");
+  const baseModel = normalizeNAIBaseModel(model);
+  return baseModel === "nai-diffusion-4-5-full" || baseModel === "nai-diffusion-4-5-curated" ||
+    supportsNAIOutfitReference(model);
+}
+
+export function supportsNAIOutfitReference(model: string): boolean {
+  return model === "nai-diffusion-5-full" || model === "nai-diffusion-5-curated";
 }
 
 export function supportsNAICharacterPrompts(model: string): boolean {
@@ -344,14 +345,27 @@ export interface VibeTransferImage extends VibeTransferItem {
 
 /** NovelAI V4.5/V5 Precise (Director) Reference — distinct from Vibe Transfer.
  * Sent over IPC; the main process emits director_reference_* fields. */
-export type PreciseReferenceType = "character" | "style" | "character&style";
+export const NAI_PRECISE_REFERENCE_TYPES = ["character", "style", "character&style", "costume"] as const;
+const NAI_PRECISE_REFERENCE_CAPTIONS = [...NAI_PRECISE_REFERENCE_TYPES, "character_mainoutfit", "character&style_anyoutfit"] as const;
+export type PreciseReferenceType = (typeof NAI_PRECISE_REFERENCE_CAPTIONS)[number];
+export const MAX_NAI_PRECISE_REFERENCE_STRENGTH = 5;
+
+export function normalizePreciseReferenceType(value: unknown): PreciseReferenceType {
+  return NAI_PRECISE_REFERENCE_CAPTIONS.find((type) => type === value) ?? "character";
+}
+
+export function basePreciseReferenceType(type: PreciseReferenceType): (typeof NAI_PRECISE_REFERENCE_TYPES)[number] {
+  if (type === "character_mainoutfit") return "character";
+  if (type === "character&style_anyoutfit") return "character&style";
+  return type;
+}
+
 export interface PreciseReferenceItem {
   base64: string; // pure base64 (resized to an official reference resolution in main)
   type: PreciseReferenceType; // -> director_reference_descriptions[].caption.base_caption
-  strength: number; // 0.0 – 1.0 -> director_reference_strength_values
-  fidelity: number; // 0.0 – 1.0 -> secondary = round(1 - fidelity, 2)
-  /** Legacy persisted compatibility field. NovelAI's Precise Reference UI only
-   * exposes Strength and Fidelity; the main process always sends 1.0. */
+  strength: number; // 0–1 on V4.5, 0–5 on V5 -> director_reference_strength_values
+  fidelity: number; // secondary strength is 1 - fidelity on V4.5, 0 on V5
+  /** Legacy persisted compatibility field. The main process always sends 1.0. */
   informationExtracted?: number;
 }
 

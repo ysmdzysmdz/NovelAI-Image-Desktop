@@ -5,13 +5,14 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import JSZip from "jszip";
-import type {
-  PreciseReferenceType,
-  ReferencePreset,
-  ReferencePresetExportRequest,
-  ReferencePresetLibrary,
-  ReferencePresetOperationResult,
-  ReferencePresetSaveRequest,
+import {
+  MAX_NAI_PRECISE_REFERENCE_STRENGTH,
+  normalizePreciseReferenceType,
+  type ReferencePreset,
+  type ReferencePresetExportRequest,
+  type ReferencePresetLibrary,
+  type ReferencePresetOperationResult,
+  type ReferencePresetSaveRequest,
 } from "../../src/shared/types";
 
 const FORMAT = "langbai-reference-presets";
@@ -84,10 +85,6 @@ function serializablePreset(preset: ReferencePreset | Omit<ReferencePreset, "fil
 
 function normalizePreset(raw: Record<string, unknown>, filePath: string) {
   const kind = raw.kind === "precise" ? "precise" : "vibe";
-  const preciseType: PreciseReferenceType =
-    raw.preciseType === "style" || raw.preciseType === "character&style"
-      ? raw.preciseType
-      : "character";
   const name = cleanText(raw.name);
   if (!name) return null;
   return publicPreset({
@@ -98,8 +95,8 @@ function normalizePreset(raw: Record<string, unknown>, filePath: string) {
     filePath,
     createdAt: cleanText(raw.createdAt, 64) || new Date().toISOString(),
     infoExtracted: numberIn(raw.infoExtracted, 1),
-    strength: numberIn(raw.strength, 1),
-    preciseType,
+    strength: numberIn(raw.strength, 1, 0, kind === "precise" ? MAX_NAI_PRECISE_REFERENCE_STRENGTH : 1),
+    preciseType: normalizePreciseReferenceType(raw.preciseType),
     fidelity: numberIn(raw.fidelity, 1),
     informationExtracted: numberIn(raw.informationExtracted, 1),
     width: Math.max(0, Math.floor(Number(raw.width) || 0)),

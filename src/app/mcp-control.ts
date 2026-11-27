@@ -126,7 +126,7 @@ export function createMcpController() {
   }
 
   function extrasFor(state: ReturnType<typeof useAppStore.getState>, params: GenerateParams, args: Record<string, unknown>) {
-    const extras = buildExtras(state);
+    const extras = buildExtras(state, params.model);
     if (args.charCaptions !== undefined) {
       extras.charCaptions = (args.charCaptions as Partial<CharCaptionItem>[]).map((caption, index) => {
         if (caption.useCoords && (caption.x === undefined || caption.y === undefined)) {

@@ -1,5 +1,8 @@
 import {
   DEFAULT_PARAMS,
+  MAX_NAI_PRECISE_REFERENCE_STRENGTH,
+  normalizePreciseReferenceType,
+  supportsNAIOutfitReference,
   type GenerateParams,
   type TagComicCandidate,
   type TagComicGenerateRequest,
@@ -223,9 +226,9 @@ function normalizeCandidate(
   };
 }
 
-function referenceNumber(value: unknown, fallback: number) {
+function referenceNumber(value: unknown, fallback: number, max = 1) {
   const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : fallback;
+  return Number.isFinite(number) ? Math.max(0, Math.min(max, number)) : fallback;
 }
 
 function normalizeReferenceAsset(
@@ -233,17 +236,13 @@ function normalizeReferenceAsset(
   legacyPanelIds: string[],
 ): TagComicReferenceAsset | null {
   if (!raw.id || !raw.filePath || !raw.fileUrl) return null;
-  const type =
-    raw.type === "style" || raw.type === "character&style"
-      ? raw.type
-      : "character";
   return {
     id: raw.id,
     name: String(raw.name || "reference"),
     filePath: raw.filePath,
     fileUrl: raw.fileUrl,
-    type,
-    strength: referenceNumber(raw.strength, 1),
+    type: normalizePreciseReferenceType(raw.type),
+    strength: referenceNumber(raw.strength, 1, MAX_NAI_PRECISE_REFERENCE_STRENGTH),
     fidelity: referenceNumber(raw.fidelity, 1),
     informationExtracted: referenceNumber(raw.informationExtracted, 1),
     scope:
@@ -261,15 +260,11 @@ function normalizePanelReference(
   available: Set<string>,
 ): TagComicPanelReference | null {
   if (!raw.referenceId || !available.has(raw.referenceId)) return null;
-  const type =
-    raw.type === "style" || raw.type === "character&style"
-      ? raw.type
-      : "character";
   return {
     referenceId: raw.referenceId,
     enabled: raw.enabled !== false,
-    type,
-    strength: referenceNumber(raw.strength, 1),
+    type: normalizePreciseReferenceType(raw.type),
+    strength: referenceNumber(raw.strength, 1, MAX_NAI_PRECISE_REFERENCE_STRENGTH),
     fidelity: referenceNumber(raw.fidelity, 1),
     informationExtracted: referenceNumber(raw.informationExtracted, 1),
   };
@@ -564,6 +559,7 @@ export function buildTagComicGenerateRequest(
   const params = { ...mergeTagComicParams(project, panel) };
   const preciseReferences = resolveTagComicPanelReferences(project, panel).flatMap(
     (selection) => {
+      if (selection.type === "costume" && !supportsNAIOutfitReference(params.model)) return [];
       const asset = project.preciseReferences.find(
         (item) => item.id === selection.referenceId,
       );

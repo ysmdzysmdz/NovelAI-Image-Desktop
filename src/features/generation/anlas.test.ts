@@ -86,9 +86,9 @@ describe("official Anlas pricing", () => {
     ).toBe(2);
   });
 
-  it("charges a flat 5 Anlas per image for precise reference, regardless of reference count", () => {
+  it.each(["nai-diffusion-4-5-full", "nai-diffusion-5-full"] as const)("charges 5 Anlas per reference per generated image for %s", (model) => {
     const oneRef = calculateImageGenerationAnlas({
-      params: { ...DEFAULT_PARAMS, model: "nai-diffusion-4-5-full" },
+      params: { ...DEFAULT_PARAMS, model },
       account: opusAccount, // base image is free for Opus, so only the reference fee remains
       batchCount: 2,
       extras: {
@@ -97,10 +97,10 @@ describe("official Anlas pricing", () => {
         preciseReferences: [{ base64: "", type: "character", strength: 1, fidelity: 1 }],
       },
     });
-    expect(oneRef.amount).toBe(10); // 5 Anlas x 2 images (flat per image)
+    expect(oneRef.amount).toBe(10);
 
     const twoRefs = calculateImageGenerationAnlas({
-      params: { ...DEFAULT_PARAMS, model: "nai-diffusion-4-5-full" },
+      params: { ...DEFAULT_PARAMS, model },
       account: opusAccount,
       batchCount: 2,
       extras: {
@@ -112,13 +112,12 @@ describe("official Anlas pricing", () => {
         ],
       },
     });
-    // Official docs: "5 Anlas to each image generation" — flat, NOT per reference.
-    expect(twoRefs.amount).toBe(10);
+    expect(twoRefs.amount).toBe(20);
   });
 
-  it("does not estimate a Precise Reference surcharge on V5", () => {
+  it("does not estimate a Precise Reference surcharge on V5 Medium", () => {
     const quote = calculateImageGenerationAnlas({
-      params: DEFAULT_PARAMS,
+      params: { ...DEFAULT_PARAMS, model: "nai-diffusion-5-full-medium" },
       account: opusAccount,
       batchCount: 2,
       extras: {
@@ -128,6 +127,22 @@ describe("official Anlas pricing", () => {
       },
     });
     expect((quote.details ?? []).join("\n")).not.toContain("Precise reference");
+  });
+
+  it("omits the V5 outfit reference from a V4.5 quote", () => {
+    const quote = calculateImageGenerationAnlas({
+      params: { ...DEFAULT_PARAMS, model: "nai-diffusion-4-5-full" },
+      account: opusAccount,
+      extras: {
+        vibeImages: [],
+        charCaptions: [],
+        preciseReferences: [
+          { base64: "", type: "costume", strength: 3, fidelity: 1 },
+          { base64: "", type: "character_mainoutfit", strength: 2, fidelity: 1 },
+        ],
+      },
+    });
+    expect(quote.amount).toBe(5);
   });
 
   it("uses the official upscale pixel tier", () => {

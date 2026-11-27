@@ -1,12 +1,12 @@
 import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
 import { waitForInpaintExport } from "../features/inpaint/inpaint-export";
-import { isNAIMediumModel } from "../shared/types";
+import { isNAIMediumModel, supportsNAIOutfitReference } from "../shared/types";
 import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice } from "../features/artists/random-artist-session";
 import type { MetadataRestoreOptions } from "../features/metadata/metadata-selection";
 import {normalizeCharacterCaptions} from '../features/presets/character-presets';
 import { create } from "zustand";
 import type { AccountSummary, AnlasQuoteRequest, AnlasQuoteResult, AppLanguage, AppSettings, AugmentOptions, CharCaption, CharCaptionItem, DirectorTool, GenerateExtras, GenerateParams, GenerateResult, GenerationPreviewEvent, HistoryGroup, HistoryItem, I2IParams, ImageToImageSizeMode, ImportedParams, InpaintBrushShape, LastGenerationState, NAIInpaintModel, UpscaleScale, VibeTransferImage, PreciseReferenceImage, WorkingImage } from "../shared/types";
-import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS, DIRECTOR_TOOLS, EMOTION_OPTIONS, isNAIV5Model, maxNAICharacterPrompts, NAI_INPAINT_MODELS, normalizeGenerateParams, seedForBatch } from "../shared/types";
+import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS, DIRECTOR_TOOLS, EMOTION_OPTIONS, isNAIV5Model, maxNAICharacterPrompts, NAI_INPAINT_MODELS, normalizeGenerateParams, seedForBatch, supportsNAIPreciseReference, supportsNAIVibeTransfer } from "../shared/types";
 import { normalizeAppLanguage } from "../shared/i18n";
 import { resolvePromptRequestOptions } from "../shared/prompt-request-options";
 import { adaptiveNAIImageSize } from "../features/generation/nai-dimensions";
@@ -96,9 +96,11 @@ function readWsWidth(key: string, fallback: number): number {
   }
 }
 
-function readWsRightCollapsed(): boolean {
+const FOLLOW_GENERATED_THUMBNAIL_KEY = "langbai.output.followGeneratedThumbnail";
+
+function readStoredFlag(key: string): boolean {
   try {
-    return localStorage.getItem("langbai.ws.rightCollapsed") === "true";
+    return localStorage.getItem(key) === "true";
   } catch {
     return false;
   }
@@ -387,6 +389,8 @@ interface AppState {
   selectedGroupId: string;
   generationGroupId: string;
   currentImage: HistoryItem | null;
+  followGeneratedThumbnail: boolean;
+  setFollowGeneratedThumbnail: (enabled: boolean) => void;
   workbenchImage: WorkingImage | null;
   /** Thumbnail input used by Enhance and Postprocess without changing the redraw source. */
   toolPreviewImage: WorkingImage | null;
@@ -618,8 +622,8 @@ function showCompletedImage(
   }
   const visibleItem = withCompletedImageBridge(item);
   set((state) => {
-    const selected = state.generationSlotId !== null
-      && state.selectedGenerationSlotId === state.generationSlotId;
+    const selected = state.followGeneratedThumbnail
+      || (state.generationSlotId !== null && state.selectedGenerationSlotId === state.generationSlotId);
     return {
       generationSlotId: null,
       selectedGenerationSlotId: null,
@@ -678,14 +682,19 @@ async function runAfterImageRefresh(
   }
 }
 
-export function buildExtras(state: AppState): GenerateExtras {
+export function buildExtras(state: AppState, model = state.params.model): GenerateExtras {
+  const outfitSupported = supportsNAIOutfitReference(model);
+  const vibeImages = supportsNAIVibeTransfer(model) ? state.vibeImages : [];
+  const preciseReferences = supportsNAIPreciseReference(model)
+    ? state.preciseReferences.filter((ref) => outfitSupported || ref.type !== "costume")
+    : [];
   return {
-    vibeImages: state.vibeImages.map(({ base64, infoExtracted, strength }) => ({
+    vibeImages: vibeImages.map(({ base64, infoExtracted, strength }) => ({
       base64,
       infoExtracted,
       strength,
     })),
-    preciseReferences: state.preciseReferences.map(({ base64, type, strength, fidelity, informationExtracted }) => ({
+    preciseReferences: preciseReferences.map(({ base64, type, strength, fidelity, informationExtracted }) => ({
       base64,
       type,
       strength,
@@ -1015,7 +1024,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   promptTab: "positive",
   wsLeftWidth: readWsWidth("langbai.ws.left", WS_LEFT_DEFAULT),
   wsRightWidth: readWsWidth("langbai.ws.right", WS_RIGHT_DEFAULT),
-  wsRightCollapsed: readWsRightCollapsed(),
+  wsRightCollapsed: readStoredFlag("langbai.ws.rightCollapsed"),
   params: { ...DEFAULT_PARAMS },
   settings: null,
   account: { hasToken: false },
@@ -1028,6 +1037,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedGroupId: "",
   generationGroupId: "",
   currentImage: null,
+  followGeneratedThumbnail: readStoredFlag(FOLLOW_GENERATED_THUMBNAIL_KEY),
+  setFollowGeneratedThumbnail(enabled) {
+    set({ followGeneratedThumbnail: enabled });
+    try {
+      localStorage.setItem(FOLLOW_GENERATED_THUMBNAIL_KEY, String(enabled));
+    } catch {
+      /* ignore persistence failure */
+    }
+  },
   workbenchImage: null,
   toolPreviewImage: null,
   i2iOriginalImage: null,

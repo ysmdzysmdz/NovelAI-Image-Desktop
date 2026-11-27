@@ -4,16 +4,21 @@ import gsap from "gsap";
 import { AppPortal, Button, NumberInput, SelectMenu } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { Icon } from "../../components/icons";
+import { desktopUiText } from "../../shared/i18n";
 import ReferenceCatalogPanel from "./ReferenceCatalogPanel";
+import { PreciseReferenceTypeControl } from "./PreciseReferenceTypeControl";
 import { catalogCategoryName, catalogGroupName, catalogGameName } from "./referenceCatalog";
 import { useAppStore } from "../../app/store";
-import type {
-  AppLanguage,
-  PreciseReferenceType,
-  ReferencePreset,
-  ReferencePresetKind,
-  ReferencePresetLibrary,
-  ReferencePresetSaveRequest,
+import {
+  basePreciseReferenceType,
+  MAX_NAI_PRECISE_REFERENCE_STRENGTH,
+  supportsNAIOutfitReference,
+  type AppLanguage,
+  type PreciseReferenceType,
+  type ReferencePreset,
+  type ReferencePresetKind,
+  type ReferencePresetLibrary,
+  type ReferencePresetSaveRequest,
 } from "../../shared/types";
 
 const EMPTY_LIBRARY: ReferencePresetLibrary = { groups: [], presets: [] };
@@ -60,6 +65,7 @@ export interface ReferencePresetManagerProps {
     payload: ReferencePresetApplyPayload,
   ) => void | Promise<void>;
   allowedKinds?: ReferencePresetKind[];
+  referenceModel?: string;
 }
 
 const TEXT = {
@@ -242,9 +248,13 @@ export default function ReferencePresetManager({
   onApplied,
   onApplyPreset,
   allowedKinds = ALL_REFERENCE_KINDS,
+  referenceModel,
 }: ReferencePresetManagerProps) {
   const text = useText();
   const language = useAppStore((state) => state.settings?.language) as AppLanguage | undefined;
+  const selectedModel = useAppStore((state) => state.params.model);
+  const model = referenceModel ?? selectedModel;
+  const outfitSupported = supportsNAIOutfitReference(model);
   const setToast = useAppStore((state) => state.setToast);
   const addVibeImage = useAppStore((state) => state.addVibeImage);
   const addPreciseReference = useAppStore((state) => state.addPreciseReference);
@@ -257,6 +267,8 @@ export default function ReferencePresetManager({
   const [group, setGroup] = useState("");
   const [newGroupName, setNewGroupName] = useState("");
   const [kind, setKind] = useState<ReferencePresetKind>(() => allowedKinds[0] ?? "vibe");
+  const v5Precise = kind === "precise" && outfitSupported;
+  const strengthMax = v5Precise ? MAX_NAI_PRECISE_REFERENCE_STRENGTH : 1;
   const [source, setSource] = useState<Awaited<ReturnType<typeof fileToSource>> | null>(null);
   const [infoExtracted, setInfoExtracted] = useState(1);
   const [strength, setStrength] = useState(1);
@@ -333,7 +345,7 @@ export default function ReferencePresetManager({
     setBusy(true);
     const result = await window.naiDesktop.saveReferencePreset({
       name, group, kind, base64: source.base64, extension: source.extension,
-      infoExtracted, strength, preciseType, fidelity, informationExtracted: 1,
+      infoExtracted, strength: Math.min(strength, strengthMax), preciseType, fidelity, informationExtracted: 1,
       width: source.width, height: source.height,
     });
     setBusy(false);
@@ -464,9 +476,9 @@ export default function ReferencePresetManager({
       <div className="reference-preset-create-fields">
         <label className="field reference-preset-field-wide"><span>{text.name}</span><input autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label className="field reference-preset-field-wide"><span>{text.group}</span><input list="reference-preset-create-groups" value={group} placeholder={text.noGroup} onChange={(event) => setGroup(event.target.value)} /><datalist id="reference-preset-create-groups">{library.groups.map((item) => <option key={item} value={item} />)}</datalist></label>
-        {kind === "precise" && <div className="field reference-preset-field-wide"><span>{text.typeLabel}</span><SelectMenu value={preciseType} ariaLabel={text.typeLabel} options={[{ value: "character", label: text.character }, { value: "style", label: text.style }, { value: "character&style", label: text.both }]} onChange={(next) => setPreciseType(next as PreciseReferenceType)} /><small>{text.typeHelp}</small></div>}
-        <div className="reference-preset-parameter"><NumberInput label={kind === "vibe" ? text.infoLabel : text.preciseStrengthLabel} value={kind === "vibe" ? infoExtracted : strength} min={0} max={1} step={0.01} onChange={kind === "vibe" ? setInfoExtracted : setStrength} /><small>{kind === "vibe" ? text.infoHelp : text.preciseStrengthHelp}</small></div>
-        <div className="reference-preset-parameter"><NumberInput label={kind === "vibe" ? text.strengthLabel : text.fidelityLabel} value={kind === "vibe" ? strength : fidelity} min={0} max={1} step={0.01} onChange={kind === "vibe" ? setStrength : setFidelity} /><small>{kind === "vibe" ? text.vibeStrengthHelp : text.fidelityHelp}</small></div>
+        {kind === "precise" && <PreciseReferenceTypeControl className="reference-preset-field-wide" model={model} type={preciseType} onChange={setPreciseType} showHelp />}
+        <div className="reference-preset-parameter"><NumberInput label={kind === "vibe" ? text.infoLabel : text.preciseStrengthLabel} value={kind === "vibe" ? infoExtracted : Math.min(strength, strengthMax)} min={0} max={strengthMax} step={v5Precise ? 0.05 : 0.01} onChange={kind === "vibe" ? setInfoExtracted : setStrength} /><small>{kind === "vibe" ? text.infoHelp : text.preciseStrengthHelp}</small></div>
+        {!v5Precise && <div className="reference-preset-parameter"><NumberInput label={kind === "vibe" ? text.strengthLabel : text.fidelityLabel} value={kind === "vibe" ? strength : fidelity} min={0} max={1} step={0.01} onChange={kind === "vibe" ? setStrength : setFidelity} /><small>{kind === "vibe" ? text.vibeStrengthHelp : text.fidelityHelp}</small></div>}
       </div>
       <Button className="reference-preset-save" variant="primary" disabled={busy} onClick={() => void save()}>{group ? text.saveCurrent : text.save}</Button>
     </section>
@@ -513,9 +525,10 @@ export default function ReferencePresetManager({
         {allowedKinds.length > 1 && <div className="reference-preset-kind-tabs reference-preset-filter-tabs" role="group" aria-label={text.kind}><button className={kindFilter === "all" ? "active" : ""} onClick={() => setKindFilter("all")}>{text.all}</button>{allowedKinds.includes("vibe") && <button className={kindFilter === "vibe" ? "active" : ""} onClick={() => setKindFilter("vibe")}>{text.vibe}</button>}{allowedKinds.includes("precise") && <button className={kindFilter === "precise" ? "active" : ""} onClick={() => setKindFilter("precise")}>{text.precise}</button>}</div>}
         {presets.length === 0 ? <section className="reference-preset-empty"><strong>{text.empty}</strong><span>{text.createHint}</span></section> : <><section className="reference-preset-grid" style={{ "--reference-preset-columns": gridColumns } as CSSProperties}>{localPagePresets.map((preset) => {
           const selected = selectedIds.has(preset.id);
+          const typeLabel = desktopUiText(language, `reference.type.${basePreciseReferenceType(preset.preciseType)}`);
           return <article className={`reference-preset-card ${selected ? "is-selected" : ""}`} key={preset.id} onClick={modal ? () => toggleSelected(preset.id) : undefined} onDoubleClick={(event) => { event.stopPropagation(); setPreviewPreset(preset); }} onKeyDown={modal ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleSelected(preset.id); } } : undefined} tabIndex={modal ? 0 : undefined} aria-selected={modal ? selected : undefined}>
             <div className="reference-preset-image-frame" title={text.preview}><img src={preset.fileUrl} alt={localizedPresetName(preset)} loading="lazy" /><span>{preset.kind === "vibe" ? text.vibe : text.precise}</span>{modal && <input type="checkbox" checked={selected} readOnly tabIndex={-1} aria-label={`${localizedPresetName(preset)} ${text.selected}`} />}</div>
-            <div className="reference-preset-card-body"><h3>{localizedPresetName(preset)}</h3><p>{preset.group ? localizedPresetGroup(preset) : text.noGroup}</p><small>{preset.kind === "vibe" ? `${text.infoLabel} ${preset.infoExtracted.toFixed(2)} · ${text.strengthLabel} ${preset.strength.toFixed(2)}` : `${text.typeLabel} ${preset.preciseType} · ${text.preciseStrengthLabel} ${preset.strength.toFixed(2)} · ${text.fidelityLabel} ${preset.fidelity.toFixed(2)}`}</small>{!modal && <div className="reference-preset-card-move" onClick={(event) => event.stopPropagation()}><span>{text.moveGroup}</span><SelectMenu value={preset.group} disabled={busy} ariaLabel={text.moveGroup} options={[{ value: "", label: text.noGroup }, ...library.groups.map((item) => ({ value: item, label: catalogGroupName(item, language) }))]} onChange={(next) => void moveToGroup(preset.id, next)} /></div>}</div>
+            <div className="reference-preset-card-body"><h3>{localizedPresetName(preset)}</h3><p>{preset.group ? localizedPresetGroup(preset) : text.noGroup}</p><small>{preset.kind === "vibe" ? `${text.infoLabel} ${preset.infoExtracted.toFixed(2)} · ${text.strengthLabel} ${preset.strength.toFixed(2)}` : `${text.typeLabel} ${typeLabel} · ${text.preciseStrengthLabel} ${preset.strength.toFixed(2)}${outfitSupported ? "" : ` · ${text.fidelityLabel} ${preset.fidelity.toFixed(2)}`}`}</small>{!modal && <div className="reference-preset-card-move" onClick={(event) => event.stopPropagation()}><span>{text.moveGroup}</span><SelectMenu value={preset.group} disabled={busy} ariaLabel={text.moveGroup} options={[{ value: "", label: text.noGroup }, ...library.groups.map((item) => ({ value: item, label: catalogGroupName(item, language) }))]} onChange={(next) => void moveToGroup(preset.id, next)} /></div>}</div>
             {!modal && <div className="reference-preset-card-actions"><Button variant="primary" onClick={() => void apply(preset)}>{text.use}</Button><Button onClick={() => void removePreset(preset)}>{text.remove}</Button></div>}
           </article>;
         })}</section><nav className="aitag-pagination reference-preset-pagination" aria-label={navText.choosePage}><button type="button" className="btn secondary" disabled={localPage <= 1} onClick={() => setLocalPage((current) => Math.max(1, current - 1))}>{navText.previous}</button><LocalPresetPageNumberInput page={localPage} pageCount={localPageCount} label={navText.choosePage} onChange={setLocalPage} /><b aria-live="polite">{formatManagerText(navText.page, { page: localPage, pages: localPageCount, start: presets.length ? (localPage - 1) * localPageSize + 1 : 0, end: Math.min(localPage * localPageSize, presets.length), total: presets.length })}</b><button type="button" className="btn secondary" disabled={localPage >= localPageCount} onClick={() => setLocalPage((current) => Math.min(localPageCount, current + 1))}>{navText.next}</button></nav></>}

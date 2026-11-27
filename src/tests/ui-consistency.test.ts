@@ -199,6 +199,7 @@ describe("desktop UI consistency guards", () => {
     expect(app).not.toContain("generate-mode-switcher");
     const referenceCardToggles = app.match(/<WorkbenchSettingsCard[^\n]* showReferences>/g);
     expect(referenceCardToggles).toEqual([
+      '<WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "generate" }} showReferences>',
       '<WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "i2i" }} showReferences>',
     ]);
     expect(app).toContain('mode === "upscale"');

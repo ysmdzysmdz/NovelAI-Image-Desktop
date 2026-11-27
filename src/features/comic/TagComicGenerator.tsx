@@ -7,15 +7,18 @@ import { Button, CommittedNumberInput, NumberInput, Toggle, SelectMenuCompat } f
 import { Icon } from "../../components/icons";
 import { confirmAction } from "../../components/confirm";
 import { QualityPresetControl } from "../presets/QualityPresetControl";
+import { PreciseReferenceTypeControl } from "../presets/PreciseReferenceTypeControl";
 import { useAppStore } from "../../app/store";
 import ReferencePresetManager, {
   referencePresetTextFor,
   type ReferencePresetApplyPayload,
 } from "../presets/ReferencePresetManager";
 import {
+  MAX_NAI_PRECISE_REFERENCE_STRENGTH,
   NAI_MODELS,
   NAI_SAMPLERS,
   isNAIV5Model,
+  supportsNAIOutfitReference,
   supportsNAIPreciseReference,
   type GenerateParams,
   type TagComicCandidate,
@@ -104,7 +107,7 @@ const COPY = {
     panelSize: "本分镜尺寸",
     useProjectSize: "使用项目全局尺寸",
     preciseHeading: "全局精准参考图",
-    preciseHint: "参考图会复制到项目资源目录。最多 5 张，仅 NovelAI V4.5 可用。",
+    preciseHint: "最多 5 张参考图，添加后会复制到项目资源目录。",
     preciseUpload: "添加精准参考图",
     preciseEmpty: "尚未添加精准参考图。",
     preciseCharacter: "角色",
@@ -116,7 +119,7 @@ const COPY = {
     precisePanelHeading: "本分镜使用的精准参考",
     precisePanelHint: "勾选后可为当前分镜单独调整类型、强度和保真度。",
     preciseReset: "恢复全局值",
-    preciseV45Only: "精准参考当前只能用于 NovelAI V4.5；V5 首发尚未开放。",
+    preciseUnsupported: "当前模型不支持精准参考。",
     switchV45: "切换项目到 V4.5",
     preciseImportFailed: "精准参考图导入失败：{message}",
     preciseScope: "应用范围",
@@ -234,7 +237,7 @@ const COPY = {
     panelSize: "本分鏡尺寸",
     useProjectSize: "使用專案全域尺寸",
     preciseHeading: "全域精準參考圖",
-    preciseHint: "參考圖會複製到專案資源目錄。最多 5 張，僅 NovelAI V4.5 可用。",
+    preciseHint: "最多 5 張參考圖，加入後會複製到專案資源目錄。",
     preciseUpload: "加入精準參考圖",
     preciseEmpty: "尚未加入精準參考圖。",
     preciseCharacter: "角色",
@@ -246,7 +249,7 @@ const COPY = {
     precisePanelHeading: "本分鏡使用的精準參考",
     precisePanelHint: "勾選後可為目前分鏡單獨調整類型、強度與保真度。",
     preciseReset: "恢復全域值",
-    preciseV45Only: "精準參考目前只能用於 NovelAI V4.5；V5 首發尚未開放。",
+    preciseUnsupported: "目前的模型不支援精準參考。",
     switchV45: "切換專案至 V4.5",
     preciseImportFailed: "精準參考圖匯入失敗：{message}",
     preciseScope: "套用範圍",
@@ -368,7 +371,7 @@ const COPY = {
     panelSize: "Panel size",
     useProjectSize: "Use project size",
     preciseHeading: "Global precise references",
-    preciseHint: "References are copied into project resources. Up to 5; NovelAI V4.5 only.",
+    preciseHint: "Up to 5 references can be copied into project resources.",
     preciseUpload: "Add precise references",
     preciseEmpty: "No precise references added.",
     preciseCharacter: "Character",
@@ -380,7 +383,7 @@ const COPY = {
     precisePanelHeading: "Precise references for this panel",
     precisePanelHint: "Select references and tune type, strength, and fidelity for this panel.",
     preciseReset: "Reset to global",
-    preciseV45Only: "Precise Reference currently requires NovelAI V4.5; it is not part of the V5 launch.",
+    preciseUnsupported: "Precise Reference is unavailable for this model.",
     switchV45: "Switch project to V4.5",
     preciseImportFailed: "Could not import precise reference: {message}",
     preciseScope: "Apply to",
@@ -501,7 +504,7 @@ const COPY = {
     panelSize: "このコマのサイズ",
     useProjectSize: "プロジェクト全体のサイズを使用",
     preciseHeading: "共通精密参照画像",
-    preciseHint: "参照画像はプロジェクト資源へコピーされます。最大5枚、NovelAI V4.5 のみ対応です。",
+    preciseHint: "最大5枚の参照画像がプロジェクト資源へコピーされます。",
     preciseUpload: "精密参照画像を追加",
     preciseEmpty: "精密参照画像はありません。",
     preciseCharacter: "キャラクター",
@@ -513,7 +516,7 @@ const COPY = {
     precisePanelHeading: "このコマの精密参照",
     precisePanelHint: "選択後、このコマだけ種類・強度・忠実度を調整できます。",
     preciseReset: "共通値に戻す",
-    preciseV45Only: "精密参照は現在 NovelAI V4.5 のみ対応し、V5 初期リリースでは未対応です。",
+    preciseUnsupported: "このモデルでは精密参照を利用できません。",
     switchV45: "プロジェクトを V4.5 に切り替える",
     preciseImportFailed: "精密参照画像を読み込めません：{message}",
     preciseScope: "適用範囲",
@@ -635,7 +638,7 @@ const COPY = {
     panelSize: "이 컷 크기",
     useProjectSize: "프로젝트 전체 크기 사용",
     preciseHeading: "전체 정밀 참조 이미지",
-    preciseHint: "참조 이미지는 프로젝트 리소스에 복사됩니다. 최대 5장, NovelAI V4.5만 지원합니다.",
+    preciseHint: "최대 5장의 참조 이미지가 프로젝트 리소스에 복사됩니다.",
     preciseUpload: "정밀 참조 추가",
     preciseEmpty: "추가된 정밀 참조가 없습니다.",
     preciseCharacter: "캐릭터",
@@ -647,7 +650,7 @@ const COPY = {
     precisePanelHeading: "이 컷의 정밀 참조",
     precisePanelHint: "선택 후 이 컷의 유형, 강도, 충실도를 개별 조정할 수 있습니다.",
     preciseReset: "전체 값으로 복원",
-    preciseV45Only: "정밀 참조는 현재 NovelAI V4.5에서만 지원되며 V5 초기 릴리스에는 포함되지 않았습니다.",
+    preciseUnsupported: "이 모델에서는 정밀 참조를 사용할 수 없습니다.",
     switchV45: "프로젝트를 V4.5로 전환",
     preciseImportFailed: "정밀 참조를 가져오지 못했습니다: {message}",
     preciseScope: "적용 범위",
@@ -891,6 +894,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
   );
   const activePanel =
     panels.find((panel) => panel.id === activePanelId) ?? panels[0];
+  const activePanelParams = activePanel ? mergeTagComicParams(project, activePanel) : project.globalParams;
   const selectedCount = panels.filter((panel) =>
     selectedCandidate(panel),
   ).length;
@@ -898,6 +902,10 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
   const preciseModelSupported = supportsNAIPreciseReference(
     project.globalParams.model,
   );
+  const outfitSupported = supportsNAIOutfitReference(project.globalParams.model);
+  const panelOutfitSupported = supportsNAIOutfitReference(activePanelParams.model);
+  const strengthMax = outfitSupported ? MAX_NAI_PRECISE_REFERENCE_STRENGTH : 1;
+  const panelStrengthMax = panelOutfitSupported ? MAX_NAI_PRECISE_REFERENCE_STRENGTH : 1;
 
   useEffect(() => {
     if (panels.length && !panels.some((panel) => panel.id === activePanelId)) {
@@ -1575,7 +1583,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
         !supportsNAIPreciseReference(task.request.params.model),
     );
     if (invalidPreciseModel) {
-      setToast(text(language, "preciseV45Only"));
+      setToast(text(language, "preciseUnsupported"));
       return;
     }
     const missing = prepared.find((task) => !task.request.panelPrompt.trim());
@@ -1892,6 +1900,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
             ) : (
               <div className="tag-comic-reference-grid">
                 {project.preciseReferences.map((reference) => {
+                  const strength = Math.min(reference.strength, strengthMax);
                   const coverage = panels.filter((panel) => {
                     const manual = panel.preciseReferences.find(
                       (item) => item.referenceId === reference.id,
@@ -1904,28 +1913,18 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
                     <img src={reference.fileUrl} alt={reference.name} />
                     <div>
                       <b title={reference.name}>{reference.name}</b>
-                      <SelectMenuCompat
-                        value={reference.type}
-                        onChange={(event) =>
-                          patchPreciseReference(reference.id, {
-                            type: event.target.value as TagComicReferenceAsset["type"],
-                          })
-                        }
-                      >
-                        <option value="character">{text(language, "preciseCharacter")}</option>
-                        <option value="style">{text(language, "preciseStyle")}</option>
-                        <option value="character&style">{text(language, "preciseBoth")}</option>
-                      </SelectMenuCompat>
+                      <PreciseReferenceTypeControl model={project.globalParams.model} type={reference.type}
+                        onChange={(type) => patchPreciseReference(reference.id, { type })} />
                       <label>
-                        <span>{text(language, "preciseStrength")} · {reference.strength.toFixed(2)}</span>
-                        <input type="range" min={0} max={1} step={0.01} value={reference.strength}
+                        <span>{text(language, "preciseStrength")} · {strength.toFixed(2)}</span>
+                        <input type="range" min={0} max={strengthMax} step={outfitSupported ? 0.05 : 0.01} value={strength}
                           onChange={(event) => patchPreciseReference(reference.id, { strength: Number(event.target.value) })} />
                       </label>
-                      <label>
+                      {!outfitSupported && <label>
                         <span>{text(language, "preciseFidelity")} · {reference.fidelity.toFixed(2)}</span>
                         <input type="range" min={0} max={1} step={0.01} value={reference.fidelity}
                           onChange={(event) => patchPreciseReference(reference.id, { fidelity: Number(event.target.value), informationExtracted: Number(event.target.value) })} />
-                      </label>
+                      </label>}
                       <div className="tag-comic-reference-scope">
                         <span>{text(language, "preciseScope")}</span>
                         <div role="group">
@@ -2178,6 +2177,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
                             informationExtracted: asset.informationExtracted,
                           }
                         : null;
+                      const strength = Math.min(selection?.strength ?? 1, panelStrengthMax);
                       return (
                         <article key={asset.id} className={clsx(enabled && "selected")}>
                           <label className="tag-comic-reference-check">
@@ -2201,29 +2201,19 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
                             </b>
                           </label>
                           {selection && (
-                            <div className="tag-comic-reference-tuning">
-                              <SelectMenuCompat
-                                value={selection.type}
-                                onChange={(event) =>
-                                  patchPanelReference(activePanel.id, asset.id, {
-                                    type: event.target.value as TagComicPanelReference["type"],
-                                  })
-                                }
-                              >
-                                <option value="character">{text(language, "preciseCharacter")}</option>
-                                <option value="style">{text(language, "preciseStyle")}</option>
-                                <option value="character&style">{text(language, "preciseBoth")}</option>
-                              </SelectMenuCompat>
+                            <div className={clsx("tag-comic-reference-tuning", panelOutfitSupported && "is-v5")}>
+                              <PreciseReferenceTypeControl model={activePanelParams.model} type={selection.type}
+                                onChange={(type) => patchPanelReference(activePanel.id, asset.id, { type })} />
                               <label>
-                                <span>{text(language, "preciseStrength")} · {selection.strength.toFixed(2)}</span>
-                                <input type="range" min={0} max={1} step={0.01} value={selection.strength}
+                                <span>{text(language, "preciseStrength")} · {strength.toFixed(2)}</span>
+                                <input type="range" min={0} max={panelStrengthMax} step={panelOutfitSupported ? 0.05 : 0.01} value={strength}
                                   onChange={(event) => patchPanelReference(activePanel.id, asset.id, { strength: Number(event.target.value) })} />
                               </label>
-                              <label>
+                              {!panelOutfitSupported && <label>
                                 <span>{text(language, "preciseFidelity")} · {selection.fidelity.toFixed(2)}</span>
                                 <input type="range" min={0} max={1} step={0.01} value={selection.fidelity}
                                   onChange={(event) => patchPanelReference(activePanel.id, asset.id, { fidelity: Number(event.target.value), informationExtracted: Number(event.target.value) })} />
-                              </label>
+                              </label>}
                               <Button variant="ghost" onClick={() =>
                                 clearPanelReferenceOverride(activePanel.id, asset.id)
                               }>
@@ -2260,7 +2250,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
                 {activePanel.paramsOverride.enabled && (
                   <PanelParams
                     language={language}
-                    params={mergeTagComicParams(project, activePanel)}
+                    params={activePanelParams}
                     patch={(key, value) =>
                       patchPanelParam(activePanel.id, key, value)
                     }
@@ -2474,6 +2464,7 @@ export function TagComicGenerator({ onBack }: { onBack?: () => void }) {
         <ReferencePresetManager
           modal
           allowedKinds={["precise"]}
+          referenceModel={project.globalParams.model}
           onBack={() => setShowReferencePresets(false)}
           onApplied={() => setShowReferencePresets(false)}
           onApplyPreset={importPrecisePreset}

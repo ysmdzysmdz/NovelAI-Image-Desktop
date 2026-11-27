@@ -31,6 +31,7 @@ import {
   normalizeGenerateParams,
   supportsNAIModelMode,
   supportsNAIPreciseReference,
+  supportsNAIVibeTransfer,
 } from "../../src/shared/types";
 
 function b64(text: string) {
@@ -603,7 +604,7 @@ describe("V4 character prompt payload", () => {
     });
   });
 
-  it("builds a V5 payload with V5 capabilities instead of replaying V4-only fields", () => {
+  it("builds a V5 payload with Precise Reference and omits Vibe Transfer", () => {
     const charCaptions = Array.from({ length: 40 }, (_, index) => ({
       prompt: `character ${index + 1}`,
       negativePrompt: "",
@@ -627,7 +628,7 @@ describe("V4 character prompt payload", () => {
           base64: b64("precise"),
           type: "character",
           strength: 1,
-          fidelity: 1,
+          fidelity: 0.25,
         }],
       },
     );
@@ -641,28 +642,94 @@ describe("V4 character prompt payload", () => {
     expect(payload.parameters.dynamic_thresholding).toBe(false);
     expect(payload.parameters.skip_cfg_above_sigma).toBeNull();
     expect(payload.parameters.reference_image_multiple).toBeUndefined();
-    expect(payload.parameters.director_reference_images).toBeUndefined();
+    expect(payload.parameters.director_reference_images).toEqual([b64("precise")]);
+    expect(payload.parameters.director_reference_secondary_strength_values).toEqual([0]);
     expect(payload.parameters.v4_negative_prompt.legacy_uc).toBe(false);
     expect(prompt.caption.char_captions).toHaveLength(22);
   });
 
-  it("keeps Precise Reference limited to V4.5 while V5 remains a structured-prompt model", () => {
-    expect(supportsNAIPreciseReference("nai-diffusion-4-5-full")).toBe(true);
-    expect(supportsNAIPreciseReference("nai-diffusion-4-5-curated-inpainting")).toBe(true);
-    expect(supportsNAIPreciseReference("nai-diffusion-5-full")).toBe(false);
-    expect(supportsNAIPreciseReference("nai-diffusion-5-curated")).toBe(false);
+  it.each(["nai-diffusion-5-full", "nai-diffusion-5-curated"] as const)("sends outfit modes and strengths up to 5 for %s", (model) => {
+    const types = ["costume", "character_mainoutfit", "character", "character&style", "character&style_anyoutfit", "style"] as const;
+    const strengths = [4.35, 3, 0, 2.5, 6, -1];
+    const preciseReferences = types.map((type, index) => ({ type, base64: b64(type), strength: strengths[index], fidelity: 0.4 }));
+
+    const { parameters } = buildPayload({ ...DEFAULT_PARAMS, model }, 123, { vibeImages: [], charCaptions: [], preciseReferences });
+    expect(parameters.director_reference_descriptions).toEqual(types.map((type) => ({
+      caption: { base_caption: type, char_captions: [] }, legacy_uc: false,
+    })));
+    expect(parameters.director_reference_strength_values).toEqual([4.35, 3, 0, 2.5, 5, 0]);
+    expect(parameters.director_reference_secondary_strength_values).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
-  it("rejects V5 Precise Reference before building or posting a generation request", async () => {
+  it("uses the V4.5 types and ranges when sending references configured in V5", async () => {
+    const params = { ...DEFAULT_PARAMS, model: "nai-diffusion-4-5-full" } as const;
+    const types = ["costume", "character_mainoutfit", "character&style_anyoutfit"] as const;
+    const preciseReferences = types.map((type) => ({ type, base64: b64(type), strength: 3, fidelity: 0.4 }));
+    const { parameters } = buildPayload(params, 123, { vibeImages: [], charCaptions: [], preciseReferences });
+
+    expect(parameters.director_reference_images).toEqual([b64("character_mainoutfit"), b64("character&style_anyoutfit")]);
+    expect(parameters.director_reference_descriptions).toEqual(["character", "character&style"].map((type) => ({
+      caption: { base_caption: type, char_captions: [] }, legacy_uc: false,
+    })));
+    expect(parameters.director_reference_strength_values).toEqual([1, 1]);
+    expect(parameters.director_reference_secondary_strength_values).toEqual([0.6, 0.6]);
+
+    // V4.5 skips outfit-only inputs before attempting to decode their bytes.
+    const extras = await prepareExtras(params, { vibeImages: [], charCaptions: [], preciseReferences: [preciseReferences[0]] });
+    expect(extras?.preciseReferences).toEqual([]);
+  });
+
+  it.each([
+    ["nai-diffusion-5-full", true, false],
+    ["nai-diffusion-5-curated", true, false],
+    ["nai-diffusion-5-full-medium", false, false],
+    ["nai-diffusion-4-5-full", true, true],
+    ["nai-diffusion-4-5-curated", true, true],
+    ["nai-diffusion-4-full", false, true],
+    ["nai-diffusion-4-curated", false, true],
+    ["nai-diffusion-3", false, true],
+    ["nai-diffusion-furry-3", false, true],
+    ["nai-diffusion-4-5-curated-inpainting", true, true],
+    ["nai-diffusion-5-full-inpainting", false, false],
+    ["nai-diffusion-5-curated-inpainting", false, false],
+  ])("uses the reference capabilities for %s", (model, precise, vibe) => {
+    expect(supportsNAIPreciseReference(model)).toBe(precise);
+    expect(supportsNAIVibeTransfer(model)).toBe(vibe);
+  });
+
+  it("rejects Precise Reference for V5 Medium before posting a generation request", async () => {
     await expect(
-      prepareExtras(DEFAULT_PARAMS, {
+      prepareExtras({ ...DEFAULT_PARAMS, model: "nai-diffusion-5-full-medium" }, {
         vibeImages: [],
         charCaptions: [],
         preciseReferences: [
           { base64: b64("precise"), type: "character", strength: 1, fidelity: 1 },
         ],
       }),
-    ).rejects.toThrow(/仅支持 NovelAI V4\.5/);
+    ).rejects.toThrow(/当前模型不支持精准参考/);
+  });
+
+  it("prepares a V5 img2img reference using the matching aspect-ratio bucket and keeps its alpha", async () => {
+    const params = { ...DEFAULT_PARAMS, model: "nai-diffusion-5-curated", positivePrompt: "1girl" } as const;
+    const source = PNG.sync.write(solidPng(64, 96, [20, 40, 80, 128])).toString("base64");
+    const extras = await prepareExtras(params, {
+      vibeImages: [],
+      charCaptions: [],
+      preciseReferences: [{ base64: source, type: "character", strength: 1, fidelity: 1 }],
+    });
+    const payload = buildPayload(params, 123, extras);
+    const [reference] = payload.parameters.director_reference_images as string[];
+    const resized = PNG.sync.read(Buffer.from(reference, "base64"));
+    expect([resized.width, resized.height, resized.data[3]]).toEqual([832, 1216, 128]);
+
+    const { body } = buildGenerateImageHttpBody({
+      ...payload,
+      action: "img2img",
+      parameters: { ...payload.parameters, image: source },
+    });
+    const form = (body as FormData).getBuffer().toString("latin1");
+    expect(form).toContain('name="image"; filename="image"');
+    expect(form).toContain('name="director_ref_0"; filename="blob"');
   });
 
   it("uses the current V5 checkpoint in Furry mode and prefixes the official dataset tag once", () => {
