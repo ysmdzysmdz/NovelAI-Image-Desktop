@@ -70,17 +70,7 @@ import {
   saveMetadataSnapshotFile,
   saveMetadataSnapshotFromPath,
 } from "./ipc/metadata-snapshot";
-import {
-  createReferencePresetGroup,
-  deleteReferencePresetGroup,
-  deleteReferencePreset,
-  exportReferencePresets,
-  importReferencePresets,
-  listReferencePresets,
-  moveReferencePresetToGroup,
-  readReferencePreset,
-  saveReferencePreset,
-} from "./ipc/reference-presets";
+import { registerReferencePresetIpc } from "./ipc/reference-preset-ipc";
 import {
   deleteStylePromptPresetImage,
   deleteStylePromptPresetImages,
@@ -112,6 +102,7 @@ import {
   getToken,
   pruneMissingHistoryItem,
   readStore,
+  setReferencePresetDir,
   setSetting,
 } from "./ipc/store";
 import {
@@ -717,6 +708,15 @@ function registerIpc() {
     finally { pendingImageInputSaves.delete(pending); }
   });
   ipcMain.handle("nai:loadImage", () => loadImageFile());
+  ipcMain.handle("mcp:readReference", async (_event, filePath: string) => {
+    if (!path.isAbsolute(filePath) || !/\.(png|jpe?g)$/i.test(filePath)) {
+      throw new Error("Provide an absolute PNG or JPEG image path.");
+    }
+    const bytes = await fs.promises.readFile(filePath);
+    const image = nativeImage.createFromBuffer(bytes);
+    if (image.isEmpty()) throw new Error(`Invalid reference image: ${filePath}`);
+    return image.toPNG().toString("base64");
+  });
   ipcMain.handle("nai:loadImageFromPath", (_event, filePath: string) =>
     loadImageFromPath(filePath),
   );
@@ -864,6 +864,7 @@ function registerIpc() {
   ipcMain.handle("settings:get", (_event, key) => getSetting(key));
   ipcMain.handle("settings:set", async (_event, key, value) => {
     if (key === "localDataDir") return localData.setDirectory(value);
+    if (key === "referencePresetDir") return setReferencePresetDir(value);
     const saved = setSetting(key, value);
     if (key === "standbyBackgroundImage" || key === "standbyEnabled") standbyPreview?.refresh();
     if (["proxyMode", "proxyUrl", "proxyForTranslate"].includes(String(key))) {
@@ -909,31 +910,7 @@ function registerIpc() {
     (_event, presetId: string, knownImages: StylePromptPreviewImage[]) =>
       reconcileStylePromptPreviewImages(presetId, knownImages),
   );
-  ipcMain.handle("referencePreset:list", () => listReferencePresets());
-  ipcMain.handle("referencePreset:save", (_event, request) =>
-    saveReferencePreset(request),
-  );
-  ipcMain.handle("referencePreset:read", (_event, presetId: string) =>
-    readReferencePreset(presetId),
-  );
-  ipcMain.handle("referencePreset:delete", (_event, presetId: string) =>
-    deleteReferencePreset(presetId),
-  );
-  ipcMain.handle("referencePreset:createGroup", (_event, name: string) =>
-    createReferencePresetGroup(name),
-  );
-  ipcMain.handle("referencePreset:deleteGroup", (_event, name: string) =>
-    deleteReferencePresetGroup(name),
-  );
-  ipcMain.handle(
-    "referencePreset:moveToGroup",
-    (_event, presetId: string, group: string) =>
-      moveReferencePresetToGroup(presetId, group),
-  );
-  ipcMain.handle("referencePreset:import", () => importReferencePresets());
-  ipcMain.handle("referencePreset:export", (_event, request) =>
-    exportReferencePresets(request),
-  );
+  registerReferencePresetIpc();
   ipcMain.handle(
     "referenceCatalog:download",
     async (event, request: { id?: string; urls?: string[] }) => {

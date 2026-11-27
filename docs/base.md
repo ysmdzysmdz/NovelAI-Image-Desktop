@@ -113,6 +113,10 @@ from_above, cowboy_shot, centered, dynamic_angle
 - 它们没有特殊语法,加权重照常(`0.5::location::`).
 - 切到 V4 只有 `location` 可用.
 
+**一些较为好用的标签**
+* alternate_costume:用来压制角色官方服装,比只加父权重压制角色服饰tag好用.
+* 角色_(cosplay):让角色穿上另一个角色的服装,比只写另一个角色服饰tag好用.
+
 ### 4.3 背景
 
 **背景不是一个 tag,是三层配方**:

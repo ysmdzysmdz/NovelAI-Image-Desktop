@@ -28,8 +28,10 @@ import { useCommittedText } from "../components/useCommittedText";
 import { ImageSaveFeedback } from "../components/ImageSaveFeedback";
 import { ImageContextMenu } from "../components/ImageContextMenu";
 import { imageActionText } from "../shared/images/image-actions";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { openPresetImagePreview } from "../shared/images/open-preset-image-preview";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useShallow } from "zustand/react/shallow";
 import clsx from "clsx";
 // Keep Tools in deferred chunks. The hub itself is warmed with the other
 // top-level screens; its larger children are evaluated progressively during
@@ -42,7 +44,7 @@ const loadMetadataInspector = () => import("../features/metadata/MetadataInspect
 const OnlineGalleryPage = lazy(loadOnlineGalleryPage);
 const InpaintCanvas = lazy(loadInpaintCanvas);
 const MetadataInspector = lazy(loadMetadataInspector);
-import { selectWorkbenchSource, useAppStore, type I2IRunOverrides } from "./store";
+import { selectGenerationReferences, selectWorkbenchSource, useAppStore, type I2IRunOverrides } from "./store";
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "../features/inpaint/inpaint-brush";
 import { droppedImagePath, hasDraggedFiles } from "../shared/images/drag-drop";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
@@ -92,7 +94,6 @@ import {
   maxNAICharacterPrompts,
   supportsNAICharacterPrompts,
   supportsNAINoiseScheduleControl,
-  supportsNAIOutfitReference,
   supportsNAIPreciseReference,
   supportsNAIVibeTransfer,
   supportsNAIVariety,
@@ -289,6 +290,41 @@ function useEscapeToClose(surfaceRef: React.RefObject<HTMLDivElement | null>, on
   }, [surfaceRef, onClose]);
 }
 
+function ReferenceImagePreview({ image, label, onEnabledChange }: {
+  image: { previewUrl: string; enabled?: boolean };
+  label: string;
+  onEnabledChange: (enabled: boolean) => void;
+}) {
+  const enabled = image.enabled !== false;
+  const language = useAppStore((state) => state.settings?.language);
+  const imageName = desktopUiText(language, "reference.thumbAlt");
+  const previewLabel = desktopUiText(language, "normalize.preview");
+  return (
+    <div className="reference-image-preview">
+      <button
+        type="button"
+        className="reference-image-preview-button"
+        aria-label={`${previewLabel} ${imageName}`}
+        title={previewLabel}
+        onClick={() => void openPresetImagePreview([{ fileUrl: image.previewUrl, name: imageName }], 0)}
+      >
+        <img src={image.previewUrl} className="vibe-thumb" alt="" />
+      </button>
+      <button
+        type="button"
+        className="reference-image-switch"
+        role="switch"
+        aria-checked={enabled}
+        aria-label={label}
+        onClick={() => onEnabledChange(!enabled)}
+      >
+        <span className="reference-image-switch-track" aria-hidden="true" />
+        {enabled ? "enable" : "disable"}
+      </button>
+    </div>
+  );
+}
+
 function ReferenceImageModal({ kind, onClose }: { kind: ReferencePresetKind; onClose: () => void }) {
   const backdropRef = useRef<HTMLDivElement>(null);
   useEscapeToClose(backdropRef, onClose);
@@ -309,6 +345,8 @@ function ReferenceImageModal({ kind, onClose }: { kind: ReferencePresetKind; onC
   const precise = kind === "precise";
   const supported = precise ? supportsNAIPreciseReference(model) : supportsNAIVibeTransfer(model);
   const isEmpty = precise ? preciseReferences.length === 0 : vibeImages.length === 0;
+  const { prompt } = getGeneratePanelText(language);
+  const kindLabel = precise ? prompt.preciseReference : prompt.vibeTransfer;
   const v5 = isNAIV5Model(model);
   const strengthMax = v5 ? MAX_NAI_PRECISE_REFERENCE_STRENGTH : 1;
   const presetText = referencePresetTextFor(language);
@@ -393,9 +431,13 @@ function ReferenceImageModal({ kind, onClose }: { kind: ReferencePresetKind; onC
           )}
           {precise && supported && <p className="vibe-hint">{t(v5 ? "reference.preciseHintV5" : "reference.preciseHint")}</p>}
           {isEmpty && <p className="vibe-empty">{t(precise ? "reference.emptyPrecise" : "reference.emptyVibe")}</p>}
-          {!precise && vibeImages.map((img) => (
+          {!precise && vibeImages.map((img, index) => (
             <div className="vibe-row" key={img.id}>
-              <img src={img.previewUrl} className="vibe-thumb" alt={t("reference.thumbAlt")} />
+              <ReferenceImagePreview
+                image={img}
+                label={f("reference.useInGeneration", { kind: kindLabel, index: index + 1 })}
+                onEnabledChange={(enabled) => updateVibeImage(img.id, { enabled })}
+              />
               <div className="vibe-row-sliders">
                 <div className="reference-control">
                   <SliderInput
@@ -429,9 +471,13 @@ function ReferenceImageModal({ kind, onClose }: { kind: ReferencePresetKind; onC
             </div>
           ))}
 
-          {precise && preciseReferences.map((ref) => (
+          {precise && preciseReferences.map((ref, index) => (
             <div className="vibe-row" key={ref.id}>
-              <img src={ref.previewUrl} className="vibe-thumb" alt={t("reference.preciseAlt")} />
+              <ReferenceImagePreview
+                image={ref}
+                label={f("reference.useInGeneration", { kind: kindLabel, index: index + 1 })}
+                onEnabledChange={(enabled) => updatePreciseReference(ref.id, { enabled })}
+              />
               <div className="vibe-row-sliders">
                 <PreciseReferenceTypeControl model={model} type={ref.type} showHelp
                   onChange={(type) => updatePreciseReference(ref.id, { type })} />
@@ -1327,11 +1373,11 @@ function FeatureCostCard({ label, feature, i2iOverrides, compact = false }: Feat
   const upscaleScale = useAppStore((state) => state.upscaleScale);
   const directorTool = useAppStore((state) => state.directorTool);
   const workbenchImage = useAppStore(selectWorkbenchSource);
-  const vibeCount = useAppStore((state) => state.vibeImages.length);
-  const preciseCount = useAppStore((state) => {
-    const outfitSupported = supportsNAIOutfitReference(feature === "inpaint" ? state.inpaintModel : state.params.model);
-    return state.preciseReferences.filter((ref) => outfitSupported || ref.type !== "costume").length;
-  });
+  const [vibeCount, preciseCount] = useAppStore(useShallow((state) => {
+    if (feature !== "generate" && feature !== "i2i") return [0, 0];
+    const { vibeImages, preciseReferences } = selectGenerationReferences(state);
+    return [vibeImages.length, preciseReferences.length];
+  }));
   const isGenerating = useAppStore((state) => state.isGenerating);
   const currentAnlasSpent = useAppStore((state) => state.currentAnlasSpent);
   const lastAnlasSpent = useAppStore((state) => state.lastAnlasSpent);
@@ -1661,7 +1707,7 @@ function LogSettingsSection({
       </p>
       <div className="row-actions">
         <Button onClick={choose}>
-          <IconText icon={<Icon name="folder" />}>{t("log.chooseFolder")}</IconText>
+          <IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText>
         </Button>
         <Button onClick={openFile}>
           <IconText icon="↗">{t("log.openFile")}</IconText>
@@ -1858,24 +1904,40 @@ function WorkbenchReferenceCard({ preciseSupported, vibeSupported, onOpen }: {
   onOpen: (kind: ReferencePresetKind) => void;
 }) {
   const language = useAppStore((state) => state.settings?.language);
-  const vibeCount = useAppStore((state) => state.vibeImages.length);
-  const preciseCount = useAppStore((state) => state.preciseReferences.length);
+  const vibeImages = useAppStore((state) => state.vibeImages);
+  const preciseReferences = useAppStore((state) => state.preciseReferences);
+  const updateVibeImage = useAppStore((state) => state.updateVibeImage);
+  const updatePreciseReference = useAppStore((state) => state.updatePreciseReference);
   const { prompt } = getGeneratePanelText(language);
   const headingId = useId();
+  const groups = [
+    { kind: "precise", supported: preciseSupported, label: prompt.preciseReference, icon: "◇", images: preciseReferences, update: updatePreciseReference },
+    { kind: "vibe", supported: vibeSupported, label: prompt.vibeTransfer, icon: "◒", images: vibeImages, update: updateVibeImage },
+  ] as const;
 
   return (
     <section className="workbench-reference-card" aria-labelledby={headingId}>
       <h3 id={headingId} className="prompt-group-heading">{desktopUiText(language, "prompt.groupReferences")}</h3>
-      {preciseSupported && (
-        <Button onClick={() => onOpen("precise")}>
-          <IconText icon="◇">{prompt.preciseReference}{preciseCount > 0 ? ` · ${preciseCount}` : ""}</IconText>
-        </Button>
-      )}
-      {vibeSupported && (
-        <Button onClick={() => onOpen("vibe")}>
-          <IconText icon="◒">{prompt.vibeTransfer}{vibeCount > 0 ? ` · ${vibeCount}` : ""}</IconText>
-        </Button>
-      )}
+      {groups.map(({ kind, supported, label, icon, images, update }) => supported && (
+        <div className="workbench-reference-group" key={kind}>
+          <Button onClick={() => onOpen(kind)}>
+            <IconText icon={icon}>{label}{images.length > 0 ? ` · ${images.length}` : ""}</IconText>
+          </Button>
+          {images.length > 0 && (
+            <ul className="workbench-reference-images">
+              {images.map((image, index) => (
+                <li key={image.id}>
+                  <ReferenceImagePreview
+                    image={image}
+                    label={desktopUiFormat(language, "reference.useInGeneration", { kind: label, index: index + 1 })}
+                    onEnabledChange={(enabled) => update(image.id, { enabled })}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
     </section>
   );
 }
@@ -1892,24 +1954,9 @@ function WorkbenchSettingsCard({ id, children, costQuote, showReferences = false
   const vibeSupported = showReferences && supportsNAIVibeTransfer(model);
   const hasReferences = preciseSupported || vibeSupported;
   const popoverRef = useRef<HTMLDivElement>(null);
-  const initialCloseTimer = useRef<number | undefined>(undefined);
   useEscapeToClose(popoverRef, () => popoverRef.current?.hidePopover());
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [referenceKind, setReferenceKind] = useState<ReferencePresetKind | null>(null);
-  const cancelInitialClose = useCallback(() => {
-    window.clearTimeout(initialCloseTimer.current);
-    initialCloseTimer.current = undefined;
-  }, []);
-  useLayoutEffect(() => {
-    const popover = popoverRef.current;
-    if (!popover) return;
-    if (!popover.matches(":popover-open")) popover.showPopover();
-    initialCloseTimer.current = window.setTimeout(() => {
-      initialCloseTimer.current = undefined;
-      if (popover.matches(":popover-open:not(:hover)")) popover.hidePopover();
-    }, 3000);
-    return cancelInitialClose;
-  }, [cancelInitialClose]);
 
   return (
     <>
@@ -1918,12 +1965,6 @@ function WorkbenchSettingsCard({ id, children, costQuote, showReferences = false
         id={id}
         popover="manual"
         className={clsx("workbench-settings-popover", hasReferences && "with-references")}
-        onMouseEnter={cancelInitialClose}
-        onPointerDownCapture={cancelInitialClose}
-        onClickCapture={cancelInitialClose}
-        onBeforeToggle={(event) => {
-          if (event.target === event.currentTarget && event.newState === "closed") cancelInitialClose();
-        }}
         onToggle={(event) => {
           if (event.target === event.currentTarget) setOpen(event.newState === "open");
         }}
@@ -3482,43 +3523,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                       </label>
                       <div className="row-actions">
                         <Button onClick={selectDir}>
-                          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+                          <IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText>
                         </Button>
                         <Button onClick={() => window.naiDesktop.openInExplorer(settings.outputDir)}>
                           <IconText icon="↗">{t("settings.openOutputDir")}</IconText>
-                        </Button>
-                      </div>
-                    </div>
-                    <div className="settings-span-12 settings-directory-group settings-storage-group">
-                      <PresetImageDirectorySettings settings={settings} gallery />
-                    </div>
-                    <div className="settings-span-12 settings-directory-group settings-storage-group">
-                      <PresetImageDirectorySettings settings={settings} />
-                    </div>
-                    <div className="settings-span-12 settings-directory-group settings-storage-group">
-                      <label className="field">
-                        <span>{wallpaperText(language).directory}</span>
-                        <StorageDirectoryInput settingKey="wallpaperDir" value={settings.wallpaperDir} />
-                      </label>
-                      <div className="row-actions">
-                        <Button onClick={selectWallpaperDirectory}><IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText></Button>
-                        <Button onClick={() => void window.naiDesktop.openWallpaperDir().catch(error => useAppStore.getState().setToast(String(error)))}>
-                          <IconText icon="↗">{wallpaperText(language).open}</IconText>
-                        </Button>
-                      </div>
-                      <p className="storage-directory-description">{wallpaperText(language).description}</p>
-                    </div>
-                    <div className="settings-span-12 settings-directory-group settings-storage-group">
-                      <label className="field">
-                        <span>{t("settings.galleryDownloadDir")}</span>
-                        <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />
-                      </label>
-                      <div className="row-actions">
-                        <Button onClick={selectGalleryDir}>
-                          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
-                        </Button>
-                        <Button disabled={!settings.onlineGalleryDownloadDir?.trim()} onClick={() => window.naiDesktop.openInExplorer(settings.onlineGalleryDownloadDir)}>
-                          <IconText icon="↗">{t("settings.openGalleryDownloadDir")}</IconText>
                         </Button>
                       </div>
                     </div>
@@ -3541,17 +3549,55 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
                         </small>
                       </label>
                     </div>
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
+                      <label className="field">
+                        <span>{wallpaperText(language).directory}</span>
+                        <StorageDirectoryInput settingKey="wallpaperDir" value={settings.wallpaperDir} />
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={selectWallpaperDirectory}><IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText></Button>
+                        <Button onClick={() => void window.naiDesktop.openWallpaperDir().catch(error => useAppStore.getState().setToast(String(error)))}>
+                          <IconText icon="↗">{wallpaperText(language).open}</IconText>
+                        </Button>
+                      </div>
+                      <p className="storage-directory-description">{wallpaperText(language).description}</p>
+                    </div>
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
+                      <label className="field">
+                        <span>{t("settings.galleryDownloadDir")}</span>
+                        <StorageDirectoryInput placeholder={t("settings.galleryDownloadDirFirstUse")} settingKey="onlineGalleryDownloadDir" value={settings.onlineGalleryDownloadDir ?? ""} />
+                      </label>
+                      <div className="row-actions">
+                        <Button onClick={selectGalleryDir}>
+                          <IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText>
+                        </Button>
+                        <Button disabled={!settings.onlineGalleryDownloadDir?.trim()} onClick={() => window.naiDesktop.openInExplorer(settings.onlineGalleryDownloadDir)}>
+                          <IconText icon="↗">{t("settings.openGalleryDownloadDir")}</IconText>
+                        </Button>
+                      </div>
+                    </div>
                   </SettingsSection>
-                  <SettingsSection number={2} title={t("inspiration.databaseTitle")}>
+                  <SettingsSection number={2} title={layoutText.groups.presetAssets}>
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
+                      <PresetImageDirectorySettings settings={settings} directoryKey="presetGalleryDir" />
+                    </div>
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
+                      <PresetImageDirectorySettings settings={settings} />
+                    </div>
+                    <div className="settings-span-12 settings-directory-group settings-storage-group">
+                      <PresetImageDirectorySettings settings={settings} directoryKey="referencePresetDir" />
+                    </div>
+                  </SettingsSection>
+                  <SettingsSection number={3} title={t("inspiration.databaseTitle")}>
                     <InspirationDatabaseSettings settings={settings} />
                   </SettingsSection>
-                  <SettingsSection number={3} title={t("localGallery.title")}>
+                  <SettingsSection number={4} title={t("localGallery.title")}>
                     <LocalGallerySettings settings={settings} />
                   </SettingsSection>
-                  <SettingsSection number={4} title={t("settings.imageToTextPrompts")}>
+                  <SettingsSection number={5} title={t("settings.imageToTextPrompts")}>
                     <ImageToTextPromptSettings settings={settings} />
                   </SettingsSection>
-                  <SettingsSection number={5} title={layoutText.groups.cache}>
+                  <SettingsSection number={6} title={layoutText.groups.cache}>
                     <div className="info-card settings-span-6 settings-cache-group settings-storage-group">
                       <strong>{t("settings.aitagCacheTitle")}</strong>
                       <span>{t("settings.aitagCacheDesc")}</span>

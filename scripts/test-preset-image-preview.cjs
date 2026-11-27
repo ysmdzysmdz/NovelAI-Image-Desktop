@@ -89,9 +89,9 @@ app.whenReady().then(async () => {
     const run = code => parent.webContents.executeJavaScript(code);
     const state = () => ({ bounds: parent.getBounds(), maximized: parent.isMaximized(), snapped: parent.isSnapped() });
     const getChild = () => BrowserWindow.getAllWindows().find(win => win !== parent);
-    async function open(index = 1) {
+    async function open(index = 1, previewImages = images) {
       await run(`window.previewClosed=false; window.previewError=null;
-        window.naiDesktop.openPresetImagePreview(${JSON.stringify({ images, index })}).then(()=>{window.previewClosed=true;}, error=>{window.previewError=String(error);}); true;`);
+        window.naiDesktop.openPresetImagePreview(${JSON.stringify({ images: previewImages, index })}).then(()=>{window.previewClosed=true;}, error=>{window.previewError=String(error);}); true;`);
       await until(async () => {
         const child = getChild();
         return child && child.isVisible() && await child.webContents.executeJavaScript('!!document.querySelector(".image-preview-stage img")?.naturalWidth');
@@ -230,6 +230,12 @@ app.whenReady().then(async () => {
     const invalid = await run(`window.naiDesktop.openPresetImagePreview({images:[{src:"https://example.com/image.png",alt:""}],index:0}).then(()=>false,()=>true)`);
     assert.equal(invalid, true);
     assert.equal(getChild(), undefined);
+    const referenceSrc = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    child = await open(0, [{ src: referenceSrc, alt: "Reference image" }]);
+    assert.equal(await child.webContents.executeJavaScript('document.querySelector(".image-preview-stage img").src'), referenceSrc);
+    await child.webContents.executeJavaScript('document.querySelector(".preset-image-preview-close").click();');
+    await verifyClosed();
+    console.log('PASS: uploaded raster reference image previews in the native viewer');
     child = await open(0);
     parent.destroy();
     await until(() => child.isDestroyed(), 'parent shutdown closes preview');

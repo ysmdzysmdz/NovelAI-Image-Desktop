@@ -1,3 +1,4 @@
+import { isNAIV5Model, supportsNAIPreciseReference, type PreciseReferenceType } from "../shared/types";
 import { useAppStore, buildExtras, type QueuedGenerationJob } from "./store";
 import { rollCurrentArtistString, useRandomArtistSession } from "../features/artists/random-artist-session";
 import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
@@ -73,8 +74,19 @@ export function createMcpController() {
     return normalizeGenerateParams({ ...current, ...patch, metadataReplay: undefined });
   }
 
-  async function prepareJob(job: McpJob, extras: ReturnType<typeof buildExtras>, queueVersion: number) {
+  async function loadReferences(extras: ReturnType<typeof buildExtras>, args: Record<string, unknown>) {
+    if (args.preciseReferences === undefined) return;
+    const references = [];
+    for (const ref of args.preciseReferences as { path: string; type: PreciseReferenceType; strength: number }[]) {
+      const base64 = await window.naiDesktop.readMcpReference(ref.path);
+      references.push({ base64, type: ref.type, strength: ref.strength, fidelity: 1 });
+    }
+    extras.preciseReferences = references;
+  }
+
+  async function prepareJob(job: McpJob, extras: ReturnType<typeof buildExtras>, queueVersion: number, args: Record<string, unknown>) {
     try {
+      await loadReferences(extras, args);
       const quote = await window.naiDesktop.quoteAnlas({ feature: "generate", params: job.params, extras, batchCount: job.count, refreshAccount: true });
       if (disposed || job.status === "cancelled") return;
       if (useAppStore.getState().queueVersion !== queueVersion) {
@@ -127,6 +139,13 @@ export function createMcpController() {
 
   function extrasFor(state: ReturnType<typeof useAppStore.getState>, params: GenerateParams, args: Record<string, unknown>) {
     const extras = buildExtras(state, params.model);
+    if (args.preciseReferences !== undefined) {
+      const selected = args.preciseReferences as { path: string; type: PreciseReferenceType; strength: number }[];
+      if (selected.length && !(isNAIV5Model(params.model) && supportsNAIPreciseReference(params.model))) {
+        throw new Error("Explicit precise references require V5 Full or V5 Curated.");
+      }
+
+    }
     if (args.charCaptions !== undefined) {
       extras.charCaptions = (args.charCaptions as Partial<CharCaptionItem>[]).map((caption, index) => {
         if (caption.useCoords && (caption.x === undefined || caption.y === undefined)) {
@@ -156,7 +175,10 @@ export function createMcpController() {
           isGenerateQueueRunning: state.isGenerateQueueRunning, phase: state.generationPhase,
           paused: state.queuePaused, progress: state.queueProgress, activeQueueJobId: state.activeQueueJobId,
           statusText: state.statusText, lastError: state.lastError,
-          references: { vibeCount: state.vibeImages.length, preciseCount: state.preciseReferences.length, characterCount: state.charCaptions.length },
+          references: {
+            precise: state.preciseReferences.map(({ id, type, strength, enabled }) => ({ id, type, strength, enabled: enabled !== false })),
+            vibeCount: state.vibeImages.length, preciseCount: state.preciseReferences.length, characterCount: state.charCaptions.length,
+          },
           waitingCount: state.generationQueue.length,
           queue: state.generationQueue.map(job => ({ id: job.id, label: job.label, model: job.params.model, quotePending: job.quotePending, quotedAnlas: job.quotedAnlas })),
           jobs: [...jobs.values()].slice(-50).map(job => ({
@@ -176,6 +198,7 @@ export function createMcpController() {
       case "quote_generation": {
         const params = paramsFor(args.parameters as Record<string, unknown> | undefined);
         const extras = extrasFor(state, params, args);
+        await loadReferences(extras, args);
         const quote = await window.naiDesktop.quoteAnlas({ feature: "generate", params, extras, batchCount: Number(args.count ?? 1), refreshAccount: true });
         return mcpResult({ parameters: params, charCaptions: extras.charCaptions, count: args.count ?? 1, quote });
       }
@@ -209,7 +232,7 @@ export function createMcpController() {
         jobs.set(job.id, job);
         state.applyParams(params);
         if (args.charCaptions !== undefined) state.setCharCaptions(extras.charCaptions);
-        void prepareJob(job, extras, state.queueVersion);
+        void prepareJob(job, extras, state.queueVersion, args);
         return mcpResult({ job: publicJob(job), reused: false });
       }
       case "get_job": {

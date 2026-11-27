@@ -115,7 +115,7 @@ Agent 调用示例：
 - `maxAnlas` 限制整个提交批次的**报价**。报价有可能是本地估算，因此它不是实际扣款的硬上限；返回的 `quoteSource` 标明来源。报价失败、超上限或余额不足时，MCP 不会发送该批生图请求。
 - 已发送的 NovelAI 请求可能已经扣款；取消和网络失败不能保证退款。MCP 不会对失败的付费请求自动重发。
 - 运行中的任务与桌面按钮共用取消机制：取消会停止整个当前文生图运行并清空等待队列，返回 `cancelledSharedQueue: true`。等待中的 MCP 批次可以单独取消。
-- 第一版仅提交文生图任务，沿用工作台已有参考图及分组，角色可通过 `charCaptions` 覆盖。图生图、重绘、超分、文件删除和凭据修改不在这一版工具范围内。
+- 文生图默认沿用工作台已有参考图及分组，角色可通过 `charCaptions` 覆盖。使用 V5 Full 或 V5 Curated 时，可直接向 `quote_generation` 和 `enqueue_generation` 传入相同的顶层参数，例如 `"preciseReferences": [{"path": "D:/images/character.png", "type": "character", "strength": 1.5}]`。每项指定桌面电脑上的 PNG/JPEG 绝对路径、类型和强度（0–5）。省略列表时沿用工作台参考，空数组表示本次不用精准参考。
 
 ## 本机接口
 

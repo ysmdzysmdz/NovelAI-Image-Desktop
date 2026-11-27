@@ -213,7 +213,7 @@ export function setPresetImageDir(directory: string, copyExisting: boolean) {
 
 export async function selectPresetImageDir(copyExisting = true) {
   const result = await dialog.showOpenDialog({
-    title: "选择预设图片目录",
+    title: "选择提示词预设目录",
     defaultPath: getSetting("presetImageDir"),
     properties: ["openDirectory", "createDirectory"],
   });

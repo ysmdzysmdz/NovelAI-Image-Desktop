@@ -1,7 +1,7 @@
 import { useAppStore } from "../../app/store";
 import type { StylePromptPreviewImage } from "../types";
 
-export async function openPresetImagePreview(images: StylePromptPreviewImage[], index: number) {
+export async function openPresetImagePreview(images: Pick<StylePromptPreviewImage, "fileUrl" | "name">[], index: number) {
   try {
     await window.naiDesktop.openPresetImagePreview({
       images: images.map(image => ({ src: image.fileUrl, alt: image.name })),

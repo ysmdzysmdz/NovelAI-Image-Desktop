@@ -1,13 +1,13 @@
 import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
 import { waitForInpaintExport } from "../features/inpaint/inpaint-export";
-import { isNAIMediumModel, supportsNAIOutfitReference } from "../shared/types";
+import { hasConflictingNAIReferences, isNAIMediumModel, supportsNAIOutfitReference } from "../shared/types";
 import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice } from "../features/artists/random-artist-session";
 import type { MetadataRestoreOptions } from "../features/metadata/metadata-selection";
 import {normalizeCharacterCaptions} from '../features/presets/character-presets';
 import { create } from "zustand";
 import type { AccountSummary, AnlasQuoteRequest, AnlasQuoteResult, AppLanguage, AppSettings, AugmentOptions, CharCaption, CharCaptionItem, DirectorTool, GenerateExtras, GenerateParams, GenerateResult, GenerationPreviewEvent, HistoryGroup, HistoryItem, I2IParams, ImageToImageSizeMode, ImportedParams, InpaintBrushShape, LastGenerationState, NAIInpaintModel, UpscaleScale, VibeTransferImage, PreciseReferenceImage, WorkingImage } from "../shared/types";
 import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS, DIRECTOR_TOOLS, EMOTION_OPTIONS, isNAIV5Model, maxNAICharacterPrompts, NAI_INPAINT_MODELS, normalizeGenerateParams, seedForBatch, supportsNAIPreciseReference, supportsNAIVibeTransfer } from "../shared/types";
-import { normalizeAppLanguage } from "../shared/i18n";
+import { desktopUiText, normalizeAppLanguage } from "../shared/i18n";
 import { resolvePromptRequestOptions } from "../shared/prompt-request-options";
 import { adaptiveNAIImageSize } from "../features/generation/nai-dimensions";
 import { normalizeInpaintBrushSize } from "../features/inpaint/inpaint-brush";
@@ -515,11 +515,11 @@ interface AppState {
   // Vibe Transfer / Precise Reference
   addVibeImage: (image: VibeTransferImage) => void;
   removeVibeImage: (id: string) => void;
-  updateVibeImage: (id: string, patch: Partial<Pick<VibeTransferImage, "infoExtracted" | "strength">>) => void;
+  updateVibeImage: (id: string, patch: Partial<Pick<VibeTransferImage, "infoExtracted" | "strength" | "enabled">>) => void;
   clearVibeImages: () => void;
   addPreciseReference: (image: PreciseReferenceImage) => void;
   removePreciseReference: (id: string) => void;
-  updatePreciseReference: (id: string, patch: Partial<Pick<PreciseReferenceImage, "type" | "strength" | "fidelity" | "informationExtracted">>) => void;
+  updatePreciseReference: (id: string, patch: Partial<Pick<PreciseReferenceImage, "type" | "strength" | "fidelity" | "informationExtracted" | "enabled">>) => void;
   clearPreciseReferences: () => void;
   // Character Prompt
   addCharCaption: () => void;
@@ -682,12 +682,20 @@ async function runAfterImageRefresh(
   }
 }
 
-export function buildExtras(state: AppState, model = state.params.model): GenerateExtras {
+export function selectGenerationReferences(state: AppState, model = state.params.model) {
   const outfitSupported = supportsNAIOutfitReference(model);
-  const vibeImages = supportsNAIVibeTransfer(model) ? state.vibeImages : [];
-  const preciseReferences = supportsNAIPreciseReference(model)
-    ? state.preciseReferences.filter((ref) => outfitSupported || ref.type !== "costume")
-    : [];
+  return {
+    vibeImages: supportsNAIVibeTransfer(model)
+      ? state.vibeImages.filter((image) => image.enabled !== false)
+      : [],
+    preciseReferences: supportsNAIPreciseReference(model)
+      ? state.preciseReferences.filter((ref) => ref.enabled !== false && (outfitSupported || ref.type !== "costume"))
+      : [],
+  };
+}
+
+export function buildExtras(state: AppState, model = state.params.model): GenerateExtras {
+  const { vibeImages, preciseReferences } = selectGenerationReferences(state, model);
   return {
     vibeImages: vibeImages.map(({ base64, infoExtracted, strength }) => ({
       base64,
@@ -711,6 +719,13 @@ export function buildExtras(state: AppState, model = state.params.model): Genera
     historyGroupId: state.generationGroupId,
     modelMode: state.settings?.modelMode ?? "anime",
   };
+}
+
+function rejectConflictingReferences(set: (state: Partial<AppState>) => void, state: AppState, extras: GenerateExtras): boolean {
+  if (!hasConflictingNAIReferences(state.params.model, extras)) return false;
+  const message = desktopUiText(state.settings?.language, "reference.conflict");
+  set({ statusText: message, toast: message });
+  return true;
 }
 
 // Identity of a vibe reference for encode-dedup, mirroring the main process cache
@@ -1808,6 +1823,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const params = { ...state.params };
     const extras = buildExtras(state);
+    if (rejectConflictingReferences(set, state, extras)) return;
     const runId = state.activeGenerationRunId;
     const queueVersion = state.queueVersion;
     // Vibes already covered by the active run or earlier queued jobs will only be
@@ -1984,6 +2000,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? normalizeBatchIntervalSeconds(state.batchIntervalSeconds)
       : 0;
     const initialExtras = queuedOnly ? state.generationQueue[0].extras : buildExtras(state);
+    if (!queuedOnly && rejectConflictingReferences(set, state, initialExtras)) return;
     const initialSeed = initialParams.seed;
     // Instant feedback: enter the generating state BEFORE the parallel balance
     // refresh and price quote. Without this the button looks frozen
@@ -2309,6 +2326,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ? state.i2iOriginalImage ?? workbenchImage
       : workbenchImage;
     const initialExtras = buildExtras(state);
+    if (rejectConflictingReferences(set, state, initialExtras)) return;
     const initialI2IParams = { ...state.i2iParams, strength: overrides?.strength ?? state.i2iParams.strength };
     const outputSize = overrides?.size ?? (state.i2iSizeMode === "adaptive"
       ? adaptiveNAIImageSize(sourceImage.width, sourceImage.height, state.params)

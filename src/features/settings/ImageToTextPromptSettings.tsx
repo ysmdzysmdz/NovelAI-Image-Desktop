@@ -128,7 +128,7 @@ export function ImageToTextPromptSettings({ settings }: { settings: AppSettings 
       {directoryEdit.error && <p className="image-to-text-prompt-error" role="alert">{errorMessage(directoryEdit.error)}</p>}
       <div className="row-actions">
         <Button type="button" disabled={locked} onClick={() => changeDirectory(desktop.selectImageToTextPromptDir)}>
-          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+          <IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText>
         </Button>
         <Button type="button" disabled={locked} onClick={() => run("directory", desktop.openImageToTextPromptDir)}>
           <IconText icon="↗">{text.openDirectory}</IconText>

@@ -28,11 +28,13 @@ export function registerPresetImagePreview(options: {
       throw new Error("Invalid preset image preview request");
     }
     const images = request.images.map(image => {
-      const filePath = image && typeof image.src === "string" ? localMediaUrlToPath(image.src) : null;
-      if (!filePath || !/^\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(path.extname(filePath))) {
-        throw new Error("Preset preview requires an exposed local image");
+      const src = typeof image?.src === "string" ? image.src : "";
+      const isRasterDataUrl = /^data:image\/(?:png|jpeg|webp|gif|bmp|avif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(src);
+      const filePath = isRasterDataUrl ? null : localMediaUrlToPath(src);
+      if (!isRasterDataUrl && (!filePath || !/^\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(path.extname(filePath)))) {
+        throw new Error("Preset preview requires an exposed local image or raster image data");
       }
-      return { src: image.src, alt: typeof image.alt === "string" ? image.alt.slice(0, 500) : "" };
+      return { src, alt: typeof image.alt === "string" ? image.alt.slice(0, 500) : "" };
     });
     data = { images, index: request.index, language: options.getLanguage() };
     // The parent keeps its native caption controls and Windows Snap state.

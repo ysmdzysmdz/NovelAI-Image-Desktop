@@ -1,9 +1,10 @@
-import { app} from "electron";
+import { app } from "electron";
 import { standbyDialog as dialog } from "./standby-dialog";
-import fs from "fs/promises";
+import fs, { constants } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
 import { toLocalMediaUrl } from "./local-media-protocol";
+import { canonicalDataPath } from "./update-output-protection";
 import JSZip from "jszip";
 import {
   MAX_NAI_PRECISE_REFERENCE_STRENGTH,
@@ -21,6 +22,7 @@ const LIBRARY_VERSION = 2;
 const MAX_PRESETS = 5000;
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const SUPPORTED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const GENERATED_PRESET_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const LEGACY_REFERENCE_PRESET_GROUPS = [
   "原神", "妮姬", "崩坏三", "明日方舟", "星穹铁道", "绝区零",
   "蔚蓝档案", "鸣潮", "终末地", "异环",
@@ -36,17 +38,21 @@ function migrateLegacyGroups(groups: string[], presets: Array<Pick<ReferencePres
     .filter((group) => !LEGACY_REFERENCE_PRESET_GROUPS.includes(group as typeof LEGACY_REFERENCE_PRESET_GROUPS[number]) || occupied.has(group));
 }
 
-function rootDirectory(userDataRoot = app.getPath("userData")) {
+export function defaultReferencePresetDirectory(userDataRoot = app.getPath("userData")) {
   return path.join(userDataRoot, "reference-presets");
 }
 
-function libraryPath(userDataRoot = app.getPath("userData")) {
-  return path.join(rootDirectory(userDataRoot), "library.json");
+function presetMetadataPath(presetId: string, directory: string) {
+  const safeId = cleanText(presetId, 96).replace(/[^a-zA-Z0-9_-]/g, "_");
+  return path.join(directory, `${safeId}.preset.json`);
 }
 
-function presetMetadataPath(presetId: string, userDataRoot?: string) {
-  const safeId = cleanText(presetId, 96).replace(/[^a-zA-Z0-9_-]/g, "_");
-  return path.join(rootDirectory(userDataRoot), `${safeId}.preset.json`);
+let referencePresetQueue: Promise<unknown> = Promise.resolve();
+
+export function withReferencePresetLock<T>(operation: () => Promise<T>): Promise<T> {
+  const result = referencePresetQueue.then(operation);
+  referencePresetQueue = result.catch(() => undefined);
+  return result;
 }
 
 function cleanText(value: unknown, max = 120) {
@@ -111,35 +117,51 @@ function normalizePreset(raw: Record<string, unknown>, filePath: string) {
 
 async function fileExists(filePath: string) {
   try {
-    return (await fs.stat(filePath)).isFile();
+    return (await fs.lstat(filePath)).isFile();
   } catch {
     return false;
   }
 }
 
-async function writeLibrary(library: ReferencePresetLibrary, userDataRoot?: string) {
-  const root = rootDirectory(userDataRoot);
-  await fs.mkdir(root, { recursive: true });
+function storedImagePath(raw: Record<string, unknown>, directory: string) {
+  // Older indexes store absolute paths. Resolve the filename within the active
+  // folder so a copied library always uses its own images.
+  const name = path.basename(cleanText(raw.filePath, 4096));
+  if (!SUPPORTED_EXTENSIONS.has(path.extname(name).toLowerCase())) return null;
+  return path.join(directory, name);
+}
+
+async function writeJson(file: string, json: string) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temp, json, { flag: "wx" });
+    await fs.rename(temp, file);
+  } finally {
+    await fs.rm(temp, { force: true }).catch(() => undefined);
+  }
+}
+
+async function writeLibrary(library: ReferencePresetLibrary, directory: string) {
+  await fs.mkdir(directory, { recursive: true });
   const payload = JSON.stringify({
     version: LIBRARY_VERSION,
     groups: normalizedGroups(library.groups.map((group) => cleanText(group)).filter(Boolean)),
     presets: library.presets.map(serializablePreset),
   });
-  const target = libraryPath(userDataRoot);
-  const temp = `${target}.tmp`;
-  await fs.writeFile(temp, payload, "utf8");
+  const target = path.join(directory, "library.json");
   try {
-    await fs.copyFile(target, `${target}.bak`);
+    if (await fileExists(target)) {
+      await writeJson(`${target}.bak`, await fs.readFile(target, "utf8"));
+    }
   } catch {
-    // The first write has no previous library to back up.
+    // The previous index is a best-effort backup.
   }
-  await fs.rename(temp, target);
+  await writeJson(target, payload);
   await Promise.all(
     library.presets.map((preset) =>
-      fs.writeFile(
-        presetMetadataPath(preset.id, userDataRoot),
+      writeJson(
+        presetMetadataPath(preset.id, directory),
         JSON.stringify(serializablePreset(preset)),
-        "utf8",
       ).catch(() => undefined),
     ),
   );
@@ -147,9 +169,8 @@ async function writeLibrary(library: ReferencePresetLibrary, userDataRoot?: stri
 
 async function recoverDetachedPresets(
   presets: ReferencePreset[],
-  userDataRoot?: string,
+  root: string,
 ) {
-  const root = rootDirectory(userDataRoot);
   await fs.mkdir(root, { recursive: true });
   const recovered = new Map(presets.map((preset) => [preset.id, preset]));
   const entries = await fs.readdir(root, { withFileTypes: true });
@@ -159,13 +180,8 @@ async function recoverDetachedPresets(
     try {
       const raw = JSON.parse(await fs.readFile(path.join(root, entry.name), "utf8")) as Record<string, unknown>;
       const id = cleanText(raw.id, 96);
-      const storedPath = cleanText(raw.filePath, 4096);
-      if (
-        !id ||
-        !storedPath ||
-        path.dirname(path.resolve(storedPath)) !== path.resolve(root) ||
-        !(await fileExists(storedPath))
-      ) continue;
+      const storedPath = storedImagePath(raw, root);
+      if (!id || !storedPath || !(await fileExists(storedPath))) continue;
       const normalized = normalizePreset(raw, storedPath);
       if (normalized && !recovered.has(normalized.id)) recovered.set(normalized.id, normalized);
     } catch {
@@ -174,10 +190,11 @@ async function recoverDetachedPresets(
   }
 
   let recoveredIndex = 1;
+  const recoverLegacyImages = path.relative(defaultReferencePresetDirectory(), root) === "";
   for (const entry of entries) {
     if (!entry.isFile() || !SUPPORTED_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
     const id = path.parse(entry.name).name;
-    if (recovered.has(id)) continue;
+    if (recovered.has(id) || (!recoverLegacyImages && !GENERATED_PRESET_ID.test(id))) continue;
     const filePath = path.join(root, entry.name);
     const normalized = normalizePreset(
       {
@@ -199,9 +216,9 @@ async function recoverDetachedPresets(
 }
 
 export async function listReferencePresets(
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetLibrary> {
-  const target = libraryPath(userDataRoot);
+  const target = path.join(directory, "library.json");
   try {
     const parsed = JSON.parse(await fs.readFile(target, "utf8")) as {
       version?: number;
@@ -211,13 +228,13 @@ export async function listReferencePresets(
     const presets: ReferencePreset[] = [];
     for (const raw of Array.isArray(parsed.presets) ? parsed.presets : []) {
       if (!raw || typeof raw !== "object") continue;
-      const storedPath = cleanText(raw.filePath, 4096);
+      const storedPath = storedImagePath(raw, directory);
       if (!storedPath || !(await fileExists(storedPath))) continue;
       const normalized = normalizePreset(raw, storedPath);
       if (normalized) presets.push(normalized);
       if (presets.length >= MAX_PRESETS) break;
     }
-    const recoveredPresets = await recoverDetachedPresets(presets, userDataRoot);
+    const recoveredPresets = await recoverDetachedPresets(presets, directory);
     const library = {
       groups: Number(parsed.version ?? 1) < LIBRARY_VERSION
         ? migrateLegacyGroups((parsed.groups ?? []).map((value) => cleanText(value)).filter(Boolean), recoveredPresets)
@@ -225,29 +242,95 @@ export async function listReferencePresets(
       presets: recoveredPresets,
     };
     if ((parsed.presets?.length ?? 0) !== recoveredPresets.length || Number(parsed.version ?? 1) < LIBRARY_VERSION) {
-      await writeLibrary(library, userDataRoot);
+      await writeLibrary(library, directory);
     }
     return library;
   } catch {
-    const presets = await recoverDetachedPresets([], userDataRoot);
+    const presets = await recoverDetachedPresets([], directory);
     const library = {
       groups: normalizedGroups(presets.map((preset) => preset.group).filter(Boolean)),
       presets,
     };
-    if (presets.length) await writeLibrary(library, userDataRoot);
+    if (presets.length) await writeLibrary(library, directory);
     return library;
   }
 }
 
 /** Used only after the backup importer has committed a complete safety archive. */
-export async function resetReferencePresets(groups: string[], userDataRoot?: string) {
-  await fs.rm(rootDirectory(userDataRoot), { recursive: true, force: true });
-  await writeLibrary({ groups, presets: [] }, userDataRoot);
+export async function resetReferencePresets(groups: string[], directory = defaultReferencePresetDirectory()) {
+  const library = await listReferencePresets(directory);
+  for (const preset of library.presets) {
+    await fs.rm(preset.filePath, { force: true });
+    await fs.rm(presetMetadataPath(preset.id, directory), { force: true });
+  }
+  await writeLibrary({ groups, presets: [] }, directory);
+}
+
+export async function relocateReferencePresets(source: string, target: string, copyExisting: boolean) {
+  const from = canonicalDataPath(source);
+  const to = canonicalDataPath(target);
+  if (path.relative(from, to) === "") return;
+  const within = (parent: string, child: string) => {
+    const relative = path.relative(parent, child);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
+  if (within(from, to) || within(to, from)) {
+    throw new Error("参考预设目录不能与当前目录互相包含，请选择独立的文件夹。");
+  }
+
+  await fs.mkdir(target, { recursive: true });
+  const probe = path.join(target, `.write-test-${randomUUID()}`);
+  await fs.writeFile(probe, "", { flag: "wx" });
+  await fs.unlink(probe);
+
+  const index = path.join(target, "library.json");
+  try {
+    const stat = await fs.lstat(index);
+    const data = stat.isFile() ? JSON.parse(await fs.readFile(index, "utf8")) : null;
+    if (!data || !Array.isArray(data.presets) || !Array.isArray(data.groups)) throw new Error();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw new Error("目标目录的 library.json 不是可用的参考预设索引，请选择其他文件夹。");
+    }
+  }
+  if (!copyExisting) return;
+
+  const original = await listReferencePresets(source);
+  const destination = await listReferencePresets(target);
+  const merged = new Map(destination.presets.map(preset => [preset.id, preset]));
+  const copied: string[] = [];
+  try {
+    for (const preset of original.presets) {
+      const filePath = path.join(target, path.basename(preset.filePath));
+      const existing = merged.get(preset.id);
+      if (existing && path.relative(existing.filePath, filePath) !== "") {
+        throw new Error(`目标目录包含同 ID 的其他参考预设：${preset.name}`);
+      }
+      try {
+        await fs.copyFile(preset.filePath, filePath, constants.COPYFILE_EXCL);
+        copied.push(filePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if (!await fileExists(filePath) || !(await fs.readFile(filePath)).equals(await fs.readFile(preset.filePath))) {
+          throw new Error(`目标目录有不同内容的同名文件：${path.basename(filePath)}`);
+        }
+      }
+      merged.set(preset.id, publicPreset({ ...serializablePreset(preset), filePath }));
+    }
+    if (merged.size > MAX_PRESETS) throw new Error("合并后的参考预设数量超过上限。");
+    await writeLibrary({
+      groups: normalizedGroups([...destination.groups, ...original.groups]),
+      presets: [...merged.values()],
+    }, target);
+  } catch (error) {
+    await Promise.all(copied.map(file => fs.rm(file, { force: true }).catch(() => undefined)));
+    throw error;
+  }
 }
 
 export async function saveReferencePreset(
   request: ReferencePresetSaveRequest,
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
   const name = cleanText(request.name);
   if (!name) return { ok: false, message: "请输入预设名称。" };
@@ -261,14 +344,12 @@ export async function saveReferencePreset(
   if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) {
     return { ok: false, message: "参考图片为空或超过 50 MB。" };
   }
-  const library = await listReferencePresets(userDataRoot);
+  const library = await listReferencePresets(directory);
   if (library.presets.length >= MAX_PRESETS) {
     return { ok: false, message: "预设数量已达到上限。" };
   }
   const id = randomUUID();
-  const root = rootDirectory(userDataRoot);
-  await fs.mkdir(root, { recursive: true });
-  const filePath = path.join(root, `${id}${cleanExtension(request.extension)}`);
+  const filePath = path.join(directory, `${id}${cleanExtension(request.extension)}`);
   await fs.writeFile(filePath, bytes, { flag: "wx" });
   const preset = normalizePreset(
     {
@@ -289,7 +370,7 @@ export async function saveReferencePreset(
     : library.groups;
   const next = { groups, presets: [...library.presets, preset] };
   try {
-    await writeLibrary(next, userDataRoot);
+    await writeLibrary(next, directory);
   } catch {
     await fs.rm(filePath, { force: true });
     return { ok: false, message: "预设保存失败，未创建分组。" };
@@ -299,9 +380,9 @@ export async function saveReferencePreset(
 
 export async function readReferencePreset(
   presetId: string,
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
-  const library = await listReferencePresets(userDataRoot);
+  const library = await listReferencePresets(directory);
   const preset = library.presets.find((item) => item.id === presetId);
   if (!preset) return { ok: false, message: "找不到该参考图预设。" };
   try {
@@ -317,42 +398,40 @@ export async function readReferencePreset(
 
 export async function deleteReferencePreset(
   presetId: string,
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
-  const library = await listReferencePresets(userDataRoot);
+  const library = await listReferencePresets(directory);
   const preset = library.presets.find((item) => item.id === presetId);
   if (!preset) return { ok: true, library };
-  const root = path.resolve(rootDirectory(userDataRoot));
-  const candidate = path.resolve(preset.filePath);
-  if (path.dirname(candidate) === root) await fs.rm(candidate, { force: true });
-  await fs.rm(presetMetadataPath(preset.id, userDataRoot), { force: true });
+  await fs.rm(preset.filePath, { force: true });
+  await fs.rm(presetMetadataPath(preset.id, directory), { force: true });
   const next = {
     groups: library.groups,
     presets: library.presets.filter((item) => item.id !== presetId),
   };
-  await writeLibrary(next, userDataRoot);
+  await writeLibrary(next, directory);
   return { ok: true, library: next };
 }
 
 export async function createReferencePresetGroup(
   value: string,
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
   const name = cleanText(value);
   if (!name) return { ok: false, message: "请输入分组名称。" };
-  const library = await listReferencePresets(userDataRoot);
+  const library = await listReferencePresets(directory);
   const next = { ...library, groups: [...new Set([...library.groups, name])] };
-  await writeLibrary(next, userDataRoot);
+  await writeLibrary(next, directory);
   return { ok: true, library: next };
 }
 
 export async function deleteReferencePresetGroup(
   value: string,
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
   const name = cleanText(value);
   if (!name) return { ok: false, message: "请选择要删除的分组。" };
-  const library = await listReferencePresets(userDataRoot);
+  const library = await listReferencePresets(directory);
   if (!library.groups.includes(name)) return { ok: true, library };
   const next = {
     groups: library.groups.filter((group) => group !== name),
@@ -360,16 +439,16 @@ export async function deleteReferencePresetGroup(
       preset.group === name ? { ...preset, group: "" } : preset,
     ),
   };
-  await writeLibrary(next, userDataRoot);
+  await writeLibrary(next, directory);
   return { ok: true, library: next };
 }
 
 export async function moveReferencePresetToGroup(
   presetId: string,
   value: string,
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
-  const library = await listReferencePresets(userDataRoot);
+  const library = await listReferencePresets(directory);
   const preset = library.presets.find((item) => item.id === presetId);
   if (!preset) return { ok: false, message: "找不到该参考图预设。" };
   const group = cleanText(value);
@@ -381,7 +460,7 @@ export async function moveReferencePresetToGroup(
       item.id === presetId ? { ...item, group } : item,
     ),
   };
-  await writeLibrary(next, userDataRoot);
+  await writeLibrary(next, directory);
   return {
     ok: true,
     preset: next.presets.find((item) => item.id === presetId),
@@ -391,9 +470,9 @@ export async function moveReferencePresetToGroup(
 
 export async function exportReferencePresets(
   request: ReferencePresetExportRequest = {},
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
-  const library = await listReferencePresets(userDataRoot);
+  const library = await listReferencePresets(directory);
   const presets = request.presetId
     ? library.presets.filter((item) => item.id === request.presetId)
     : request.group !== undefined
@@ -437,7 +516,7 @@ export async function exportReferencePresets(
 }
 
 export async function importReferencePresets(
-  userDataRoot?: string,
+  directory = defaultReferencePresetDirectory(),
 ): Promise<ReferencePresetOperationResult> {
   const result = await dialog.showOpenDialog({
     title: "导入参考图预设",
@@ -458,7 +537,7 @@ export async function importReferencePresets(
     if (manifest.format !== FORMAT || Number(manifest.version) !== ARCHIVE_VERSION) {
       throw new Error("Unsupported format");
     }
-    const library = await listReferencePresets(userDataRoot);
+    const library = await listReferencePresets(directory);
     const imported: ReferencePreset[] = [];
     for (const raw of (manifest.presets ?? []).slice(0, MAX_PRESETS - library.presets.length)) {
       const asset = cleanText(raw.asset, 512).replace(/\\/g, "/");
@@ -468,9 +547,7 @@ export async function importReferencePresets(
       const bytes = await entry.async("nodebuffer");
       if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) continue;
       const id = randomUUID();
-      const root = rootDirectory(userDataRoot);
-      await fs.mkdir(root, { recursive: true });
-      const filePath = path.join(root, `${id}${cleanExtension(path.extname(asset))}`);
+      const filePath = path.join(directory, `${id}${cleanExtension(path.extname(asset))}`);
       await fs.writeFile(filePath, bytes, { flag: "wx" });
       const preset = normalizePreset({ ...raw, id }, filePath);
       if (preset) imported.push(preset);
@@ -482,7 +559,7 @@ export async function importReferencePresets(
       ...imported.map((preset) => preset.group).filter(Boolean),
     ])];
     const next = { groups, presets: [...library.presets, ...imported] };
-    await writeLibrary(next, userDataRoot);
+    await writeLibrary(next, directory);
     return { ok: true, count: imported.length, library: next };
   } catch {
     return { ok: false, message: "预设文件无效或已损坏，导入失败。" };

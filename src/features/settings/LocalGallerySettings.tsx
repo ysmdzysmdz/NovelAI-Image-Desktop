@@ -139,7 +139,7 @@ export function LocalGallerySettings({ settings }: { settings: AppSettings }) {
       {directoryEdit.error && <p className="settings-field-error" role="alert">{errorMessage(directoryEdit.error)}</p>}
       <div className="row-actions">
         <Button type="button" disabled={disabled} onClick={() => changeDirectory(desktop.selectLocalGalleryDir)}>
-          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+          <IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText>
         </Button>
         <Button type="button" disabled={disabled} onClick={() => run(desktop.openLocalGalleryDir)}>
           <IconText icon="↗">{t("localGallery.openFolder")}</IconText>

@@ -218,19 +218,34 @@ if (!process.versions.electron) {
       await run('document.querySelector(".settings-toggle-grid input").click()');
       await waitFor('window.settingsTest.store.getState().settings.persistGenerateParams===false');
       await selectTab('storage');
+      if (!await run(`(() => {
+        const options = document.querySelector('.settings-image-options');
+        return options.previousElementSibling.textContent.includes('输出目录')
+          && options.nextElementSibling.textContent.includes('壁纸目录')
+          && options.textContent.includes('保存输出图片元数据')
+          && options.textContent.includes('图片命名模板');
+      })()`)) {
+        throw Error('Output image options must sit between the output and wallpaper directories');
+      }
+      if (await run(`[...document.querySelectorAll('#settings-panel .settings-directory-group .row-actions button, #settings-panel .settings-log-group button')]
+        .filter(button => button.textContent.trim() === '修改目录').length`) !== 10) {
+        throw Error('Storage directory buttons must all use the same label');
+      }
       await run('document.querySelector(".settings-directory-group .row-actions button").click()');
       await waitFor('document.querySelector(".settings-directory-group input").value==="D:\\\\Chosen\\\\Output"');
-      const inspirationSection = '#settings-panel .settings-grid-section:nth-child(2)';
+      const presetAssetsSection = '#settings-panel .settings-grid-section:nth-child(2)';
+      const inspirationSection = '#settings-panel .settings-grid-section:nth-child(3)';
       const inspirationDirectory = inspirationSection + ' .settings-directory-group:nth-child(2)';
-      const gallerySection = '#settings-panel .settings-grid-section:nth-child(3)';
-      const promptSection = '#settings-panel .settings-grid-section:nth-child(4)';
+      const gallerySection = '#settings-panel .settings-grid-section:nth-child(4)';
+      const promptSection = '#settings-panel .settings-grid-section:nth-child(5)';
       const promptButton = (label, scope = promptSection) => run(`[...document.querySelectorAll(${JSON.stringify(scope + ' button')})]
         .find(button=>button.textContent.trim()===${JSON.stringify(label)}).click()`);
-      if (!await run(`document.querySelector('${inspirationSection} .settings-grid-section-heading').textContent.includes('02灵感胶囊数据库')
-        && document.querySelector('${gallerySection} .settings-grid-section-heading').textContent.includes('03本地肖像、姿势、服饰数据库')
-        && document.querySelector('${promptSection} .settings-grid-section-heading').textContent.includes('04图片转文本提示词')
-        && document.querySelector('${promptSection} + section .settings-grid-section-heading').textContent.includes('05缓存与日志')`)) {
-        throw Error('Wrong database, gallery, prompt and cache section order');
+      if (!await run(`document.querySelector('${presetAssetsSection} .settings-grid-section-heading').textContent.includes('02预设资产')
+        && document.querySelector('${inspirationSection} .settings-grid-section-heading').textContent.includes('03灵感胶囊数据库')
+        && document.querySelector('${gallerySection} .settings-grid-section-heading').textContent.includes('04本地肖像、姿势、服饰数据库')
+        && document.querySelector('${promptSection} .settings-grid-section-heading').textContent.includes('05图片转文本提示词')
+        && document.querySelector('${promptSection} + section .settings-grid-section-heading').textContent.includes('06缓存与日志')`)) {
+        throw Error('Wrong preset assets, database, gallery, prompt or cache section order');
       }
       await run(`document.querySelectorAll('${gallerySection} .settings-directory-group')[1].querySelector('button').click()`);
       await waitFor(`document.querySelectorAll('${gallerySection} input')[1].value===${JSON.stringify(chosenGalleryDir)}`);

@@ -107,8 +107,11 @@ it("overwrites preset metadata, groups and previews while preserving unselected 
   const references = await import("./reference-presets");
   const previews = await import("./style-preset-images");
   const imageBytes = Buffer.from("incoming reference image");
-  await references.saveReferencePreset({ name: "Reference", group: "Incoming", kind: "vibe", base64: imageBytes.toString("base64"), strength: 0.4 }, env.root);
-  await references.createReferencePresetGroup("Empty incoming group", env.root);
+  const source = path.join(env.root, "source-references");
+  const target = path.join(env.root, "target-references");
+  await store.setReferencePresetDir(source, false);
+  await references.saveReferencePreset({ name: "Reference", group: "Incoming", kind: "vibe", base64: imageBytes.toString("base64"), strength: 0.4 }, source);
+  await references.createReferencePresetGroup("Empty incoming group", source);
   const incomingPreview = path.join(env.root, "incoming.png");
   fs.writeFileSync(incomingPreview, "incoming preview");
   const positive = { id: "scene", name: "Scene", prompt: "incoming prompt", negativePrompt: "blur", stylePrompt: "", createdAt: new Date(0).toISOString(), previewImages: [{ id: "incoming", name: "Incoming", filePath: incomingPreview, fileUrl: "", createdAt: new Date(0).toISOString() }] };
@@ -117,8 +120,10 @@ it("overwrites preset metadata, groups and previews while preserving unselected 
   const incoming = await backup.exportDataBackup({ destination: "internal", categories: ["referencePresets", "promptPresets"] });
   expect(incoming.ok, incoming.message).toBe(true);
   // Same content with different metadata must not keep the old reference.
-  await references.resetReferencePresets(["Old group"], env.root);
-  await references.saveReferencePreset({ name: "Old reference", group: "Old group", kind: "precise", base64: imageBytes.toString("base64"), strength: 0.9 }, env.root);
+  await store.setReferencePresetDir(target, false);
+  const personal = path.join(target, "personal.png");
+  fs.writeFileSync(personal, "personal image");
+  await references.saveReferencePreset({ name: "Old reference", group: "Old group", kind: "precise", base64: imageBytes.toString("base64"), strength: 0.9 }, target);
   // Use the actual storage namespace rather than relying on its prefix.
   const { positivePromptPresetStorageId } = await import("../../src/features/presets/positive-prompt-presets");
   const previewDirectory = previews.stylePromptPreviewDirectory(positivePromptPresetStorageId("scene"), env.root);
@@ -132,11 +137,14 @@ it("overwrites preset metadata, groups and previews while preserving unselected 
   expect(result.ok, result.message).toBe(true);
   expect(result.renamed).toBe(0);
   expect(result.message).toContain("覆盖导入完成");
-  const library = await references.listReferencePresets(env.root);
+  const library = await references.listReferencePresets(target);
   expect(library.groups).toEqual(["Incoming", "Empty incoming group"]);
   expect(library.presets).toHaveLength(1);
   expect(library.presets[0]).toMatchObject({ name: "Reference", group: "Incoming", kind: "vibe", strength: 0.4 });
+  expect(path.dirname(library.presets[0].filePath)).toBe(target);
+  expect(fs.readFileSync(personal, "utf8")).toBe("personal image");
   const settings = store.getSettings();
+  expect(settings.referencePresetDir).toBe(target);
   expect(settings.stylePromptPresetGroups).toEqual(["Default", "Incoming"]);
   expect(settings.positivePromptPresets).toHaveLength(1);
   expect(settings.positivePromptPresets[0]).toMatchObject({ id: "scene", name: "Scene", prompt: "incoming prompt" });
@@ -161,11 +169,11 @@ it("uses empty selected categories from the backup to clear old presets and cred
   next.account = { tierName: "Current", anlasBalance: 100 };
   store.writeStore(next);
   store.setSetting("positivePromptPresets", [{ id: "old", name: "Old", prompt: "old", createdAt: new Date(0).toISOString() }]);
-  await references.saveReferencePreset({ name: "Old", group: "Old", base64: Buffer.from("old image").toString("base64") }, env.root);
+  await references.saveReferencePreset({ name: "Old", group: "Old", base64: Buffer.from("old image").toString("base64") });
   const result = await backup.importDataBackup({ path: incoming.path!, categories: ["referencePresets", "promptPresets", "apiCredentials", "workspaceData"], mode: "overwrite", confirmConfigurationOverwrite: true });
   expect(result.ok, result.message).toBe(true);
   expect(store.getSettings().positivePromptPresets).toEqual([]);
-  expect((await references.listReferencePresets(env.root))).toEqual({ groups: [], presets: [] });
+  expect((await references.listReferencePresets())).toEqual({ groups: [], presets: [] });
   expect(store.readStore().token).toBe("");
   expect(store.readStore().account).toBeUndefined();
   expect(result.workspaceData).toEqual({});
@@ -174,12 +182,12 @@ it("uses empty selected categories from the backup to clear old presets and cred
 it("refuses missing categories and corrupt assets before removing old preset files", async () => {
   const backup = await import("./data-backup");
   const references = await import("./reference-presets");
-  await references.saveReferencePreset({ name: "Keep", base64: Buffer.from("keep image").toString("base64") }, env.root);
+  await references.saveReferencePreset({ name: "Keep", base64: Buffer.from("keep image").toString("base64") });
   const incoming = await backup.exportDataBackup({ destination: "internal", categories: ["referencePresets"] });
-  const before = await references.listReferencePresets(env.root);
+  const before = await references.listReferencePresets();
   const missing = await backup.importDataBackup({ path: incoming.path!, categories: ["referencePresets", "promptPresets"], mode: "overwrite", confirmConfigurationOverwrite: false });
   expect(missing.ok).toBe(false);
-  expect(await references.listReferencePresets(env.root)).toEqual(before);
+  expect(await references.listReferencePresets()).toEqual(before);
   const zip = await JSZip.loadAsync(fs.readFileSync(incoming.path!));
   const payload = JSON.parse(await zip.file("data/reference-presets.json")!.async("string"));
   zip.file(payload.presets[0].asset.asset, "corrupted");
@@ -187,7 +195,7 @@ it("refuses missing categories and corrupt assets before removing old preset fil
   fs.writeFileSync(corruptPath, await zip.generateAsync({ type: "nodebuffer" }));
   const corrupt = await backup.importDataBackup({ path: corruptPath, categories: ["referencePresets"], mode: "overwrite", confirmConfigurationOverwrite: false });
   expect(corrupt.ok).toBe(false);
-  expect(await references.listReferencePresets(env.root)).toEqual(before);
+  expect(await references.listReferencePresets()).toEqual(before);
   expect(fs.readFileSync(before.presets[0].filePath, "utf8")).toBe("keep image");
 });
 

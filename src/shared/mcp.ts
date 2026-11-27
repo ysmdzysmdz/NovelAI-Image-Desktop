@@ -1,3 +1,4 @@
+import { NAI_PRECISE_REFERENCE_CAPTIONS, MAX_NAI_PRECISE_REFERENCE_STRENGTH } from "./types";
 import { MAX_NAI_CHARACTER_PROMPTS, MAX_NAI_SEED, NAI_MODELS, NAI_SAMPLERS, type GenerateParams, type CharCaptionItem } from "./types";
 
 type Schema = {
@@ -45,6 +46,11 @@ const characterCaptions: Schema = {
 };
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const preciseReferences: Schema = {
+  type: "array",
+  description: "仅 V5 Full / V5 Curated 可指定精准参考。逐张提供桌面电脑上的 PNG/JPEG 绝对路径 path、类型 type 和强度 strength。省略沿用桌面设置,[] 表示本次不用精准参考。",
+  items: object({ path: { ...text(32767), minLength: 1 }, type: choice(NAI_PRECISE_REFERENCE_CAPTIONS), strength: number(0, MAX_NAI_PRECISE_REFERENCE_STRENGTH) }, ["path", "type", "strength"]),
+};
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 export const MCP_PROMPT_GUIDE_FILES = {
@@ -77,13 +83,13 @@ export const MCP_TOOLS = [
   },
   {
     name: "quote_generation", description: "使用当前参考图和可选的参数覆盖,对文生图批次报价.仅计算费用,报价可能是预估值,实际费用以扣费为准.", inputSchema: object({
-      parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1,
+      parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, preciseReferences, count: integer(1,
         20)
     }), annotations: readOnly
   },
   {
-    name: "enqueue_generation", description: "向桌面共享队列提交 1–20 张文生图任务,立即返回任务 ID,报价在后台进行.requestId 必填,用于去重.超时或重连后请使用相同的 requestId 和参数.失败后不得自动换用新 ID 重新提交.maxAnlas 只限制提交前的报价,实际扣费可能不同.付费生图请求仅发送一次.", inputSchema: object({
-      requestId: identifier, parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, count: integer(1,
+    name: "enqueue_generation", description: "向桌面共享队列提交 1-20 张文生图任务,立即返回任务 ID,报价在后台进行.requestId 必填,用于去重.超时或重连后请使用相同的 requestId 和参数.失败后不得自动换用新 ID 重新提交.maxAnlas 只限制提交前的报价,实际扣费可能不同.付费生图请求仅发送一次.", inputSchema: object({
+      requestId: identifier, parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, preciseReferences, count: integer(1,
         20), maxAnlas: number(0,
           100_000)
     },
@@ -96,7 +102,7 @@ export const MCP_TOOLS = [
     description: "查询生图任务的状态/报价/成功/失败/取消的图片数量,以及已生成图片的 ID(outputIds).省略 timeoutMs 或设为 0 时立即返回当前状态.指定等待时间后,整批任务进入最终状态(completed/partial/failed 或 cancelled)时立即返回最终结果.等待超时则返回当前进度,后台任务继续运行,可用同一个 jobId 再次查询或等待.任务记录保留到桌面应用关闭或窗口重新加载.",
     inputSchema: object({
       jobId: { ...identifier, description: "enqueue_generation 返回的生图任务 ID." },
-      timeoutMs: { ...integer(0, 25_000), description: "本次最多等待的毫秒数,取值 0–25000.省略或设为 0 时立即查询." },
+      timeoutMs: { ...integer(0, 25_000), description: "本次最多等待的毫秒数,取值 0-25000.省略或设为 0 时立即查询." },
     }, ["jobId"]),
     annotations: readOnly,
   },

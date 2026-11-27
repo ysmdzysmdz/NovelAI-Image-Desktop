@@ -134,7 +134,6 @@ describe("main generation queue", () => {
 
   it.each([
     ["nai-diffusion-5-full", ["costume", "character"], 0],
-    ["nai-diffusion-4-5-full", ["character"], 1],
     ["nai-diffusion-4-full", [], 1],
   ] as const)("uses supported references in text-to-image for %s", async (model, types, vibeCount) => {
     const generate = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
@@ -164,6 +163,70 @@ describe("main generation queue", () => {
     expect(quoteAnlas).toHaveBeenCalledWith(expect.objectContaining({ feature: "generate", extras }));
     expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model }), extras, expect.any(String));
     expect(useAppStore.getState().workbenchImage).toBeNull();
+  });
+
+  it.each([
+    ["generate", "generate", "vibe"],
+    ["i2i", "generateI2I", "precise"],
+    ["enhance", "generateI2I", "vibe"],
+    ["generate", "enqueueGeneration", "precise"],
+  ] as const)("rejects conflicting references before %s runs %s and skips disabled images on retry", async (activeTab, action, disableKind) => {
+    const generating = action === "enqueueGeneration";
+    const generate = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
+    const generateI2I = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
+    const quoteAnlas = vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 });
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas, generate, generateI2I,
+    } });
+    useAppStore.setState((state) => ({
+      activeTab,
+      account: { hasToken: true, anlasBalance: 100 },
+      params: { ...state.params, model: "nai-diffusion-4-5-full", positivePrompt: "city" },
+      workbenchImage: { width: 832, height: 1216, filePath: "source.png", fileUrl: "local-media://source.png" },
+      preciseReferences: [{ id: "precise", previewUrl: "", base64: "precise", type: "character", strength: 1, fidelity: 1 }],
+      vibeImages: [
+        { id: "vibe", previewUrl: "", base64: "vibe", infoExtracted: 1, strength: 1 },
+        { id: "vibe-off", previewUrl: "", base64: "vibe-off", infoExtracted: 1, strength: 1, enabled: false },
+      ],
+      isGenerating: generating,
+      isGenerateQueueRunning: generating,
+    }));
+
+    await useAppStore.getState()[action]();
+
+    expect(useAppStore.getState()).toMatchObject({
+      toast: expect.stringContaining("精准参考和氛围迁移不能同时"),
+      isGenerating: generating,
+      generationQueue: [],
+      preciseReferences: [expect.objectContaining({ id: "precise" })],
+      vibeImages: [expect.objectContaining({ id: "vibe" }), expect.objectContaining({ id: "vibe-off", enabled: false })],
+    });
+    expect(quoteAnlas).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(generateI2I).not.toHaveBeenCalled();
+
+    if (disableKind === "vibe") {
+      useAppStore.getState().updateVibeImage("vibe", { enabled: false });
+    } else {
+      useAppStore.getState().updatePreciseReference("precise", { enabled: false });
+    }
+    await useAppStore.getState()[action]();
+
+    const enabledExtras = expect.objectContaining({
+      vibeImages: disableKind === "vibe" ? [] : [{ base64: "vibe", infoExtracted: 1, strength: 1 }],
+      preciseReferences: disableKind === "precise" ? [] : [expect.objectContaining({ base64: "precise" })],
+    });
+    expect(quoteAnlas).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ extras: enabledExtras }));
+    expect(useAppStore.getState().vibeImages).toHaveLength(2);
+    expect(useAppStore.getState().preciseReferences).toHaveLength(1);
+    if (generating) {
+      expect(useAppStore.getState().generationQueue).toEqual([expect.objectContaining({ extras: enabledExtras })]);
+    } else if (action === "generate") {
+      expect(generate).toHaveBeenCalledExactlyOnceWith(expect.anything(), enabledExtras, expect.any(String));
+    } else {
+      expect(generateI2I).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), enabledExtras, "source.png");
+    }
   });
 
   it("requires an img2img base even with Precise Reference and Vibe Transfer loaded", async () => {

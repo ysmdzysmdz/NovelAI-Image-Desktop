@@ -191,6 +191,7 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     ipcRenderer.invoke("nai:suggestTags", prompt),
   readClipboardImageFiles: () => ipcRenderer.invoke("imageInput:readClipboard"),
   savePastedImageFiles: (images: Array<{name:string;bytes:Uint8Array}>) => ipcRenderer.invoke("imageInput:save", images),
+  readMcpReference: (filePath: string) => ipcRenderer.invoke("mcp:readReference", filePath),
   loadImage: () => ipcRenderer.invoke("nai:loadImage"),
   loadImageFromPath: (filePath: string) =>
     ipcRenderer.invoke("nai:loadImageFromPath", filePath),
@@ -238,6 +239,10 @@ contextBridge.exposeInMainWorld("naiDesktop", {
   resetPresetImageDir: (copyExisting?: boolean) => ipcRenderer.invoke("stylePreset:resetDir", copyExisting),
   setPresetImageDir: (directory: string, copyExisting: boolean) => ipcRenderer.invoke("stylePreset:setDir", directory, copyExisting),
   openPresetImageDir: () => ipcRenderer.invoke("stylePreset:openDir"),
+  selectReferencePresetDir: (copyExisting: boolean) => ipcRenderer.invoke("referencePreset:selectDir", copyExisting),
+  resetReferencePresetDir: (copyExisting: boolean) => ipcRenderer.invoke("referencePreset:resetDir", copyExisting),
+  setReferencePresetDir: (directory: string, copyExisting: boolean) => ipcRenderer.invoke("referencePreset:setDir", directory, copyExisting),
+  openReferencePresetDir: () => ipcRenderer.invoke("referencePreset:openDir"),
   readPresetGallery: (presetId: string) => ipcRenderer.invoke("presetGallery:read", presetId),
   savePresetGalleryLink: (presetId: string, link: string, automatic?: boolean) => ipcRenderer.invoke("presetGallery:link", presetId, link, automatic),
   addPresetGalleryRow: (presetId: string) => ipcRenderer.invoke("presetGallery:addRow", presetId),

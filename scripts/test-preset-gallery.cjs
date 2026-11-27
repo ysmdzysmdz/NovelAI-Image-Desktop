@@ -35,7 +35,7 @@ if (!process.versions.electron) {
           const addImages=row=>flushSync(()=>[...cards()[row].querySelectorAll('button')].find(b=>b.textContent.trim()==='添加图片').click());
           const openImageMenu=()=>flushSync(()=>cards()[0].querySelector('.positive-preset-large-preview').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:innerWidth-2,clientY:innerHeight-2})));
           const imageAction=async name=>{const button=[...document.querySelectorAll('.output-image-menu button')].find(button=>button.textContent===name);check(button,'Missing image action: '+name);flushSync(()=>button.click());await wait();};
-          function Settings(){const settings=useAppStore(s=>s.settings);return React.createElement('div',{className:'settings-form',style:{padding:24,maxWidth:1000}},React.createElement(PresetImageDirectorySettings,{settings,gallery:true}));}
+          function Settings(){const settings=useAppStore(s=>s.settings);return React.createElement('div',{className:'settings-form',style:{padding:24,maxWidth:1000}},React.createElement(PresetImageDirectorySettings,{settings,directoryKey:'presetGalleryDir'}));}
           window.ready=(async()=>{
             await useAppStore.getState().refreshSettings();
             useAppStore.setState({params:{...DEFAULT_PARAMS,stylePrompt:'artist:current'}});
@@ -212,7 +212,7 @@ if (!process.versions.electron) {
           window.testDirectory=async(target)=>{
             flushSync(()=>root.render(React.createElement(Settings)));await wait();
             const original=useAppStore.getState().settings.presetGalleryDir;
-            [...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('浏览')).click();await until(()=>document.querySelector('.preset-directory-choice-dialog'),'directory choice');
+            click('修改目录');await until(()=>document.querySelector('.preset-directory-choice-dialog'),'directory choice');
             document.querySelector('[data-result=confirm]').click();await until(()=>useAppStore.getState().settings.presetGalleryDir===target,'copied directory');
             await until(()=>!document.querySelector('input').disabled,'directory ready');
             check(document.querySelector('input').value===target,'Input did not update');

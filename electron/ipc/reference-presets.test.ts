@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createReferencePresetGroup,
   deleteReferencePresetGroup,
@@ -9,8 +9,11 @@ import {
   listReferencePresets,
   moveReferencePresetToGroup,
   readReferencePreset,
+  relocateReferencePresets,
   saveReferencePreset,
 } from "./reference-presets";
+
+vi.mock("electron", () => ({ app: { getPath: () => os.tmpdir() } }));
 
 const roots: string[] = [];
 
@@ -35,7 +38,7 @@ describe("reference preset persistence", () => {
 
   it("prunes legacy empty game groups but preserves occupied and custom groups", async () => {
     const root = temporaryRoot();
-    const presetRoot = path.join(root, "reference-presets");
+    const presetRoot = root;
     const imagePath = path.join(presetRoot, "occupied.png");
     fs.mkdirSync(presetRoot, { recursive: true });
     fs.writeFileSync(imagePath, "image");
@@ -172,9 +175,10 @@ describe("reference preset persistence", () => {
 
   it("recovers detached local images when the library index was overwritten", async () => {
     const root = temporaryRoot();
-    const presetRoot = path.join(root, "reference-presets");
+    const presetRoot = root;
     fs.mkdirSync(presetRoot, { recursive: true });
-    fs.writeFileSync(path.join(presetRoot, "detached.png"), "image");
+    const id = "2ed60dc1-5828-4c96-b15f-d94ca7021833";
+    fs.writeFileSync(path.join(presetRoot, `${id}.png`), "image");
     fs.writeFileSync(
       path.join(presetRoot, "library.json"),
       JSON.stringify({ version: 2, groups: [], presets: [] }),
@@ -183,7 +187,7 @@ describe("reference preset persistence", () => {
     const library = await listReferencePresets(root);
 
     expect(library.presets).toHaveLength(1);
-    expect(library.presets[0]).toMatchObject({ id: "detached", kind: "precise" });
+    expect(library.presets[0]).toMatchObject({ id, kind: "precise" });
   });
 
   it("restores preset names and parameters from sidecars", async () => {
@@ -201,7 +205,7 @@ describe("reference preset persistence", () => {
       root,
     );
     fs.writeFileSync(
-      path.join(root, "reference-presets", "library.json"),
+      path.join(root, "library.json"),
       JSON.stringify({ version: 2, groups: [], presets: [] }),
     );
 
@@ -215,5 +219,41 @@ describe("reference preset persistence", () => {
       infoExtracted: 0.65,
       strength: 0.8,
     });
+  });
+
+  it("merges the images and metadata into the selected folder without changing the original", async () => {
+    const source = temporaryRoot();
+    const target = temporaryRoot();
+    const image = Buffer.from("reference-image");
+    const saved = await saveReferencePreset({
+      name: "Character",
+      group: "Favorites",
+      kind: "precise",
+      strength: 3,
+      fidelity: 0.75,
+      base64: image.toString("base64"),
+    }, source);
+    await createReferencePresetGroup("Empty source group", source);
+    await saveReferencePreset({ name: "Existing", group: "Existing group", base64: image.toString("base64") }, target);
+    fs.writeFileSync(path.join(target, "personal.png"), "personal");
+
+    await relocateReferencePresets(source, target, false);
+    expect((await listReferencePresets(target)).presets.map(preset => preset.name)).toEqual(["Existing"]);
+
+    await relocateReferencePresets(source, target, true);
+    await relocateReferencePresets(source, target, true);
+    const library = await listReferencePresets(target);
+    expect(library.groups).toEqual(["Existing group", "Favorites", "Empty source group"]);
+    expect(library.presets).toHaveLength(2);
+    const copied = await readReferencePreset(saved.preset!.id, target);
+    expect(copied.base64).toBe(image.toString("base64"));
+    expect(copied.preset).toMatchObject({
+      name: "Character", strength: 3, fidelity: 0.75,
+      filePath: path.join(target, path.basename(saved.preset!.filePath)),
+    });
+    expect(fs.readFileSync(saved.preset!.filePath)).toEqual(image);
+    expect(fs.readFileSync(path.join(target, "personal.png"), "utf8")).toBe("personal");
+    fs.unlinkSync(path.join(target, "library.json"));
+    expect((await readReferencePreset(saved.preset!.id, target)).preset).toMatchObject({ name: "Character", strength: 3 });
   });
 });

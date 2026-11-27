@@ -341,12 +341,13 @@ export interface VibeTransferItem {
 export interface VibeTransferImage extends VibeTransferItem {
   id: string;
   previewUrl: string; // data URL, never sent to main process
+  enabled?: boolean; // enabled by default
 }
 
 /** NovelAI V4.5/V5 Precise (Director) Reference — distinct from Vibe Transfer.
  * Sent over IPC; the main process emits director_reference_* fields. */
 export const NAI_PRECISE_REFERENCE_TYPES = ["character", "style", "character&style", "costume"] as const;
-const NAI_PRECISE_REFERENCE_CAPTIONS = [...NAI_PRECISE_REFERENCE_TYPES, "character_mainoutfit", "character&style_anyoutfit"] as const;
+export const NAI_PRECISE_REFERENCE_CAPTIONS = [...NAI_PRECISE_REFERENCE_TYPES, "character_mainoutfit", "character&style_anyoutfit"] as const;
 export type PreciseReferenceType = (typeof NAI_PRECISE_REFERENCE_CAPTIONS)[number];
 export const MAX_NAI_PRECISE_REFERENCE_STRENGTH = 5;
 
@@ -373,6 +374,7 @@ export interface PreciseReferenceItem {
 export interface PreciseReferenceImage extends PreciseReferenceItem {
   id: string;
   previewUrl: string; // data URL, never sent to main process
+  enabled?: boolean; // enabled by default
   srcWidth?: number; // original pixel size (renderer-only, for the size hint)
   srcHeight?: number;
 }
@@ -401,6 +403,12 @@ export interface GenerateExtras {
   historyGroupId?: string;
   /** Official Anime/Furry mode. V4+ Furry mode injects `fur dataset,`. */
   modelMode?: ModelMode;
+}
+
+export function hasConflictingNAIReferences(model: string, extras?: Pick<GenerateExtras, "vibeImages" | "preciseReferences">): boolean {
+  return supportsNAIVibeTransfer(model) && supportsNAIPreciseReference(model) &&
+    Boolean(extras?.vibeImages?.length &&
+      extras.preciseReferences?.some((ref) => ref.type !== "costume" || supportsNAIOutfitReference(model)));
 }
 
 export interface BatchExportFile {
@@ -640,6 +648,7 @@ export type AnlasQuoteUnavailableReason =
   | "missing-token"
   | "missing-image"
   | "missing-params"
+  | "reference-conflict"
   | "image-too-large";
 
 export interface AnlasQuoteRequest {
@@ -1017,6 +1026,7 @@ export interface AppSettings extends Partial<Record<OutfitAliasSettingKey, strin
   wallpaperDir: string;
   /** Prompt/style preset data and previews. Defaults to <userData>/style-prompt-previews. */
   presetImageDir: string;
+  referencePresetDir: string;
   presetGalleryDir: string;
   imageToTextPromptDir: string;
   imageToTextPromptRepository: string;
@@ -1349,6 +1359,7 @@ export interface NaiDesktopApi {
   cancel: () => Promise<{ ok: boolean }>;
   readClipboardImageFiles: () => Promise<Array<{name:string;bytes:Uint8Array}>>;
   savePastedImageFiles: (images: Array<{name:string;bytes:Uint8Array}>) => Promise<string[]>;
+  readMcpReference: (filePath: string) => Promise<string>;
   loadImage: () => Promise<LoadImageResult>;
   loadImageFromPath: (filePath: string) => Promise<LoadImageResult>;
   saveMetadataSnapshot: (payload: MetadataSnapshotPayload) => Promise<MetadataSnapshotResult>;
@@ -1392,6 +1403,10 @@ export interface NaiDesktopApi {
   resetPresetImageDir: (copyExisting?: boolean) => Promise<string>;
   setPresetImageDir: (directory: string, copyExisting: boolean) => Promise<string>;
   openPresetImageDir: () => Promise<void>;
+  selectReferencePresetDir: (copyExisting: boolean) => Promise<string | null>;
+  resetReferencePresetDir: (copyExisting: boolean) => Promise<string>;
+  setReferencePresetDir: (directory: string, copyExisting: boolean) => Promise<string>;
+  openReferencePresetDir: () => Promise<void>;
   selectImageToTextPromptDir: () => Promise<string | null>;
   resetImageToTextPromptDir: () => Promise<string>;
   openImageToTextPromptDir: () => Promise<void>;

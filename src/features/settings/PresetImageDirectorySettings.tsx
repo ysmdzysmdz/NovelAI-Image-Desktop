@@ -7,7 +7,15 @@ import { desktopUiText } from "../../shared/i18n";
 import type { AppSettings } from "../../shared/types";
 import { presetGalleryText } from "../../shared/preset-gallery";
 
-export function PresetImageDirectorySettings({ settings, gallery = false }: { settings: AppSettings; gallery?: boolean }) {
+type PresetDirectoryKey = "presetImageDir" | "presetGalleryDir" | "referencePresetDir";
+
+export function PresetImageDirectorySettings({
+  settings,
+  directoryKey = "presetImageDir",
+}: {
+  settings: AppSettings;
+  directoryKey?: PresetDirectoryKey;
+}) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [choosing, setChoosing] = useState(false);
@@ -15,18 +23,29 @@ export function PresetImageDirectorySettings({ settings, gallery = false }: { se
   const resolveChoice = useRef<((value: boolean | null) => void) | null>(null);
   const titleId = useId();
   const radioName = useId();
-  const galleryText = presetGalleryText(settings.language);
-  const t = (key: string) => {
-    if (gallery) {
-      if (key === "settings.presetImageDir") return galleryText.directory;
-      if (key === "settings.presetImageDirDesc") return galleryText.directoryDesc;
-      if (key === "settings.openPresetImageDir") return galleryText.openDirectory;
-      if (key === "settings.presetImageDirChoiceTitle") return galleryText.choiceTitle;
-      if (key === "settings.presetImageDirChoiceDesc") return galleryText.choiceDesc;
-    }
-    return desktopUiText(settings.language, key);
+  const t = (key: string) => desktopUiText(settings.language, key);
+  const desktop = window.naiDesktop;
+  const gallery = directoryKey === "presetGalleryDir";
+  const reference = directoryKey === "referencePresetDir";
+  const galleryText = gallery ? presetGalleryText(settings.language) : undefined;
+  const textKey = reference ? "referencePresetDir" : "presetImageDir";
+  const directory = settings[directoryKey];
+  const actions = reference ? {
+    set: desktop.setReferencePresetDir,
+    select: desktop.selectReferencePresetDir,
+    open: desktop.openReferencePresetDir,
+    reset: desktop.resetReferencePresetDir,
+  } : gallery ? {
+    set: desktop.setPresetGalleryDir,
+    select: desktop.selectPresetGalleryDir,
+    open: desktop.openPresetGalleryDirectory,
+    reset: desktop.resetPresetGalleryDir,
+  } : {
+    set: desktop.setPresetImageDir,
+    select: desktop.selectPresetImageDir,
+    open: desktop.openPresetImageDir,
+    reset: desktop.resetPresetImageDir,
   };
-  const directory = gallery ? settings.presetGalleryDir : settings.presetImageDir;
 
   useEffect(() => () => { resolveChoice.current?.(null); }, []);
 
@@ -56,7 +75,7 @@ export function PresetImageDirectorySettings({ settings, gallery = false }: { se
   };
   const { error, inputProps } = useCommittedText(directory, async draft => {
     if (draft.trim() === directory) return;
-    await changeDirectory(copy => gallery ? window.naiDesktop.setPresetGalleryDir(draft, copy) : window.naiDesktop.setPresetImageDir(draft, copy));
+    await changeDirectory(copy => actions.set(draft, copy));
   }, { disabled: busy });
   const run = (apply: (copy: boolean) => Promise<unknown>) => {
     void changeDirectory(apply).catch(error => useAppStore.getState().setToast(error instanceof Error ? error.message : String(error)));
@@ -64,24 +83,24 @@ export function PresetImageDirectorySettings({ settings, gallery = false }: { se
 
   return <>
     <label className="field">
-      <span>{t("settings.presetImageDir")}</span>
+      <span>{galleryText?.directory ?? t(`settings.${textKey}`)}</span>
       <div className="storage-directory-input">
         <input {...inputProps} aria-invalid={!!error} />
         {error && <p role="alert">{error}</p>}
       </div>
     </label>
     <div className="row-actions">
-      <Button disabled={busy} onClick={() => run(copy => gallery ? window.naiDesktop.selectPresetGalleryDir(copy) : window.naiDesktop.selectPresetImageDir(copy))}>
-        <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+      <Button disabled={busy} onClick={() => run(actions.select)}>
+        <IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText>
       </Button>
-      <Button disabled={busy} onClick={() => void (gallery ? window.naiDesktop.openPresetGalleryDirectory() : window.naiDesktop.openPresetImageDir()).catch(error => useAppStore.getState().setToast(String(error)))}>
-        <IconText icon="↗">{t("settings.openPresetImageDir")}</IconText>
+      <Button disabled={busy} onClick={() => void actions.open().catch(error => useAppStore.getState().setToast(String(error)))}>
+        <IconText icon="↗">{galleryText?.openDirectory ?? t(reference ? "settings.openReferencePresetDir" : "settings.openPresetImageDir")}</IconText>
       </Button>
-      <Button disabled={busy} onClick={() => run(copy => gallery ? window.naiDesktop.resetPresetGalleryDir(copy) : window.naiDesktop.resetPresetImageDir(copy))}>
+      <Button disabled={busy} onClick={() => run(actions.reset)}>
         <IconText icon={<Icon name="refresh" />}>{t("settings.resetPresetImageDir")}</IconText>
       </Button>
     </div>
-    <p className="storage-directory-description">{t("settings.presetImageDirDesc")}</p>
+    <p className="storage-directory-description">{galleryText?.directoryDesc ?? t(`settings.${textKey}Desc`)}</p>
     {choosing && <AppPortal>
       <div className="app-confirm-backdrop is-visible" onClick={event => { if (event.target === event.currentTarget) finishChoice(null); }}
         onKeyDown={event => {
@@ -95,8 +114,8 @@ export function PresetImageDirectorySettings({ settings, gallery = false }: { se
         }}>
         <form className="app-confirm-dialog preset-directory-choice-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId}
           onSubmit={event => { event.preventDefault(); finishChoice(copyExisting); }}>
-          <h3 id={titleId}>{t("settings.presetImageDirChoiceTitle")}</h3>
-          <p>{t("settings.presetImageDirChoiceDesc")}</p>
+          <h3 id={titleId}>{galleryText?.choiceTitle ?? t(`settings.${textKey}ChoiceTitle`)}</h3>
+          <p>{galleryText?.choiceDesc ?? t(`settings.${textKey}ChoiceDesc`)}</p>
           <div className="preset-directory-copy-options">
             <label><input autoFocus type="radio" name={radioName} checked={copyExisting} onChange={() => setCopyExisting(true)} />
               <span>{t("settings.presetImageDirCopy")}</span></label>

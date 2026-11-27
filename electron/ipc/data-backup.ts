@@ -23,6 +23,7 @@ import type {
 import { DEFAULT_AUGMENT_OPTIONS, DEFAULT_I2I_PARAMS, DEFAULT_PARAMS } from "../../src/shared/types";
 import {
   defaultSettings,
+  getSetting,
   readStore,
   writeStore,
   type PersistedData,
@@ -31,6 +32,7 @@ import {
   listReferencePresets,
   resetReferencePresets,
   saveReferencePreset,
+  withReferencePresetLock,
 } from "./reference-presets";
 import {
   reconcileStylePromptPreviewImages,
@@ -76,7 +78,7 @@ const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
   "stylePromptPresetGroups",
   "positivePromptPresets",
 ];
-const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "localDataDir", "wallpaperDir", "presetImageDir", "presetGalleryDir", "imageToTextPromptDir", "localGalleryDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
+const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "localDataDir", "wallpaperDir", "presetImageDir", "presetGalleryDir", "referencePresetDir", "imageToTextPromptDir", "localGalleryDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
 
 export type AssetReference = {
   asset: string;
@@ -255,7 +257,7 @@ async function buildArchive(
   }
 
   if (selected.has("referencePresets")) {
-    const library = await listReferencePresets(app.getPath("userData"));
+    const library = await listReferencePresets(data.settings.referencePresetDir);
     const presets: PortableReferencePreset[] = [];
     for (const preset of library.presets) {
       const { filePath: _filePath, fileUrl: _fileUrl, ...stored } = cloneJson(preset);
@@ -389,7 +391,7 @@ export async function exportDataBackup(
   const categories = sanitizeCategories(request.categories);
   if (!categories.length) return { ok: false, message: "请至少选择一类数据。" };
   if (request.destination === "internal") {
-    return createInternalBackup("manual", request.workspaceData, categories, request.configurationPreferences);
+    return withReferencePresetLock(() => createInternalBackup("manual", request.workspaceData, categories, request.configurationPreferences));
   }
   const result = await dialog.showSaveDialog({
     title: "导出 NovelAI Image Desktop 数据",
@@ -405,7 +407,7 @@ export async function exportDataBackup(
   try {
     return await saveBuiltArchive(
       result.filePath,
-      await buildArchive(categories, request.workspaceData, request.configurationPreferences),
+      await withReferencePresetLock(() => buildArchive(categories, request.workspaceData, request.configurationPreferences)),
     );
   } catch (error: any) {
     return { ok: false, message: `导出失败：${error?.message ?? String(error)}` };
@@ -508,13 +510,14 @@ async function restoreReferencePresets(
   counters: { count: number; skipped: number; renamed: number },
   overwrite = false,
 ) {
+  const directory = getSetting("referencePresetDir");
   if (overwrite) {
     await resetReferencePresets(
       (payload.groups ?? []).filter((group) => typeof group === "string"),
-      app.getPath("userData"),
+      directory,
     );
   }
-  const existing = await listReferencePresets(app.getPath("userData"));
+  const existing = await listReferencePresets(directory);
   const hashes = new Set<string>();
   for (const preset of existing.presets) {
     const digest = await sha256File(preset.filePath);
@@ -547,7 +550,7 @@ async function restoreReferencePresets(
       sourceGameNames: raw.sourceGameNames,
       sourceGameId: raw.sourceGameId,
       sourceCategory: raw.sourceCategory,
-    }, app.getPath("userData"));
+    }, directory);
     if (result.ok) {
       hashes.add(asset.reference.sha256);
       counters.count += 1;
@@ -702,7 +705,11 @@ async function restorePromptPresets(
 
 }
 
-export async function importDataBackup(
+export function importDataBackup(request: DataBackupImportRequest): Promise<DataBackupImportResult> {
+  return withReferencePresetLock(() => importDataBackupLocked(request));
+}
+
+async function importDataBackupLocked(
   request: DataBackupImportRequest,
 ): Promise<DataBackupImportResult> {
   if (request.mode !== undefined && request.mode !== "merge" && request.mode !== "overwrite") {

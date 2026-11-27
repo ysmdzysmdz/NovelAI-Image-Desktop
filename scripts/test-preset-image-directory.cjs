@@ -27,20 +27,24 @@ if (!process.versions.electron) {
               useAppStore.setState({ settings });
               createRoot(document.getElementById('root')).render(<SettingsModal onClose={() => {}} />);
             })();
-            window.runTests = async (target) => {
+            window.runTests = async (target, referenceTarget) => {
               const check=(condition,message)=>{if(!condition)throw Error(message);};
               const wait=async(predicate,label)=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,25));}throw Error('Settings update timed out: '+label);};
               const button=(label)=>[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===label);
               await window.ready;
               await wait(()=>button('恢复默认'),'initial render');
-              const fields=[...document.querySelectorAll('.settings-directory-group > label.field')];
-              check(fields.slice(0,4).map(el=>el.querySelector('span').textContent).join('|')==='输出目录|风格预设链接和作品图目录|预设图片目录|在线画廊下载目录','Preset folder is in the wrong position');
-              const presetField=fields[2];
+              const sections=document.querySelectorAll('.settings-grid-section');
+              check(sections[1].querySelector('.settings-grid-section-heading').textContent==='02预设资产','Missing preset asset section');
+              const fields=[...sections[1].querySelectorAll('.settings-directory-group > label.field')];
+              check(fields.map(el=>el.querySelector('span').textContent).join('|')==='风格预设目录|提示词预设目录|参考预设目录','Preset folders are in the wrong position');
+              check(fields.every(el=>el.nextElementSibling.querySelector('button').textContent.trim()==='修改目录'),'Missing change-folder buttons');
+              const presetField=fields[1];
               const input=presetField.querySelector('input');
               const presetActions=presetField.nextElementSibling;
               const reset=[...presetActions.querySelectorAll('button')].find(el=>el.textContent.trim()==='恢复默认');
               const defaultPath=input.value;
-              const outputPath=fields[0].querySelector('input').value;
+              const outputInput=sections[0].querySelector('.settings-directory-group input');
+              const outputPath=outputInput.value;
               const choose=async(copy)=>{
                 await wait(()=>document.querySelector('.preset-directory-choice-dialog'),'copy choice');
                 const dialog=document.querySelector('.preset-directory-choice-dialog');
@@ -82,15 +86,42 @@ if (!process.versions.electron) {
               await wait(()=>useAppStore.getState().settings.presetImageDir===target,'manual commit');
               await wait(()=>!input.disabled,'manual completion');
               check(useAppStore.getState().settings.stylePromptPresets[0].previewImages.length===1,'Copy choice did not preserve previews');
-              button('打开预设图片目录').click();
+              button('打开提示词预设目录').click();
               await new Promise(r=>setTimeout(r,50));
               reset.click();
               await choose(true);
               await wait(()=>input.value===defaultPath&&!input.disabled&&!reset.disabled,'reset after manual commit');
-              check(fields[0].querySelector('input').value===outputPath,'Preset directory change modified output directory');
+              check(outputInput.value===outputPath,'Preset directory change modified output directory');
+
+              const referenceInput = fields[2].querySelector('input');
+              const referenceDefault = referenceInput.value;
+              const [referenceBrowse, referenceOpen, referenceReset] = fields[2].nextElementSibling.querySelectorAll('button');
+              check(referenceOpen.textContent.trim()==='打开参考预设目录','Missing reference preset open button');
+              const desktop = window.naiDesktop;
+              const image = btoa('reference image');
+              const saved = await desktop.saveReferencePreset({name:'Original reference',kind:'vibe',base64:image,strength:0.7});
+              check(saved.ok,'Could not save the original reference');
+              referenceBrowse.click();
+              await choose(true);
+              await wait(()=>referenceInput.value===referenceTarget&&!referenceInput.disabled,'reference browse');
+              check(useAppStore.getState().settings.referencePresetDir===referenceTarget,'Browse did not persist reference folder');
+              const copied = await desktop.readReferencePreset(saved.preset.id);
+              check(copied.ok&&copied.base64===image&&copied.preset.strength===0.7,'Reference parameters or image did not copy');
+              check(copied.preset.filePath.startsWith(referenceTarget),'Reference image still points to the original folder');
+              check((await desktop.saveReferencePreset({name:'New reference',base64:image})).ok,'Could not save in the selected folder');
+              referenceOpen.click();
+              referenceReset.click();
+              await choose(false);
+              await wait(()=>referenceInput.value===referenceDefault&&!referenceInput.disabled,'reference reset');
+              check((await desktop.listReferencePresets()).presets.length===1,'Reset changed the original reference library');
+              referenceBrowse.click();
+              await choose(false);
+              await wait(()=>referenceInput.value===referenceTarget&&!referenceInput.disabled,'return to reference folder');
+              check((await desktop.listReferencePresets()).presets.length===2,'Selected reference library was not retained');
+
               return 'PASS: copy/no-copy choices for browse, manual input and reset; cancellation preserves the folder';
             };
-            window.showChoice = () => document.querySelectorAll('.settings-directory-group > label.field')[2].nextElementSibling.querySelector('button').click();
+            window.showChoice = () => document.querySelectorAll('.settings-grid-section')[1].querySelectorAll('.settings-directory-group')[2].querySelector('button').click();
           `;
         },
       }, react()],
@@ -115,14 +146,16 @@ if (!process.versions.electron) {
   app.whenReady().then(async () => {
     const store = require('../dist-electron/electron/ipc/store');
     const previews = require('../dist-electron/electron/ipc/style-preset-images');
+    const { registerReferencePresetIpc } = require('../dist-electron/electron/ipc/reference-preset-ipc');
     const target = path.join(process.argv[3], 'selected-folder');
+    const referenceTarget = path.join(process.argv[3], 'selected-references');
     const source = path.join(process.argv[3], 'test-preview.png');
     fs.writeFileSync(source, 'preview bytes');
     const images = previews.copyStylePromptPreviewImages([source], 'style', 3);
     store.setSetting('stylePromptPresets', [{ id: 'style', name: 'Style', prompt: 'artist', group: 'Default', createdAt: new Date(0).toISOString(), previewImages: images }]);
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] });
-    let opened;
-    shell.openPath = async file => { opened = file; return ''; };
+    dialog.showOpenDialog = async options => ({ canceled: false, filePaths: [options.title === '选择参考预设目录' ? referenceTarget : target] });
+    const opened = [];
+    shell.openPath = async file => { opened.push(file); return ''; };
     ipcMain.handle('settings:getAll', () => store.getSettings());
     ipcMain.handle('settings:set', (_event, key, value) => store.setSetting(key, value));
     ipcMain.handle('nai:storedToken', () => '');
@@ -130,10 +163,14 @@ if (!process.versions.electron) {
     ipcMain.handle('stylePreset:resetDir', (_event, copy) => previews.resetPresetImageDir(copy));
     ipcMain.handle('stylePreset:setDir', (_event, directory, copy) => previews.setPresetImageDir(directory, copy));
     ipcMain.handle('stylePreset:openDir', () => previews.openPresetImageDir());
+    registerReferencePresetIpc();
     ipcMain.handle('aitag:cache-stats', () => ({ files: 0, bytes: 0 }));
     ipcMain.handle('log:getInfo', () => ({ path: path.join(process.argv[3], 'app.log'), exists: false, sizeBytes: 0 }));
     ipcMain.handle('resource-database:overview', () => ({ resources: [], dataDirectory: process.argv[3], cache: { memoryEntries: 0, memoryHitRate: 0 } }));
     ipcMain.handle('nai:danbooruStatus', () => ({ bilingualDownloaded: false, bilingualCount: 0 }));
+    ipcMain.handle('localData:availableSources', () => []);
+    ipcMain.handle('localGallery:status', () => ({ databaseDirectory: null, progress: null }));
+    ipcMain.handle('imageToTextPrompts:list', () => []);
     const win = new BrowserWindow({ show: false, width: 1163, height: 727,
       webPreferences: { preload: path.join(__dirname, '../dist-electron/electron/preload.js'), sandbox: false, backgroundThrottling: false, offscreen: true } });
     const timeout = setTimeout(() => app.exit(1), 30000);
@@ -143,9 +180,10 @@ if (!process.versions.electron) {
       await win.loadFile(process.argv[2], { query: { uiSettingsSection: 'storage' } });
       await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/styles/styles.css'), 'utf8'));
       await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/features/settings/settings-layout.css'), 'utf8'));
-      console.log(await win.webContents.executeJavaScript(`window.runTests(${JSON.stringify(target)})`));
-      if (opened !== target) throw Error('Open-folder IPC did not use the selected folder');
+      console.log(await win.webContents.executeJavaScript(`window.runTests(${JSON.stringify(target)}, ${JSON.stringify(referenceTarget)})`));
+      if (opened.length !== 2 || opened[0] !== target || opened[1] !== referenceTarget) throw Error('Open-folder IPC did not use the selected folders');
       if (!fs.existsSync(images[0].filePath)) throw Error('Original preview was removed');
+      await win.webContents.executeJavaScript("document.querySelectorAll('.settings-grid-section')[1].scrollIntoView({ block: 'center' })");
       await new Promise(resolve => setTimeout(resolve, 150));
       const screenshot = path.join(__dirname, '../.tmp/preset-image-directory/settings.png');
       fs.mkdirSync(path.dirname(screenshot), { recursive: true });

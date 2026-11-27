@@ -88,7 +88,7 @@ export function InspirationDatabaseSettings({ settings }: { settings: AppSetting
       {directoryEdit.error && <p className="settings-field-error" role="alert">{errorMessage(directoryEdit.error)}</p>}
       <div className="row-actions">
         <Button type="button" disabled={locked} onClick={() => changeDirectory(desktop.selectLocalDataDir)}>
-          <IconText icon={<Icon name="folder" />}>{t("settings.browse")}</IconText>
+          <IconText icon={<Icon name="folder" />}>{t("settings.changeDirectory")}</IconText>
         </Button>
         <Button type="button" disabled={locked} onClick={() => run("directory", desktop.openLocalDataDir)}>
           <IconText icon="↗">{t("settings.openLocalDataDir")}</IconText>

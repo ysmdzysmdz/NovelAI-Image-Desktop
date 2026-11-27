@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const PROTECTED_DIRECTORY_KEYS = ['outputDir', 'localDataDir', 'wallpaperDir', 'presetImageDir', 'presetGalleryDir', 'imageToTextPromptDir', 'localGalleryDir', 'onlineGalleryDownloadDir', 'backupDir', 'logDir'] as const;
+export const PROTECTED_DIRECTORY_KEYS = ['outputDir', 'localDataDir', 'wallpaperDir', 'presetImageDir', 'presetGalleryDir', 'referencePresetDir', 'imageToTextPromptDir', 'localGalleryDir', 'onlineGalleryDownloadDir', 'backupDir', 'logDir'] as const;
 
 /** Resolve existing ancestors as well, so junction aliases and not-yet-created subfolders are checked. */
 export function canonicalDataPath(input: string): string {

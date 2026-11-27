@@ -41,7 +41,7 @@ export function relocatePresetImageDirectory(
     return next;
   }
   if (contains(sourceRoot, targetRoot) || contains(targetRoot, sourceRoot)) {
-    throw new Error("预设图片目录不能与当前目录互相包含，请选择独立的文件夹。");
+    throw new Error("提示词预设目录不能与当前目录互相包含，请选择独立的文件夹。");
   }
 
   if (!copyExisting) {
@@ -64,7 +64,7 @@ export function relocatePresetImageDirectory(
   if (fs.existsSync(source)) {
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
       if (!isPresetImageFolder(entry.name, settings)) continue;
-      if (entry.isSymbolicLink()) throw new Error("预设图片目录中存在链接，请选择普通文件夹。");
+      if (entry.isSymbolicLink()) throw new Error("提示词预设目录中存在链接，请选择普通文件夹。");
       if (!entry.isDirectory()) continue;
       const from = path.join(source, entry.name);
       const to = path.join(target, entry.name);

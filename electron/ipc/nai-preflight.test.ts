@@ -13,7 +13,7 @@ vi.mock("./store", () => ({
   setToken: vi.fn(), updateHistoryItem: vi.fn(),
 }));
 vi.mock("./proxy", () => ({ proxyConfig: () => ({}) }));
-import { quoteAnlasCost } from "./nai";
+import { prepareExtras, quoteAnlasCost } from "./nai";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -66,6 +66,20 @@ describe("generation preflight", () => {
       extras: { vibeImages: [{ base64: "", infoExtracted: 1, strength: 1 }], charCaptions: [] },
     });
     expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("rejects mixed references before pricing or preparing reference images", async () => {
+    const input = { ...params, model: "nai-diffusion-4-5-full" } as const;
+    const extras = {
+      charCaptions: [],
+      vibeImages: [{ base64: "vibe", infoExtracted: 1, strength: 1 }],
+      preciseReferences: [{ base64: "precise", type: "character" as const, strength: 1, fidelity: 1 }],
+    };
+    const quote = await quoteAnlasCost({ feature: "generate", params: input, extras, refreshAccount: true });
+    expect(quote).toMatchObject({ ok: false, reason: "reference-conflict" });
+    await expect(prepareExtras(input, extras)).rejects.toThrow(quote.message);
+    expect(mocks.get).not.toHaveBeenCalled();
     expect(mocks.post).not.toHaveBeenCalled();
   });
 

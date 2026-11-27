@@ -1,7 +1,8 @@
 import { externalPromptSources, type ExternalPromptSource } from "../../src/shared/external-prompt-sources";
 import { sourceProxyConfig } from "./proxy";
 import { qualityTags, ucPresetText } from "../../src/shared/nai-prompt-presets";
-import { isNAIMediumModel } from "../../src/shared/types";
+import { hasConflictingNAIReferences, isNAIMediumModel } from "../../src/shared/types";
+import { desktopUiText } from "../../src/shared/i18n";
 import { trackGenerationDelivery } from "./generation-delivery";
 import { generationAnlasSpent } from "./generation-log";
 import { stripPromptComments } from "../../src/features/prompt-editor/prompt-comments";
@@ -829,6 +830,9 @@ export async function prepareExtras(
   signal?: AbortSignal,
 ): Promise<GenerateExtras | undefined> {
   if (!extras) return extras;
+  if (hasConflictingNAIReferences(params.model, extras)) {
+    throw new Error(desktopUiText(getSettings().language, "reference.conflict"));
+  }
   if (extras.vibeImages?.length) extras = {...extras, vibeImages: await Promise.all(extras.vibeImages.map(async ref => ({...ref, base64:(await processableImage(Buffer.from(stripBase64Prefix(ref.base64), "base64"))).toString("base64")})))};
 
   // The reference encoder expects different input sizes on V4.5 and V5.
@@ -1375,6 +1379,15 @@ async function requestOfficialGenerationPrice(
 export async function quoteAnlasCost(
   request: AnlasQuoteRequest,
 ): Promise<AnlasQuoteResult> {
+  if ((request.feature === "generate" || request.feature === "i2i") &&
+    request.params && hasConflictingNAIReferences(request.params.model, request.extras)) {
+    return {
+      ok: false,
+      source: "unavailable",
+      reason: "reference-conflict",
+      message: desktopUiText(getSettings().language, "reference.conflict"),
+    };
+  }
   const token = getToken();
   if (!token) {
     return {

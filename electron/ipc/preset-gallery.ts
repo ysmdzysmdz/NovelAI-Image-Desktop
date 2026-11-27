@@ -52,7 +52,7 @@ export function registerPresetGallery() {
   }));
   ipcMain.handle("presetGallery:selectDir", (_event, copyExisting: boolean) => mutate(async () => {
     if (typeof copyExisting !== "boolean") throw new Error("请选择是否复制原目录文件。");
-    const result = await dialog.showOpenDialog({ defaultPath: root(), properties: ["openDirectory", "createDirectory"] });
+    const result = await dialog.showOpenDialog({ title: "选择风格预设目录", defaultPath: root(), properties: ["openDirectory", "createDirectory"] });
     if (result.canceled || !result.filePaths.length) return null;
     return setSetting("presetGalleryDir", result.filePaths[0], { copyExisting });
   }));

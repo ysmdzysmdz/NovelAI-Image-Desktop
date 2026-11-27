@@ -16,6 +16,7 @@ import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey
 import { installedAppDir } from "./app-mode";
 import { defaultPresetImageDirectory, relocatePresetImageDirectory } from "./preset-image-directory";
 import { relocatePresetGallery } from "./preset-gallery-storage";
+import { defaultReferencePresetDirectory, relocateReferencePresets, withReferencePresetLock } from "./reference-presets";
 import { PRESET_LIBRARY_KEYS, preparePresetLibraryWrite, readPresetLibrary, emptyPresetLibrary } from "./preset-library";
 import { DEFAULT_IMAGE_TO_TEXT_PROMPT_REPOSITORY } from "../../src/shared/image-to-text-prompts";
 import { parseGitHubRepository } from "../../src/shared/github-repository";
@@ -46,8 +47,9 @@ const credentialVault = new CredentialVault(safeStorage);
 const SUPPORTED_LANGUAGES = new Set(["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"]);
 const IMAGE_DIRECTORY_LABELS = {
   outputDir: "输出目录",
-  presetImageDir: "预设图片目录",
-  presetGalleryDir: "风格预设链接和作品图目录",
+  presetImageDir: "提示词预设目录",
+  presetGalleryDir: "风格预设目录",
+  referencePresetDir: "参考预设目录",
   onlineGalleryDownloadDir: "在线画廊下载目录",
   wallpaperDir: "壁纸目录",
 } as const;
@@ -127,6 +129,7 @@ export function defaultSettings(): AppSettings {
     wallpaperDir: path.join(app.getPath("pictures"), "NovelAI Wallpapers"),
     presetImageDir: defaultPresetImageDirectory(),
     presetGalleryDir: path.join(app.getPath("userData"), "style-preset-gallery"),
+    referencePresetDir: defaultReferencePresetDirectory(),
     imageToTextPromptDir: defaultImageToTextPromptDir(),
     imageToTextPromptRepository: DEFAULT_IMAGE_TO_TEXT_PROMPT_REPOSITORY,
     localGalleryDir: defaultLocalGalleryDir(),
@@ -221,6 +224,8 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
     ? settings.presetImageDir.trim() : defaults.presetImageDir;
   settings.presetGalleryDir = typeof settings.presetGalleryDir === "string" && settings.presetGalleryDir.trim()
     ? settings.presetGalleryDir.trim() : defaults.presetGalleryDir;
+  settings.referencePresetDir = typeof settings.referencePresetDir === "string" && path.isAbsolute(settings.referencePresetDir.trim())
+    ? settings.referencePresetDir.trim() : defaults.referencePresetDir;
   settings.theme = "mist";
   settings.promptSelectionColor = typeof settings.promptSelectionColor === "string" ? normalizeRgb(settings.promptSelectionColor) ?? DEFAULT_PROMPT_SELECTION_COLOR : DEFAULT_PROMPT_SELECTION_COLOR;
   settings.promptLineColors = normalizePromptColors(settings.promptLineColors);
@@ -490,6 +495,30 @@ export function getSetting<K extends SettingKey>(key: K): AppSettings[K] {
   return getSettings()[key];
 }
 
+function assertDistinctImageDirectory(key: SettingKey, value: string, settings: AppSettings) {
+  const destination = canonicalDataPath(value).toLowerCase();
+  for (const [otherKey, label] of Object.entries(IMAGE_DIRECTORY_LABELS)) {
+    if (otherKey === key) continue;
+    const directory = settings[otherKey as keyof typeof IMAGE_DIRECTORY_LABELS];
+    if (directory.trim() && canonicalDataPath(directory.trim()).toLowerCase() === destination) {
+      throw new Error(`不能与“${label}”使用同一个目录，请选择独立文件夹。`);
+    }
+  }
+}
+
+export async function setReferencePresetDir(directory: string, copyExisting = true) {
+  if (typeof directory !== "string" || !directory.trim()) throw new Error("请选择参考预设目录，保存位置不可留空。");
+  if (typeof copyExisting !== "boolean") throw new Error("请选择是否复制原目录文件。");
+  const target = directory.trim();
+  assertSafeDataDirectory(target, installedAppDir());
+  return withReferencePresetLock(async () => {
+    const settings = readStore().settings;
+    assertDistinctImageDirectory("referencePresetDir", target, settings);
+    await relocateReferencePresets(settings.referencePresetDir, path.resolve(target), copyExisting);
+    return setSetting("referencePresetDir", path.resolve(target));
+  });
+}
+
 export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], directoryOptions?: { copyExisting: boolean }): AppSettings[K] {
   if (RETIRED_SETTING_KEYS.has(key)) throw new Error("Unknown setting.");
   if (key === "promptSelectionColor" && (typeof value !== "string" || !normalizeRgb(value))) throw new Error("Invalid prompt selection color.");
@@ -498,8 +527,8 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], 
   if (key === "textareaFontSize" && (typeof value !== "number" || !Number.isInteger(value) || (value !== 0 && (value < 10 || value > 32)))) throw new Error("Invalid textarea font size.");
   if (key === "outputDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择图片保存目录，保存位置不可留空。");
   if (key === "wallpaperDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择壁纸目录，保存位置不可留空。");
-  if (key === "presetImageDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择预设图片目录，保存位置不可留空。");
-  if (key === "presetGalleryDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择作品图与链接目录，保存位置不可留空。");
+  if (key === "presetImageDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择提示词预设目录，保存位置不可留空。");
+  if (key === "presetGalleryDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择风格预设目录，保存位置不可留空。");
   if (key === "imageToTextPromptDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择图片转文本提示词目录，保存位置不可留空。");
   if (key === "localGalleryDir" && (typeof value !== "string" || !value.trim())) throw new Error("请选择本地数据库目录，保存位置不可留空。");
   if ((key === "imageToTextPromptRepository" || key === "localGalleryRepository" || key === "inspirationRepository") && !parseGitHubRepository(value)) {
@@ -525,20 +554,13 @@ export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], 
   }
   const data = readStore();
   if (key in IMAGE_DIRECTORY_LABELS && typeof value === "string" && value.trim()) {
-    const destination = canonicalDataPath(value.trim()).toLowerCase();
-    for (const [otherKey, label] of Object.entries(IMAGE_DIRECTORY_LABELS)) {
-      if (otherKey === key) continue;
-      const directory = data.settings[otherKey as keyof typeof IMAGE_DIRECTORY_LABELS];
-      if (directory.trim() && canonicalDataPath(directory.trim()).toLowerCase() === destination) {
-        throw new Error(`不能与“${label}”使用同一个目录，请选择独立文件夹。`);
-      }
-    }
+    assertDistinctImageDirectory(key, value.trim(), data.settings);
   }
   if (key === "presetGalleryDir" || key === "presetImageDir") {
     const source = canonicalDataPath(key === "presetGalleryDir" ? data.settings.presetImageDir : data.settings.presetGalleryDir).toLowerCase();
     const destination = canonicalDataPath((value as string).trim()).toLowerCase();
     if (source === destination || destination.startsWith(`${source}${path.sep}`) || source.startsWith(`${destination}${path.sep}`)) {
-      throw new Error("作品图与链接目录需与参考查看图目录分开保存，请选择独立文件夹。");
+      throw new Error("风格预设目录需与提示词预设目录分开保存，请选择独立文件夹。");
     }
   }
   if (key === "presetGalleryDir") {

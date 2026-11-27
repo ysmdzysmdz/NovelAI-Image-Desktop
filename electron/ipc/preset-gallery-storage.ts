@@ -170,7 +170,7 @@ export function relocatePresetGallery(source: string, target: string, copy: bool
   const from = canonicalDataPath(source), to = canonicalDataPath(target);
   if (from.toLowerCase() === to.toLowerCase()) { commit(); return; }
   const inside = (a: string, b: string) => { const rel = path.relative(a, b); return rel === "" || (!rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel)); };
-  if (inside(from, to) || inside(to, from)) throw new Error("作品图目录不能与当前目录互相包含。");
+  if (inside(from, to) || inside(to, from)) throw new Error("风格预设目录不能与当前目录互相包含。");
   fs.mkdirSync(target, { recursive: true });
   const probe = path.join(target, `.write-test-${randomUUID()}`);
   fs.writeFileSync(probe, "", { flag: "wx" });

@@ -11,6 +11,7 @@ import { catalogCategoryName, catalogGroupName, catalogGameName } from "./refere
 import { useAppStore } from "../../app/store";
 import {
   basePreciseReferenceType,
+  isNAIMediumModel,
   MAX_NAI_PRECISE_REFERENCE_STRENGTH,
   supportsNAIOutfitReference,
   type AppLanguage,
@@ -253,8 +254,11 @@ export default function ReferencePresetManager({
   const text = useText();
   const language = useAppStore((state) => state.settings?.language) as AppLanguage | undefined;
   const selectedModel = useAppStore((state) => state.params.model);
+  const directory = useAppStore((state) => state.settings?.referencePresetDir);
   const model = referenceModel ?? selectedModel;
-  const outfitSupported = supportsNAIOutfitReference(model);
+  // Medium users can prepare presets for later use with V5 Full.
+  const presetModel = isNAIMediumModel(model) ? "nai-diffusion-5-full" : model;
+  const outfitSupported = supportsNAIOutfitReference(presetModel);
   const setToast = useAppStore((state) => state.setToast);
   const addVibeImage = useAppStore((state) => state.addVibeImage);
   const addPreciseReference = useAppStore((state) => state.addPreciseReference);
@@ -303,7 +307,7 @@ export default function ReferencePresetManager({
   }, []);
 
   const refresh = useCallback(async () => setLibrary(await window.naiDesktop.listReferencePresets()), []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [directory, refresh]);
   useEffect(() => {
     const onImported = () => void refresh();
     window.addEventListener("langbai:reference-presets-changed", onImported);
@@ -345,7 +349,7 @@ export default function ReferencePresetManager({
     setBusy(true);
     const result = await window.naiDesktop.saveReferencePreset({
       name, group, kind, base64: source.base64, extension: source.extension,
-      infoExtracted, strength: Math.min(strength, strengthMax), preciseType, fidelity, informationExtracted: 1,
+      infoExtracted, strength: Math.min(strength, strengthMax), preciseType, fidelity: v5Precise ? 1 : fidelity, informationExtracted: 1,
       width: source.width, height: source.height,
     });
     setBusy(false);
@@ -476,7 +480,7 @@ export default function ReferencePresetManager({
       <div className="reference-preset-create-fields">
         <label className="field reference-preset-field-wide"><span>{text.name}</span><input autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label className="field reference-preset-field-wide"><span>{text.group}</span><input list="reference-preset-create-groups" value={group} placeholder={text.noGroup} onChange={(event) => setGroup(event.target.value)} /><datalist id="reference-preset-create-groups">{library.groups.map((item) => <option key={item} value={item} />)}</datalist></label>
-        {kind === "precise" && <PreciseReferenceTypeControl className="reference-preset-field-wide" model={model} type={preciseType} onChange={setPreciseType} showHelp />}
+        {kind === "precise" && <PreciseReferenceTypeControl className="reference-preset-field-wide" model={presetModel} type={preciseType} onChange={setPreciseType} showHelp />}
         <div className="reference-preset-parameter"><NumberInput label={kind === "vibe" ? text.infoLabel : text.preciseStrengthLabel} value={kind === "vibe" ? infoExtracted : Math.min(strength, strengthMax)} min={0} max={strengthMax} step={v5Precise ? 0.05 : 0.01} onChange={kind === "vibe" ? setInfoExtracted : setStrength} /><small>{kind === "vibe" ? text.infoHelp : text.preciseStrengthHelp}</small></div>
         {!v5Precise && <div className="reference-preset-parameter"><NumberInput label={kind === "vibe" ? text.strengthLabel : text.fidelityLabel} value={kind === "vibe" ? strength : fidelity} min={0} max={1} step={0.01} onChange={kind === "vibe" ? setStrength : setFidelity} /><small>{kind === "vibe" ? text.vibeStrengthHelp : text.fidelityHelp}</small></div>}
       </div>
