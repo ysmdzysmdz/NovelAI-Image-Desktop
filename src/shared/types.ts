@@ -418,7 +418,7 @@ export interface BatchExportFile {
 }
 
 export type GenerateFailureKind =
-  "auth" | "reference" | "validation" | "api" | "cancelled";
+  "auth" | "reference" | "validation" | "api" | "cancelled" | "blocked_tags";
 
 export interface ComicPanelParamsOverride {
   enabled: boolean;
@@ -1014,6 +1014,7 @@ export interface AppSettings extends Partial<Record<OutfitAliasSettingKey, strin
   standbyEnabled?: boolean;
   /** Default for the style newline switch in settings saved before it moved to generation parameters. */
   autoNormalizeStylePrompt?: boolean;
+  generationTagBlock?: import("../features/prompt-editor/generation-tag-block").GenerationTagBlockRule;
   /** Runtime-only fields whose original ciphertext is retained for recovery. */
   credentialIssues?: string[];
   outputMigrationNotice?: OutputMigrationNotice | null;

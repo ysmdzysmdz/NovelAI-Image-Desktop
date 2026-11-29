@@ -3,6 +3,8 @@
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { startMcpControlServer } = require('../dist-electron/electron/mcp/control-server.js');
+const { InspirationCatalog } = require('../dist-electron/electron/ipc/inspiration-catalog.js');
+const { callMcpInspirationTool } = require('../dist-electron/electron/mcp/inspiration-tools.js');
 const { mcpResult } = require('../dist-electron/src/shared/mcp.js');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -14,8 +16,14 @@ const assert = require('node:assert/strict');
   const directory = await fs.mkdtemp(path.join(root, 'mcp-stdio-'));
   const connectionFile = path.join(directory, 'connection.json');
   const calls = [];
+  const catalog = new InspirationCatalog({
+    artist: [], general: [], character: Array.from({ length: 9 }, (_, index) => ({
+      tag: `hero_${index}`, fields: { tag: `hero_${index}`, looks: 'blue_hair', outfit: 'school_uniform' },
+    })),
+  });
   const app = await startMcpControlServer({ connectionFile, call: async (name, args) => {
     calls.push({ name, args });
+    if (name === 'search_inspiration') return callMcpInspirationTool(args, catalog);
     return mcpResult({ ready: true, received: name, arguments: args });
   } });
   const transport = new StdioClientTransport({
@@ -41,11 +49,14 @@ const assert = require('node:assert/strict');
     const inspiration = tools.find(tool => tool.name === 'search_inspiration');
     assert.deepEqual(inspiration.inputSchema.properties.source.enum, ['artist', 'general', 'character']);
     assert.deepEqual(inspiration.inputSchema.required, ['source', 'query']);
-    assert.deepEqual(inspiration.inputSchema.properties.limit.enum, [0, 3]);
+    assert.deepEqual(inspiration.inputSchema.properties.limit.enum, [3, 8, 'all', 0]);
+    assert.equal(inspiration.inputSchema.properties.limit.default, 3);
+    assert.equal(inspiration.inputSchema.properties.advancedSearch.default, false);
+    assert.equal(inspiration.inputSchema.properties.ignoreLooksAndOutfit.default, true);
     for (const name of ['set_parameters', 'quote_generation', 'enqueue_generation']) {
       const model = tools.find(tool => tool.name === name).inputSchema.properties.parameters.properties.model;
+      assert.equal(model.type, 'string');
       assert(model.enum.includes('nai-diffusion-5-full-medium'));
-      assert.match(model.description, /固定使用 14 步/);
       const characters = tools.find(tool => tool.name === name).inputSchema.properties.charCaptions;
       assert.equal(characters.type, 'array');
       assert.equal(characters.maxItems, 22);
@@ -76,13 +87,20 @@ const assert = require('node:assert/strict');
     const badCharacter = await client.callTool({ name: 'quote_generation', arguments: { charCaptions: [{ prompt: 'a', x: 2 }] } });
     assert.equal(badCharacter.isError, true);
     assert.equal(calls.length, 3);
-    const searchArgs = { source: 'character', query: 'blue_hair long_hair', limit: 0 };
+    const searchArgs = { source: 'character', query: '(blue_hair|black_hair)+-glasses', advancedSearch: true, limit: 8 };
     const search = await client.callTool({ name: 'search_inspiration', arguments: searchArgs });
     assert(!search.isError, JSON.stringify(search));
-    assert.deepEqual(search.structuredContent.arguments, searchArgs);
+    assert.deepEqual(search.structuredContent, { total: 9, entries: Array.from({ length: 8 }, (_, index) => ({
+      tag: `hero_${index}`, fields: { tag: `hero_${index}` },
+    })) });
+    const allArgs = { ...searchArgs, limit: 'all', ignoreLooksAndOutfit: false };
+    const all = await client.callTool({ name: 'search_inspiration', arguments: allArgs });
+    assert(!all.isError, JSON.stringify(all));
+    assert.equal(all.structuredContent.entries.length, 9);
+    assert.deepEqual(all.structuredContent.entries[8].fields, { tag: 'hero_8', looks: 'blue_hair', outfit: 'school_uniform' });
     const badSearch = await client.callTool({ name: 'search_inspiration', arguments: { source: 'all', query: ' ' } });
     assert.equal(badSearch.isError, true);
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 5);
     const getJob = tools.find(tool => tool.name === 'get_job');
     assert.match(getJob.description, /整批任务/);
     assert.deepEqual(getJob.inputSchema.required, ['jobId']);
@@ -95,7 +113,7 @@ const assert = require('node:assert/strict');
       const invalidWait = await client.callTool({ name: 'get_job', arguments: { ...jobArgs, timeoutMs } });
       assert.equal(invalidWait.isError, true);
     }
-    assert.equal(calls.length, 5);
+    assert.equal(calls.length, 6);
     await app.close();
     const disconnected = await client.callTool({ name: 'get_state', arguments: {} });
     assert.equal(disconnected.isError, true);

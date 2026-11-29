@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { INSPIRATION_SOURCES, type InspirationEntry, type InspirationSource, type InspirationSearchRequest, type InspirationSearchResult } from "../../src/shared/inspiration";
+import { compileInspirationQuery } from "../../src/shared/inspiration-query";
 
 /** CSV with BOM, quoted commas/newlines and doubled quotes. */
 export function parseInspirationCsv(text: string): InspirationEntry[] {
@@ -46,25 +47,28 @@ export class InspirationCatalog {
   search(request: InspirationSearchRequest, options: { allResults?: boolean } = {}): InspirationSearchResult {
     if (!request || typeof request.query !== "string" || !Array.isArray(request.sources)
       || request.sources.some(source => !INSPIRATION_SOURCES.includes(source))
+      || (request.advancedSearch !== undefined && typeof request.advancedSearch !== "boolean")
       || [request.categoryL1, request.categoryL2, request.series].some(value => value !== undefined && value !== null && typeof value !== "string")) {
       throw new Error("Invalid inspiration search request");
     }
     const isFiltered = (value: string | null | undefined) => value === null || !!value;
     const matchesField = (field: string | undefined, filter: string | null | undefined) =>
       !isFiltered(filter) || (filter === null ? !field?.trim() : field === filter);
-    const keywords = [...new Set(request.query.toLowerCase().trim().split(/\s+/).filter(Boolean))];
+    const matchesQuery = compileInspirationQuery(request.query, request.advancedSearch);
+    if (!matchesQuery) throw new SyntaxError("Invalid advanced inspiration query");
+    const hasQuery = !!request.query.trim();
     const pageSize = 60;
     const seen = new Set<string>();
     const groups: InspirationSearchResult["groups"] = [];
     for (const source of INSPIRATION_SOURCES) {
       if (!request.sources.includes(source)) continue;
       const hasFilter = source === "general" ? (isFiltered(request.categoryL1) || isFiltered(request.categoryL2)) : source === "character" && isFiltered(request.series);
-      if (!keywords.length && !hasFilter) continue;
+      if (!hasQuery && !hasFilter) continue;
       const matches = this.sources[source].filter(({ text, key, entry }) => {
         if (source === "general" && (!matchesField(entry.fields.category_l1, request.categoryL1)
           || !matchesField(entry.fields.category_l2, request.categoryL2))) return false;
         if (source === "character" && !matchesField(entry.fields.series, request.series)) return false;
-        if (seen.has(key) || !keywords.every(keyword => text.includes(keyword))) return false;
+        if (seen.has(key) || !matchesQuery(text)) return false;
         seen.add(key);
         return true;
       });

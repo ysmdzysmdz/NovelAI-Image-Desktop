@@ -6,9 +6,14 @@ export function callMcpInspirationTool(args: Record<string, unknown>, catalog: I
   validateMcpCall("search_inspiration", args);
   const source = args.source as InspirationSource;
   const query = args.query as string;
-  const allResults = args.limit === 0;
-  const result = catalog.search({ query, sources: [source] }, { allResults });
+  const advancedSearch = args.advancedSearch === true;
+  const allResults = args.limit === "all" || args.limit === 0;
+  const result = catalog.search({ query, sources: [source], advancedSearch }, { allResults });
   const group = result.groups[0];
-  const total = group?.total ?? 0;
-  return mcpResult({ total, entries: (allResults ? group?.entries : group?.entries.slice(0, 3)) ?? [] });
+  let entries = group?.entries ?? [];
+  if (!allResults) entries = entries.slice(0, args.limit === 8 ? 8 : 3);
+  if (args.ignoreLooksAndOutfit !== false) {
+    entries = entries.map(({ tag, fields: { looks, outfit, ...fields } }) => ({ tag, fields }));
+  }
+  return mcpResult({ total: group?.total ?? 0, entries });
 }

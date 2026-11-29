@@ -47,7 +47,7 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 | 工具 | 用途 |
 | --- | --- |
 | `get_prompt_guide` | 离线返回随应用打包的指南 Markdown 原文。主题 `base` 对应[通用出图规范](base.md)，`multi_character` 对应[多角色提示词](multi-character.md)，`model_full` 对应 [V5 Full](model-full.md)，`model_medium` 对应 [V5 Full Medium](model-medium.md) |
-| `search_inspiration` | 选择 artist/general/character，按空格分隔关键词取交集，默认最多返回 3 条灵感胶囊数据，limit=0 返回全部，附匹配总数 |
+| `search_inspiration` | 搜索本地画师、通用或角色标签，支持高级搜索。可返回前 3 条、前 8 条或全部匹配记录，附匹配总数 |
 | `get_state` | 当前参数、账户摘要、共享队列、最近 50 个 MCP 任务；不返回 API Token、代理设置或参考图字节 |
 | `set_parameters` | 修改桌面参数；可同时设置 `batchCount`，不会触发生图 |
 | `quote_generation` | 根据当前参考图、角色和可选参数覆盖，报价 1–20 张文生图；不会发送生图请求 |
@@ -67,17 +67,29 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 
 ## 灵感胶囊搜索
 
-主要用于锁定 character tag 的 `looks`（外观）和 `outfit`（服装），以及查询 general tag 是否收录为标准 Danbooru tag。查询依据是本地数据，不是实时 Danbooru 校验；未命中不代表该标签一定不标准。
+可以查询本地画师、通用或角色标签，也可以按角色外观和服装查找记录。查询使用本地数据。需要读取角色的外观和服装时，传入 `ignoreLooksAndOutfit: false`。
 
-Agent 调用示例：
+普通搜索示例
 
 ```json
 { "source": "character", "query": "blue_hair long_hair" }
 ```
 
-`search_inspiration` 的 `source`、`query` 必填。一次选择一个来源，多词标签保留下划线，多个关键词用空格分隔。匹配不区分大小写，每个关键词都必须在同一条记录的可搜索字段中出现（子串匹配，可以跨字段）；不是跨来源求交集。`count` 不参与搜索，空白查询会报错。
+高级搜索示例
 
-可提供的数据已写入 MCP 工具说明，agent 发现工具时即可读取：
+```json
+{ "source": "character", "query": "(blue_hair | black_hair) + -glasses", "advancedSearch": true, "ignoreLooksAndOutfit": false, "limit": 8 }
+```
+
+`source` 和 `query` 必填。一次选择一个来源，多词标签保留下划线。匹配在同一条记录的可搜索字段中进行，使用不区分大小写的子串匹配，可以跨字段。空白查询会报错，`count` 只用于展示。
+
+| 可选参数 | 默认值 | 行为 |
+| --- | --- | --- |
+| `advancedSearch` | `false` | 默认以空格分隔关键词，并要求命中全部关键词。开启后用 `()` 分组、`\|` 表示或、`+` 表示且、`-` 放在关键词或括号前表示排除。优先级从高到低为 `-`、`+`、`\|`，空格只分隔关键词。 |
+| `ignoreLooksAndOutfit` | `true` | 开启时从响应中省略 `looks` 和 `outfit`。这两个字段始终参与搜索匹配。 |
+| `limit` | `3` | `3`、`8` 分别返回最多 3 条和 8 条。`"all"` 返回全部匹配记录，兼容旧值 `0`。 |
+
+各来源的可用字段如下。
 
 | 来源 | 返回字段 |
 | --- | --- |
@@ -85,7 +97,7 @@ Agent 调用示例：
 | general | tag、aliases、zh（中文）、count、notes、category_l1（一级分类）、category_l2（二级分类） |
 | character | tag、aliases、zh、count、notes、series（作品系列）、looks（外观）、outfit（服装） |
 
-返回值仅包含 `entries: [{ tag, fields }]` 和 `total`（全部匹配数）。可选参数 `limit` 仅接受 `0` 或 `3`，默认 `3`：`3` 最多返回前 3 条，`0` 返回全部匹配记录（不受界面每页 60 条限制）；无匹配时返回 `entries: []`、`total: 0`。`fields` 保留 CSV 原始字符串（包括 count），空字符串表示未记录。不提供分页，agent 可增加关键词缩小范围。可用字段说明保留在工具描述中，不在每次结果中重复返回。Agent 应优先使用 `limit: 3`，避免返回数据过多挤占上下文；仅在确实需要全部匹配数据时使用 `limit: 0`。
+响应包含 `entries: [{ tag, fields }]` 和 `total`（全部匹配数）。无匹配时返回 `entries: []`、`total: 0`。`fields` 保留 CSV 原始字符串，空字符串表示未记录。使用 `limit: "all"` 可以一次取回超出桌面分页大小的匹配记录。
 
 搜索复用桌面的当前本地数据索引，编辑保存后即时生效，无需打开灵感胶囊面板。此工具不修改提示词，也不触发生图。更新构建后重启桌面应用并刷新 MCP 连接即可发现工具。
 

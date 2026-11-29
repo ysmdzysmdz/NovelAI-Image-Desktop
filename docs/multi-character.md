@@ -11,21 +11,29 @@
 
 | 部分 | 作用 | MCP 字段 |
 | --- | --- | --- |
-| **base prompt** | 场景、风格、人数、镜头、构图 | `parameters.positivePrompt` |
-| **角色 prompt** | 单个角色的外观/服装/动作 | `charCaptions[i].prompt` |
+| **base prompt** | 场景、风格、人数 | `parameters.positivePrompt` |
+| **角色 prompt** | 单个角色的外观/服装/动作/镜头/构图 | `charCaptions[i].prompt` |
 
-**核心规则(最容易错的一条)**:
+**核心规则(最容易错的)**:
 
 > **人数标签(`1girl` / `2girls` / `3others` …)只写在 base prompt 里.
-> 每个角色 prompt 里只写 `girl` / `boy` / `other`,不要带数字.**
+
+> 每个角色 prompt 开头要写 `girl` / `boy` / `other`,不要带数字.**
 
 否则计数会重复,模型要么画出多余的人,要么把同一个角色画两遍.
 
 ```
-base:      2girls, side_by_side, indoors, stage, stage_lights, cowboy_shot
-角色 1:    girl, long_hair, purple_hair, purple_eyes, white_blouse
-角色 2:    girl, very_long_hair, black_hair, red_eyes, turtleneck
+base:      2girls, side_by_side, indoors, stage, stage_lights,
+角色 1:    girl, long_hair, purple_hair, purple_eyes, white_blouse,full_body
+角色 2:    girl, very_long_hair, black_hair, red_eyes, turtleneck,cowboy_shot
 ```
+>实测base prompt中的动作并不会对全部角色生效,甚至会不会生效也很混乱=>直接在角色 prompt中写角色的外观/服装/动作,自然语言描述也是一样,并且用source# target# mutual#标注清楚(见4).
+
+>实测在每个角色 prompt中写from below(镜头),full_body/side_view(构图)比在base prompt写要稳定=>直接在角色 prompt中写角色的镜头/构图.
+
+>负面提示词也一样,凡是角色的外观/服装/动作/镜头/构图等,只写在角色 prompt中.
+
+>多角色提示词组装时,依然要按照 组间换行,组内逗号 的规则
 
 ---
 
@@ -100,13 +108,13 @@ base:      2girls, side_by_side, indoors, stage, stage_lights, cowboy_shot
     "ucPreset": 0,
     "qualityPreset": "none",
     "seedMode": "random",
-    "positivePrompt": "ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed\n2girls, side_by_side, indoors, stage, stage_lights, falling_petals\ncowboy_shot, from_above, centered",
+    "positivePrompt": "ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed\n2girls, indoors, stage, stage_lights, falling_petals\n-2::<负面>::",
     "negativePrompt": "",
     "stylePrompt": "artist:xxx, year 2025, year 2026"
   },
   "charCaptions": [
-    { "prompt": "girl, long_hair, purple_hair, purple_eyes, blunt_bangs, white_blouse, pleated_skirt, hands_on_own_hips", "useCoords": true, "x": 0.32, "y": 0.5 },
-    { "prompt": "girl, very_long_hair, black_hair, red_eyes, turtleneck, ripped_jeans, source#pointing", "useCoords": true, "x": 0.68, "y": 0.5 }
+    { "prompt": "girl, long_hair, purple_hair, purple_eyes, blunt_bangs, white_blouse, pleated_skirt\nsource#licking_armpit\nfull_body\n自然语言\n-2::<角色负面>::", "useCoords": true, "x": 0.32, "y": 0.5 },
+    { "prompt": "girl, very_long_hair, black_hair, red_eyes, turtleneck, ripped_jeans\ntarget#licking_armpit\ncowbody_shot\n自然语言\n-2::<角色负面>::", "useCoords": true, "x": 0.68, "y": 0.5 }
   ],
   "count": 1,
   "maxAnlas": 120

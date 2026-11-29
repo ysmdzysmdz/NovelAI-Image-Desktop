@@ -70,6 +70,31 @@ describe("inspiration catalog", () => {
     expect(catalog.search({ query: "HATSUNE red", sources: ["character"] }).groups).toEqual([]);
   });
 
+  it("applies explicit boolean operators with precedence, grouping and filters only in advanced mode", () => {
+    const items = [
+      entry("miku", { looks: "blue_hair", series: "A" }),
+      entry("alice", { looks: "blue_hair glasses", series: "A" }),
+      entry("bob", { looks: "black_hair glasses", series: "B" }),
+      entry("carol", { looks: "black_hair", series: "B" }),
+      entry("red-hair", { looks: "red_hair", series: "A" }),
+    ];
+    const catalog = new InspirationCatalog({ artist: [], general: [], character: items });
+    const search = (query: string, advancedSearch?: boolean, series?: string) =>
+      catalog.search({ query, sources: ["character"], advancedSearch, series }).groups.flatMap(group => group.entries.map(item => item.tag));
+
+    expect(search("BLUE_HAIR | black_hair + -glasses", true)).toEqual(["miku", "alice", "carol"]);
+    expect(search("(BLUE_HAIR|black_hair)+-glasses", true)).toEqual(["miku", "carol"]);
+    expect(search("(blue_hair | black_hair) + -glasses", true, "B")).toEqual(["carol"]);
+    expect(search("-((blue_hair|black_hair)+glasses)", true)).toEqual(["miku", "carol", "red-hair"]);
+    expect(search("  ", true, "B")).toEqual(["bob", "carol"]);
+    expect(search("blue_hair glasses")).toEqual(["alice"]);
+    expect(search("red-hair", false)).toEqual(["red-hair"]);
+    expect(search("blue_hair|black_hair", false)).toEqual([]);
+    for (const invalid of ["blue_hair glasses", "blue_hair |", "(blue_hair", "blue_hair)", "()", "-"]) {
+      expect(() => search(invalid, true)).toThrow(SyntaxError);
+    }
+  });
+
   it("honors selected sources and deduplicates records", () => {
     expect(catalog.search({ query: "蓝发", sources: ["general", "character"] }).groups.map(group => [group.source, group.total]))
       .toEqual([["general", 1], ["character", 1]]);

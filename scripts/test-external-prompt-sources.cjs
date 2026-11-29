@@ -21,6 +21,7 @@ if (!process.versions.electron) {
             let active=true;
             const saved=[],searched=[],localSearched=[];
             window.naiDesktop={setSetting:async(key,value)=>{saved.push({key,value});return value;},
+              listLocalData:async()=>({filterCounts:null}),
               searchExternalPromptSource:async(query,id,purpose)=>{searched.push({query,id,purpose});return [{tag:'blue_eyes',description:'蓝眼睛',count:0,category:0}];},
               searchInspiration:async(request)=>{localSearched.push(request);return {groups:[],pageSize:60};},testTagServer:async()=>({ok:true,message:'OK',tags:[]})};
             useAppStore.setState({settings:{language:'zh-CN',externalPromptSources:[],promptDataSources:[]}});
@@ -32,6 +33,10 @@ if (!process.versions.electron) {
             const input=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
             render();await wait(20);
             const search=()=>document.querySelector('.inspiration-search-controls input[type=search]');
+            const advanced=document.querySelector('.inspiration-search-controls [role=switch]');
+            check(advanced.getAttribute('aria-checked')==='false','Advanced search must default to off');
+            check(advanced.getBoundingClientRect().right<=search().getBoundingClientRect().left,'Advanced switch must sit before the search field');
+            check(advanced.title.includes('(蓝发 | 黑发) + -眼镜'),'Missing advanced search tooltip');
             check(document.activeElement===search(),'Capsule search did not focus on open');
             active=false;render();search().blur();active=true;render();await wait(20);
             check(document.activeElement===search(),'Capsule search did not focus on reopen');
@@ -72,8 +77,25 @@ if (!process.versions.electron) {
             flushSync(()=>query.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'蓝'})));
             // Chromium may send one last input event after compositionend.
             flushSync(()=>input(query,'蓝'));await wait(250);
-            check(localSearched.length===1&&localSearched[0].query==='蓝','IME must search committed text once locally');
+            check(localSearched.length===1&&localSearched[0].query==='蓝'&&!localSearched[0].advancedSearch,'IME must search committed text once in basic mode');
             check(searched.length===2&&searched.every(r=>r.query==='蓝'),'IME must search committed text once per external source');
+
+            searched.length=0;localSearched.length=0;
+            flushSync(()=>input(query,'blue black'));
+            flushSync(()=>advanced.click());await wait(250);
+            check(advanced.getAttribute('aria-checked')==='true','Advanced switch state did not update');
+            check(!document.querySelector('.inspiration-search-controls').textContent.includes(advanced.title),'Tooltip text must stay out of the layout');
+            check(query.getAttribute('aria-invalid')==='true','Advanced search must require explicit operators');
+            check(searched.length===0&&localSearched.length===0,'Invalid expression triggered a search');
+            const expression='(blue | black) + -red';
+            flushSync(()=>input(query,expression));await wait(250);
+            check(!query.hasAttribute('aria-invalid'),'Valid expression still marked invalid');
+            check(localSearched.length===1&&localSearched[0].query===expression&&localSearched[0].advancedSearch,'Advanced expression did not reach the catalog');
+            check(searched.length===0&&choice.disabled,'Advanced expression reached an external source');
+            flushSync(()=>advanced.click());await wait(250);
+            check(localSearched.length===2&&!localSearched[1].advancedSearch,'Switching off must rerun the same query in basic mode');
+            check(searched.length===2&&!choice.disabled,'Switching off must resume external search');
+
             searched.length=0;localSearched.length=0;
             flushSync(()=>input(query,''));await wait(250);
             check(searched.length===0&&localSearched.length===0,'Clearing query triggered a search');
@@ -87,7 +109,7 @@ if (!process.versions.electron) {
             check(first().querySelectorAll('.toggle input').length===2,'stdio must hide proxy switch');
             check(useAppStore.getState().settings.externalPromptSources[0].type==='stdio','Transport change not saved');
             root.unmount();
-            return 'PASS: add multiple sources, rename, save, delete, independent switches, capsule name and selection sync, grouped external search, IME preedit suppression and committed search, clear query';
+            return 'PASS: external source settings, grouped search, IME, advanced search toggle and syntax validation, clear query';
           };
         `; } }],
       build: { write: false, lib: { entry: root + '/prompt-test.js', formats: ['iife'], name: 'PromptTest' }, minify: false },

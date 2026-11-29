@@ -75,6 +75,70 @@ describe("text-to-image completion logging", () => {
     else expect(result).toMatchObject({ statusCode: 422, message: expect.stringContaining("角色提示词拼接重试已关闭") });
   });
 
+  it.each(["generate", "img2img", "infill"] as const)("blocks final weighted tags and expanded wildcards before sending %s", async action => {
+    mocks.getSettings.mockReturnValue({ ...mocks.getSettings(), language: "zh-CN", generationTagBlock: {
+      enabled: true, tags: "Blue_Eyes，school_uniform, lowres, side_profile, red_gloves, draft, ignored, gloves", reason: "测试规则",
+    } });
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    const input = { ...params, model: "nai-diffusion-5-full" as const, width: 64, height: 64, qualityPreset: "none" as const, ucPreset: 3 as const,
+      stylePrompt: "// ignored\n{draft|blue eyes}", positivePrompt: "[blue eyes, school uniform]", negativePrompt: "1.2::fog, lowres::",
+    };
+    const charCaptions = [{ prompt: "side profile", negativePrompt: "red gloves", useCoords: false, x: 0.5, y: 0.5 }];
+    const extras = { vibeImages: [], charCaptions };
+    const png = new PNG({ width: 64, height: 64 });
+    png.data.fill(255);
+    const bytes = PNG.sync.write(png);
+    const source = path.join(directory, "source.png");
+    await fs.writeFile(source, bytes);
+    const result = action === "generate"
+      ? await generateImage(input, extras)
+      : action === "img2img"
+        ? await generateI2I(input, DEFAULT_I2I_PARAMS, extras, source)
+        : await inpaintImage(input, "nai-diffusion-5-full-inpainting", bytes.toString("base64"), 1, 0, charCaptions, source);
+
+    expect(result).toEqual({ ok: false, items: [], failureKind: "blocked_tags",
+      message: "禁止的标签：Blue_Eyes(风格/正面), school_uniform(正面), lowres(负面), side_profile(角色1正面), red_gloves(角色1负面)，理由：测试规则" });
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(mocks.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { checkCharacterPairs: undefined, second: "source#hug, target#wave, source#look", blocked: true },
+    { checkCharacterPairs: true, second: "source#hug", blocked: false },
+    { checkCharacterPairs: false, second: "source#look", blocked: false },
+  ])("checks character pairs across positive prompts: $second, enabled=$checkCharacterPairs", async ({ checkCharacterPairs, second, blocked }) => {
+    mocks.getSettings.mockReturnValue({ ...mocks.getSettings(), language: "zh-CN", generationTagBlock: { checkCharacterPairs } });
+    mocks.post.mockRejectedValue({ response: { status: 400, data: { message: "invalid prompt" } } });
+    const charCaptions = ["", "1.2::target#hug::", second + (blocked ? ", target#hug" : "")].map(prompt => ({
+      prompt, negativePrompt: "source#wave", useCoords: false, x: 0.5, y: 0.5,
+    }));
+    const result = await generateImage({ ...params, model: "nai-diffusion-5-full", positivePrompt: "target#look" }, { vibeImages: [], charCaptions });
+    if (blocked) {
+      expect(result.message.split("\n")).toEqual(["缺失对应角色3的source#hug", "缺失对应角色3的source#wave", "缺失对应角色3的target#look"]);
+      expect(result.failureKind).toBe("blocked_tags");
+      expect(mocks.post).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.post).toHaveBeenCalled();
+    }
+  });
+
+  it("only checks tags actually sent, with an opt-out for the local rule", async () => {
+    const settings = mocks.getSettings();
+    const generationTagBlock = { enabled: true, tags: "draft, eyes, excluded, red hair", reason: "test" };
+    mocks.getSettings.mockReturnValue({ ...settings, generationTagBlock });
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    mocks.post.mockRejectedValue({ response: { status: 422, data: { message: "validation error" } } });
+    const input = { ...params, model: "nai-diffusion-5-full-medium" as const, stylePrompt: "", qualityPreset: "none" as const,
+      positivePrompt: "{draft|blue eyes} // excluded", negativePrompt: "red hair",
+    };
+    expect((await generateImage(input)).statusCode).toBe(422);
+    expect(mocks.post.mock.calls[0][1].input.trim()).toBe("blue eyes");
+    expect((await generateImage({ ...input, positivePrompt: "red hair" })).failureKind).toBe("blocked_tags");
+    mocks.getSettings.mockReturnValue({ ...settings, generationTagBlock: { ...generationTagBlock, enabled: false } });
+    expect((await generateImage({ ...input, positivePrompt: "red hair" })).statusCode).toBe(422);
+    expect(mocks.post).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["generate", "img2img", "infill"] as const)("reuses the expanded prompts on %s retry and saves the editor prompts", async action => {
     const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
     const image = new PNG({ width: 64, height: 64 });

@@ -2,10 +2,11 @@ import { externalPromptSources, type ExternalPromptSource } from "../../src/shar
 import { sourceProxyConfig } from "./proxy";
 import { qualityTags, ucPresetText } from "../../src/shared/nai-prompt-presets";
 import { hasConflictingNAIReferences, isNAIMediumModel } from "../../src/shared/types";
-import { desktopUiText } from "../../src/shared/i18n";
+import { desktopUiFormat, desktopUiText } from "../../src/shared/i18n";
 import { trackGenerationDelivery } from "./generation-delivery";
 import { generationAnlasSpent } from "./generation-log";
 import { stripPromptComments } from "../../src/features/prompt-editor/prompt-comments";
+import { findBlockedGenerationTags, findMissingCharacterPairs } from "../../src/features/prompt-editor/generation-tag-block";
 import { mapCharacterPrompts } from "../../src/features/prompt-editor/prompt-normalize";
 import { expandWildcards } from "../../src/features/prompt-editor/wildcards";
 import { resolvePromptRequestOptions } from "../../src/shared/prompt-request-options";
@@ -373,7 +374,8 @@ function finiteClamped(value: number, fallback: number) {
 
 function normalizedCharCaptions(extras: GenerateExtras | undefined, model: string) {
   return (extras?.charCaptions ?? [])
-    .map((c) => ({
+    .map((c, index) => ({
+      index: index + 1,
       prompt: stripPromptComments(c.prompt),
       negativePrompt: stripPromptComments(c.negativePrompt ?? ""),
       useCoords: Boolean(c.useCoords),
@@ -655,6 +657,52 @@ export function buildPayload(
     model: params.model,
     action: "generate",
     parameters,
+  };
+}
+
+function blockedGenerationResult(params: PayloadParams, seed: number, extras?: GenerateExtras): GenerateResult | undefined {
+  const { generationTagBlock, language } = getSettings();
+  if (generationTagBlock?.checkCharacterPairs !== false && isV4Plus(params.model)) {
+    const missing = findMissingCharacterPairs(normalizedCharCaptions(extras, params.model));
+    if (missing.length) {
+      const message = missing.map(({ index, missing: tag }) =>
+        desktopUiFormat(language, "normalize.missingCharacterPair", { index, tag })).join("\n");
+      return { ok: false, items: [], failureKind: "blocked_tags", message };
+    }
+  }
+  if (!generationTagBlock?.enabled || !generationTagBlock.tags) return;
+  // Use the actual payload's prompt rules without preparing or sending references.
+  const { input, parameters } = buildPayload(params, seed, extras && { ...extras, vibeImages: [], preciseReferences: [] });
+  const locations = new Map<string, Set<string>>();
+  const record = (tag: string, location: string) => {
+    const sources = locations.get(tag) ?? new Set<string>();
+    sources.add(location);
+    locations.set(tag, sources);
+  };
+  const match = (prompt: string) => findBlockedGenerationTags(generationTagBlock.tags, [prompt]);
+  const style = new Set(match(stripPromptComments(params.stylePrompt)));
+  const positive = new Set(match(stripPromptComments(params.positivePrompt)));
+  for (const tag of match(input)) {
+    if (style.has(tag)) record(tag, desktopUiText(language, "reference.type.style"));
+    if (positive.has(tag) || !style.has(tag)) record(tag, desktopUiText(language, "normalize.tagPositive"));
+  }
+  for (const tag of match(parameters.negative_prompt as string)) record(tag, desktopUiText(language, "normalize.tagNegative"));
+  const indices = (extras?.charCaptions ?? []).flatMap((character, index) =>
+    stripPromptComments(character.prompt).trim() ? [index + 1] : []);
+  for (const key of ["v4_prompt", "v4_negative_prompt"]) {
+    const prompt = parameters[key] as { caption: { char_captions: { char_caption: string }[] } } | undefined;
+    prompt?.caption.char_captions.forEach((character, index) => {
+      const location = desktopUiFormat(language, key === "v4_prompt" ? "normalize.tagCharacterPositive" : "normalize.tagCharacterNegative", { index: indices[index] });
+      for (const tag of match(character.char_caption)) record(tag, location);
+    });
+  }
+  const tags = Array.from(locations, ([tag, sources]) => `${tag}(${[...sources].join("/")})`);
+  if (!tags.length) return;
+  return {
+    ok: false, items: [], failureKind: "blocked_tags",
+    message: desktopUiFormat(language, "normalize.blockedTagsNotice", {
+      tags: tags.join(", "), reason: generationTagBlock.reason || desktopUiText(language, "normalize.blockedTagsNoReason"),
+    }),
   };
 }
 
@@ -3144,18 +3192,20 @@ export async function generateImage(
   const job = beginJob();
 
   try {
+    const request = prepareRequestPrompts(params, extras);
+    const blocked = blockedGenerationResult(request.params, actualSeed, request.extras);
+    if (blocked) return finish(blocked);
     if (measureAnlas) anlasBefore = await readBalance();
     attemptStarted = true;
     const prepared = await prepareExtras(
-      params,
-      extras,
+      request.params,
+      request.extras,
       job.controller.signal,
     );
-    const request = prepareRequestPrompts(params, prepared);
     params = request.params;
-    const buffers = await postWithCharacterPromptFallback(params, request.extras, mode =>
+    const buffers = await postWithCharacterPromptFallback(params, prepared, mode =>
       postGenerateImageWithOptionalPreview(
-        buildPayload(params, actualSeed, request.extras, mode),
+        buildPayload(params, actualSeed, prepared, mode),
         job.controller.signal,
         saveOptions?.onPreview,
       ),
@@ -3220,9 +3270,12 @@ export async function generateI2I(
       ? params.seed
       : crypto.randomInt(1, 2_147_483_647);
   try {
+    const request = prepareRequestPrompts(params, extras);
+    const blocked = blockedGenerationResult(request.params, actualSeed, request.extras);
+    if (blocked) return blocked;
     const prepared = await prepareExtras(
-      params,
-      extras,
+      request.params,
+      request.extras,
       job.controller.signal,
     );
     // Resize the source to the requested output dimensions — NovelAI's img2img
@@ -3250,11 +3303,10 @@ export async function generateI2I(
       return payload;
     };
 
-    const request = prepareRequestPrompts(params, prepared);
     params = request.params;
-    const buffers = await postWithCharacterPromptFallback(params, request.extras, mode =>
+    const buffers = await postWithCharacterPromptFallback(params, prepared, mode =>
       postGenerateImage(
-        applyI2I(buildPayload(params, actualSeed, request.extras, mode)),
+        applyI2I(buildPayload(params, actualSeed, prepared, mode)),
         job.controller.signal,
       ),
     );
@@ -3333,6 +3385,8 @@ export async function inpaintImage(
     for (let index = 0; index < candidates.length; index += 1) {
       chosenModel = candidates[index];
       const inpaintParams = { ...historyParams, model: chosenModel };
+      const blocked = blockedGenerationResult(inpaintParams, actualSeed, request.extras);
+      if (blocked) return blocked;
       try {
         buffers = await postWithCharacterPromptFallback(inpaintParams, request.extras, mode =>
           postGenerateImage(buildInpaintPayload(inpaintParams, mode), job.controller.signal),

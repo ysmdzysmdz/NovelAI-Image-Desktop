@@ -87,6 +87,26 @@ describe("main generation queue", () => {
     expect(useAppStore.getState().params).toMatchObject(prompts);
   });
 
+  it("stops the initial batch at a blocked image and exposes the notice for the Generate button", async () => {
+    const message = "禁止的标签：blue eyes，理由：测试规则";
+    const generate = vi.fn().mockResolvedValue({ ok: false, message, failureKind: "blocked_tags", items: [] });
+    vi.stubGlobal("window", { naiDesktop: {
+      hasToken: vi.fn().mockResolvedValue({ hasToken: true, anlasBalance: 100 }),
+      quoteAnlas: vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 }), generate,
+    } });
+    useAppStore.setState(state => ({
+      account: { hasToken: true, anlasBalance: 100 }, batchCount: 3,
+      params: { ...state.params, positivePrompt: "blue eyes" },
+    }));
+
+    await useAppStore.getState().generate();
+
+    expect(generate).toHaveBeenCalledOnce();
+    expect(useAppStore.getState()).toMatchObject({
+      generationTagBlockNotice: { feature: "generate", message }, isGenerating: false, lastError: message, toast: "",
+    });
+  });
+
   it.each(["generateI2I", "inpaint"] as const)("applies the same editor rules when starting %s", async action => {
     useAppStore.setState(state => ({
       params: { ...state.params, stylePrompt: "artist,ARTIST", positivePrompt: "City., CITY.", negativePrompt: "blur, BLUR" },

@@ -3,6 +3,7 @@ import { StandbySettings } from "../features/settings/StandbySettings";
 import { ExternalPromptSources } from "../features/settings/ExternalPromptSources";
 import { isNAIMediumModel } from "../shared/types";
 import { WeightStepButton } from "../features/prompt-editor/WeightStepButton";
+import { GenerationTagBlockSettings } from "../features/prompt-editor/GenerationTagBlockSettings";
 import { PromptColorSettings } from "../features/settings/PromptColorSettings";
 import { applyPromptColors } from "../features/prompt-editor/prompt-colors";
 import { PROMPT_REQUEST_OPTION_KEYS, resolvePromptRequestOptions } from "../shared/prompt-request-options";
@@ -44,7 +45,7 @@ const loadMetadataInspector = () => import("../features/metadata/MetadataInspect
 const OnlineGalleryPage = lazy(loadOnlineGalleryPage);
 const InpaintCanvas = lazy(loadInpaintCanvas);
 const MetadataInspector = lazy(loadMetadataInspector);
-import { selectGenerationReferences, selectWorkbenchSource, useAppStore, type I2IRunOverrides } from "./store";
+import { selectGenerationReferences, selectWorkbenchSource, useAppStore, type I2IRunOverrides, type PromptGenerationFeature } from "./store";
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "../features/inpaint/inpaint-brush";
 import { droppedImagePath, hasDraggedFiles } from "../shared/images/drag-drop";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
@@ -1230,56 +1231,60 @@ function PromptNormalizeModal({
   return (
     <AppPortal>
       <div className="modal-backdrop" onMouseDown={onClose}>
-        <div className="modal normalize-modal" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal normalize-modal normalize-settings-modal" onMouseDown={(e) => e.stopPropagation()}>
           <header>
             <h2>{t("normalize.title")}</h2>
             <button aria-label={t("common.close")} onClick={onClose}><Icon name="close" /></button>
           </header>
-          <div className="normalize-body">
-            <h3 className="normalize-section-title">{t("normalize.automatic")}</h3>
-            <small className="muted">{t("normalize.automaticHint")}</small>
-            <div className="normalize-auto-options" role="group" aria-label={t("normalize.editorRules")}>
-              <strong>{t("normalize.editorRules")}</strong>
-              <label className="checkbox-line">
-                <input type="checkbox" checked={requestOptions.normalizeTags}
-                  onChange={e => setParam("promptRequestOptions", { ...requestOptions, normalizeTags: e.target.checked })} />
-                <span>{t("normalize.normalizeTags")}</span>
-              </label>
-            </div>
-            <div className="normalize-auto-options" role="group" aria-label={t("normalize.requestRules")}>
-              <strong>{t("normalize.requestRules")}</strong>
-              {PROMPT_REQUEST_OPTION_KEYS.map(key => (
-                <label key={key} className="checkbox-line">
-                  <input type="checkbox" checked={requestOptions[key]} disabled={key === "stripComments"}
-                    onChange={e => setParam("promptRequestOptions", { ...requestOptions, [key]: e.target.checked })} />
-                  <span>{t(`normalize.request.${key}`)}</span>
+          <div className="normalize-columns">
+            <section className="normalize-column">
+              <h3 className="normalize-section-title">{t("normalize.automatic")}</h3>
+              <small className="muted">{t("normalize.automaticHint")}</small>
+              <div className="normalize-auto-options" role="group" aria-label={t("normalize.editorRules")}>
+                <strong>{t("normalize.editorRules")}</strong>
+                <label className="checkbox-line">
+                  <input type="checkbox" checked={requestOptions.normalizeTags}
+                    onChange={e => setParam("promptRequestOptions", { ...requestOptions, normalizeTags: e.target.checked })} />
+                  <span>{t("normalize.normalizeTags")}</span>
                 </label>
-              ))}
-            </div>
-            <h3 className="normalize-section-title">{t("normalize.manual")}</h3>
-            <div className="normalize-options">
-              {NORMALIZE_LABELS.map(({ key, label }) => (
-                <label key={key} className="checkbox-line">
-                  <input
-                    type="checkbox"
-                    checked={opts[key]}
-                    onChange={(e) => setOpts((o) => ({ ...o, [key]: e.target.checked }))}
-                  />
-                  <span>{t(`normalize.option.${key}`) || label}</span>
-                </label>
-              ))}
-            </div>
-            <div className="normalize-preview">
-              <small>{t("normalize.preview")}</small>
-              <div className="normalize-preview-box">{preview || t("normalize.empty")}</div>
-            </div>
+              </div>
+              <div className="normalize-auto-options" role="group" aria-label={t("normalize.requestRules")}>
+                <strong>{t("normalize.requestRules")}</strong>
+                {PROMPT_REQUEST_OPTION_KEYS.map(key => (
+                  <label key={key} className="checkbox-line">
+                    <input type="checkbox" checked={requestOptions[key]} disabled={key === "stripComments"}
+                      onChange={e => setParam("promptRequestOptions", { ...requestOptions, [key]: e.target.checked })} />
+                    <span>{t(`normalize.request.${key}`)}</span>
+                  </label>
+                ))}
+              </div>
+              <GenerationTagBlockSettings />
+            </section>
+            <section className="normalize-column">
+              <h3 className="normalize-section-title">{t("normalize.manual")}</h3>
+              <div className="normalize-options">
+                {NORMALIZE_LABELS.map(({ key, label }) => (
+                  <label key={key} className="checkbox-line">
+                    <input
+                      type="checkbox"
+                      checked={opts[key]}
+                      onChange={(e) => setOpts((o) => ({ ...o, [key]: e.target.checked }))}
+                    />
+                    <span>{t(`normalize.option.${key}`) || label}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="normalize-preview">
+                <small>{t("normalize.preview")}</small>
+                <div className="normalize-preview-box">{preview || t("normalize.empty")}</div>
+              </div>
+              <div className="normalize-manual-action">
+                <Button variant="primary" disabled={!preview.trim()} onClick={() => onApply(preview)}>
+                  {t("normalize.applyManual")}
+                </Button>
+              </div>
+            </section>
           </div>
-          <footer>
-            <Button onClick={onClose}>{t("common.cancel")}</Button>
-            <Button variant="primary" disabled={!preview.trim()} onClick={() => onApply(preview)}>
-              {t("common.apply")}
-            </Button>
-          </footer>
         </div>
       </div>
     </AppPortal>
@@ -1734,6 +1739,7 @@ function AccountAndRunButton({
   allowQueue = false,
   disabled = false,
   disabledReason = "",
+  tagBlockFeature,
 }: {
   label: string;
   onRun: () => void;
@@ -1744,6 +1750,7 @@ function AccountAndRunButton({
   allowQueue?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  tagBlockFeature?: PromptGenerationFeature;
 }) {
   const account = useAppStore((state) => state.account);
   const language = useAppStore((state) => state.settings?.language);
@@ -1755,11 +1762,14 @@ function AccountAndRunButton({
   const queueAdding = useAppStore((state) => state.queueAdding);
   const enqueueGeneration = useAppStore((state) => state.enqueueGeneration);
   const currentAnlasSpent = useAppStore((state) => state.currentAnlasSpent);
+  const blockedMessage = useAppStore(state => state.generationTagBlockNotice?.feature === tagBlockFeature
+    ? state.generationTagBlockNotice?.message : undefined);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
   return (
     <div className="left-footer">
       {showSeedControl && !isGenerating && <SeedModeControl />}
+      {blockedMessage && <div className="generation-tag-block-notice" role="alert">{blockedMessage}</div>}
       {!account.hasToken ? (
         <Button variant="primary" className="full" onClick={openSettings}>
           <IconText icon={<Icon name="key" />}>{t("account.setupFirst")}</IconText>
@@ -1887,6 +1897,7 @@ function GeneratePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
         model={model}
         showSeedControl
         orientationControl="generate"
+        tagBlockFeature="generate"
         allowQueue
       />
     </>
@@ -2038,6 +2049,7 @@ function I2IPanel({ openSettings, settingsId }: WorkbenchPanelProps) {
         model={model}
         showSeedControl
         orientationControl="i2i"
+        tagBlockFeature="i2i"
       />
     </>
   );
@@ -2177,7 +2189,7 @@ function InpaintPanel({ openSettings, settingsId }: WorkbenchPanelProps) {
           }}
         />
       </div>
-      <AccountAndRunButton label={t("inpaint.run")} onRun={() => void inpaint()} openSettings={openSettings} showSeedControl />
+      <AccountAndRunButton label={t("inpaint.run")} onRun={() => void inpaint()} openSettings={openSettings} showSeedControl tagBlockFeature="inpaint" />
     </>
   );
 }
@@ -2309,6 +2321,7 @@ function EnhancePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
         onRun={() => { if (enhancement) void generateI2I(enhancement); }}
         openSettings={openSettings}
         showSeedControl
+        tagBlockFeature="i2i"
         disabled={!enhancement}
         disabledReason={workbenchImage ? outputLimitReason : t("enhance.needImage")}
       />

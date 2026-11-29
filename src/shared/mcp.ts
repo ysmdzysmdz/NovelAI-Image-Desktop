@@ -2,8 +2,10 @@ import { NAI_PRECISE_REFERENCE_CAPTIONS, MAX_NAI_PRECISE_REFERENCE_STRENGTH } fr
 import { MAX_NAI_CHARACTER_PROMPTS, MAX_NAI_SEED, NAI_MODELS, NAI_SAMPLERS, type GenerateParams, type CharCaptionItem } from "./types";
 
 type Schema = {
+  title?: string;
   description?: string;
-  type: "object" | "array" | "string" | "integer" | "number" | "boolean";
+  default?: string | number | boolean;
+  type?: "object" | "array" | "string" | "integer" | "number" | "boolean";
   items?: Schema;
   maxItems?: number;
   properties?: Record<string, Schema>;
@@ -48,7 +50,7 @@ const characterCaptions: Schema = {
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const preciseReferences: Schema = {
   type: "array",
-  description: "仅 V5 Full / V5 Curated 可指定精准参考。逐张提供桌面电脑上的 PNG/JPEG 绝对路径 path、类型 type 和强度 strength。省略沿用桌面设置,[] 表示本次不用精准参考。",
+  description: "仅 V5 Full / V5 Curated 可指定精准参考.逐张提供桌面电脑上的 PNG/JPEG 绝对路径 path、类型 type 和强度 strength.省略沿用桌面设置,[] 表示本次不用精准参考.",
   items: object({ path: { ...text(32767), minLength: 1 }, type: choice(NAI_PRECISE_REFERENCE_CAPTIONS), strength: number(0, MAX_NAI_PRECISE_REFERENCE_STRENGTH) }, ["path", "type", "strength"]),
 };
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -141,24 +143,28 @@ export const MCP_TOOLS = [
       ]), annotations: readOnly
   },
   {
-    name: "search_inspiration", description: "搜索本地灵感胶囊数据库中的画师/通用或角色标签,用于查询角色外观/服装或本地 Danbooru 标签记录.以空格分隔关键词,在文本字段中做不区分大小写的子串匹配.所有关键词须命中同一条记录,保留 blue_hair 等标签中的下划线.返回 entries 和匹配总数 total,未记录的字段留空.默认最多返回 3 条,limit 为 0 时返回全部.", inputSchema: object({
-      source: choice([
-        "artist",
-        "general",
-        "character"
-      ]), query: {
-        ...text(2000), minLength: 1, description: "一个或多个以空白分隔的关键词.多词标签用下划线连接,所有关键词须命中同一条记录."
-      }, limit: {
-        type: "integer", enum: [
-          0,
-          3
-        ], description: "优先使用 3,最多返回前 3 条.需要所有匹配记录时使用 0."
-      }
-    },
-      [
-        "source",
-        "query"
-      ]), annotations: readOnly
+    name: "search_inspiration",
+    description: "搜索本地灵感胶囊数据库中的画师、通用或角色标签.在同一条记录的文本字段中做不区分大小写的子串匹配.返回 entries 和全部匹配数 total,默认最多返回 3 条.查询角色外观或服装时,设置 ignoreLooksAndOutfit 为 false.",
+    inputSchema: object({
+      source: choice(["artist", "general", "character"]),
+      query: {
+        ...text(2000), minLength: 1,
+        description: "保留 blue_hair 等多词标签中的下划线.默认以空格分隔关键词,所有关键词须命中同一条记录.开启高级搜索后按表达式匹配.",
+      },
+      advancedSearch: {
+        type: "boolean", title: "高级搜索", default: false,
+        description: "开启后用 () 分组、| 表示或、+ 表示且、- 放在关键词或括号前表示排除.优先级从高到低为 -、+、|.空格不隐含运算.例如 (blue_hair | black_hair) + -glasses.",
+      },
+      ignoreLooksAndOutfit: {
+        type: "boolean", title: "忽略外观和服装", default: true,
+        description: "默认开启,从返回结果中省略 looks(外观)和 outfit(服装)字段.设置为 false 可返回这两个字段.两者始终参与搜索匹配.",
+      },
+      limit: {
+        enum: [3, 8, "all", 0], default: 3,
+        description: "默认返回前 3 条.设为 8 返回前 8 条,设为 0或者all 返回全部匹配记录",
+      },
+    }, ["source", "query"]),
+    annotations: readOnly,
   },
   {
     name: "roll_random_artist_string", description: "按事先设定的规则,抽取随机画师串.用户需先在桌面工具中配置规则.仅返回 prompt/count 和 shortages.", inputSchema: object({}), annotations: {
@@ -224,7 +230,7 @@ function validate(schema: Schema, value: unknown, path: string): void {
   if (schema.type === "integer" || schema.type === "number") {
     if (typeof value !== "number" || !Number.isFinite(value) || (schema.type === "integer" && !Number.isInteger(value))) throw new Error(`${path} must be a finite ${schema.type}.`);
     if (schema.minimum !== undefined && value < schema.minimum || schema.maximum !== undefined && value > schema.maximum) throw new Error(`${path} is outside the supported range.`);
-  } else {
+  } else if (schema.type) {
     if (typeof value !== schema.type) throw new Error(`${path} must be a ${schema.type}.`);
     if (typeof value === "string" && (schema.minLength !== undefined && value.trim().length < schema.minLength || schema.maxLength !== undefined && value.length > schema.maxLength)) throw new Error(`${path} has an invalid length.`);
   }

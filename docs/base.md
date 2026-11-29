@@ -30,15 +30,15 @@
 
 ```
 artist:ssr_(azmr2828)
-artist:unfairr, year 2025, year 2026
-artist:inushima, artist:re:shimashima, year 2025, year 2026
+artist:unfairr,year 2025,year 2026
+artist:inushima,artist:re:shimashima,year 2025,year 2026
 ```
 
 **书写规则**
 
-- **两个 year 一般一起写**:`year 2025, year 2026` 连着写,能压住"近期画风",也更符合用户习惯.
-- **允许混合多个艺术家**:`artist:xxx, artist:yyy`,风格会互相融合.可权重微调(例如0.6::artist:xxx::).
-- **顺序固定**:先列全部 `artist:`,再跟 `year 2025, year 2026`.不要 year 夹在 artist 中间.
+- **两个 year 一般一起写**:`year 2025,year 2026` 连着写,能压住"近期画风",也更符合用户习惯.
+- **允许混合多个艺术家**:`artist:xxx,artist:yyy`,风格会互相融合.可权重微调(例如0.6::artist:xxx::).
+- **顺序固定**:先列全部 `artist:`,再跟 `year 2025,year 2026`.不要 year 夹在 artist 中间.
 - 没有 year 的极简写法仍可用:`artist:unfairr`.
 
 **生成前必须询问**:
@@ -48,7 +48,7 @@ artist:inushima, artist:re:shimashima, year 2025, year 2026
 可选回答方向供用户挑:
 
 - 指定艺术家:`artist:NAME`
-- 混合艺术家 + 年份:`artist:xxx,artist:yyy,year 2025, year 2026`(两个 year 一起写)
+- 混合艺术家 + 年份:`artist:xxx,artist:yyy,year 2025,year 2026`(两个 year 一起写)
 - roll一个
 - 画风描述:我自己想一个
 - 留空(纯模型默认审美)
@@ -62,7 +62,7 @@ artist:inushima, artist:re:shimashima, year 2025, year 2026
 ### 4.1 开头固定美学词
 
 ```
-ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed
+ultra complexity,high complexity,best quality,amazing quality,masterpiece,top aesthetic,highres,absurdres,highly detailed
 ```
 
 放在 `positivePrompt` **最开头**,作为第一组.
@@ -72,7 +72,7 @@ ultra complexity, high complexity, best quality, amazing quality, masterpiece, t
 用**换行**对明显不同的部分做分组,组内用逗号.顺序固定:
 
 ```
-1girl, CHARACTER_NAME, SERIES_NAME
+1girl,CHARACTER_NAME,SERIES_NAME
 HAIR / FACE
 BODY FEATURES
 CLOTHES
@@ -84,23 +84,20 @@ CAMERA / COMPOSITION
 示例:
 
 ```
-ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed
-1girl, solo, ayaka_(genshin_impact), genshin_impact
-long_hair, ponytail, blue_hair, hair_ornament, looking_at_viewer
-large_breasts, slim_waist
-hanfu, wide_sleeves, sash, tassel
-dancing, spinning, floating_ribbon
-stage, stage_lights, paper_lantern, falling_petals
-from_above, cowboy_shot, centered, dynamic_angle
+ultra complexity,high complexity,best quality,amazing quality,masterpiece,top aesthetic,highres,absurdres,highly detailed
+1girl,solo,ayaka_(genshin_impact),genshin_impact
+long_hair,ponytail,blue_hair,hair_ornament,looking_at_viewer
+large_breasts,slim_waist
+hanfu,wide_sleeves,sash,tassel
+dancing,spinning,floating_ribbon
+stage,stage_lights,paper_lantern,falling_petals
+from_above,cowboy_shot,centered,dynamic_angle
 ```
 
 - 组与组之间是**换行**,不是逗号连成一大串.
 - 这些分组是参考,不等于全部,还有光照、线条粗细等等.
-- 自然语言补充段(如果需要)放在最后一组之后.
+- 自然语言补充段(如果需要)放在最后一组之后,如果是V5-medium,放在负面之前.
 - 标签用 Danbooru 下划线形式;角色/作品名格式 `name_(series)`,futanari(有男性生殖器的女性)、furry(有人类特征的动物)不计入人数标签.
-- **多角色时**:本条结构只描述 base prompt;每个角色的七段内容拆进 `charCaptions[i].prompt`,见 §1.3.
-- **多角色提示词组装时,依然要按照 组间换行,组内逗号 的规则**
-
 **其他常用特殊标签**(官方 [Tagging](https://docs.novelai.net/en/image/tags) 的 Other Tags,当普通 tag 写进对应分组):
 
 | 标签 | 作用 | 备注 |
@@ -123,9 +120,9 @@ from_above, cowboy_shot, centered, dynamic_angle
 
 | 层 | 写什么 | 例子 |
 | --- | --- | --- |
-| **环境层** | 地点、家具、材质 | `dressing_room`, `concrete_wall`, `poolside` |
-| **光源层** | 光向、色温、硬软 | `window_light`, `hard_light`, `neon_lights`, `rim_light` |
-| **空气层** | 粒子、雾、反光、景深 | `dust_motes`, `steam`, `bokeh`, `water_drops_on_glass` |
+| **环境层** | 地点、家具、材质 | `dressing_room`,`concrete_wall`,`poolside` |
+| **光源层** | 光向、色温、硬软 | `window_light`,`hard_light`,`neon_lights`,`rim_light` |
+| **空气层** | 粒子、雾、反光、景深 | `dust_motes`,`steam`,`bokeh`,`water_drops_on_glass` |
 
 三层各取 1–2 个 tag 拼成 BACKGROUND 组. 展示提示词时**默认给 2–3 个方案供挑**.
 

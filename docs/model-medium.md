@@ -61,7 +61,7 @@ Opus 档、1216×832:**0 Anlas**
     "ucPreset": 0,
     "qualityPreset": "none",
     "seedMode": "random",
-    "positivePrompt": "ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed\n1girl, solo, ...\n<头发/面部>\n<身体特征>\n<服饰>\n<姿势>\n<背景>\n<镜头>\n-2::<仅增量负面>::",
+    "positivePrompt": "ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed\n1girl, solo, ...\n<头发/面部>\n<身体特征>\n<服饰>\n<姿势>\n<背景>\n<镜头>\n<自然语言>\n-2::<仅增量负面>::",
     "negativePrompt": "",
     "stylePrompt": "artist:xxx, artist:yyy, year 2025, year 2026"
   },

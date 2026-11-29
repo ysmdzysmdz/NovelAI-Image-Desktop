@@ -1,13 +1,14 @@
 import { externalPromptSources } from "../shared/external-prompt-sources";
 import type { TagSuggestion } from "../shared/types";
 import { updateExternalSources } from "../features/settings/external-source-settings";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../app/store";
 import { desktopUiText } from "../shared/i18n";
 import { INSPIRATION_SOURCES, promptDataSources, type InspirationSource, type InspirationSearchResult } from "../shared/inspiration";
+import { compileInspirationQuery } from "../shared/inspiration-query";
 import { Icon } from "./icons";
 import { InspirationEditMenu } from "./InspirationEditMenu";
-import { SelectMenu } from "./ui";
+import { Button, SelectMenu } from "./ui";
 import type { LocalDataCategory, LocalDataFilterCounts } from "../shared/local-data";
 import { useInspirationDatabaseVersion } from "../features/local-data/useInspirationDatabaseVersion";
 
@@ -25,7 +26,12 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
   const [externalResults, setExternalResults] = useState<Record<string, {tags: TagSuggestion[]; status: "loading" | "ready" | "error"}>>({});
   const t = (key: string) => desktopUiText(language, key);
   const [query, setQuery] = useState("");
+  const [advancedSearch, setAdvancedSearch] = useState(false);
   const [isComposing, setIsComposing] = useState(false);
+  const errorId = useId();
+  const hasQuery = !!query.trim();
+  const invalidQuery = useMemo(() => advancedSearch && !isComposing && !compileInspirationQuery(query, true), [advancedSearch, isComposing, query]);
+  const enabledExternal = advancedSearch ? [] : external.filter(source => source.capsules);
   const configuredSources = useAppStore(state => state.settings?.promptDataSources);
   const sourcesKey = JSON.stringify(promptDataSources(configuredSources));
   const [sources, setSources] = useState<InspirationSource[]>(() => promptDataSources(configuredSources));
@@ -77,20 +83,20 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
   useEffect(() => {
     let cancelled = false;
     setResult(null);
-    if (!active || isComposing || (!query.trim() && !hasFilter) || !sources.length) { setStatus("idle"); return; }
+    if (!active || isComposing || invalidQuery || (!hasQuery && !hasFilter) || !sources.length) { setStatus("idle"); return; }
     setStatus("loading");
     const timer = window.setTimeout(() => {
-      void window.naiDesktop.searchInspiration({ query, sources, pages, categoryL1: searchFilter(categoryL1), categoryL2: searchFilter(categoryL2), series: searchFilter(series) }).then(value => {
+      void window.naiDesktop.searchInspiration({ query, advancedSearch, sources, pages, categoryL1: searchFilter(categoryL1), categoryL2: searchFilter(categoryL2), series: searchFilter(series) }).then(value => {
         if (!cancelled) { setResult(value); setStatus("ready"); }
       }).catch(() => { if (!cancelled) setStatus("error"); });
     }, 180);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [query, isComposing, sources, pages, attempt, categoryL1, categoryL2, series, hasFilter, active, settings?.localDataDir, databaseVersion]);
+  }, [query, advancedSearch, isComposing, invalidQuery, hasQuery, sources, pages, attempt, categoryL1, categoryL2, series, hasFilter, active, settings?.localDataDir, databaseVersion]);
 
   useEffect(() => {
     let cancelled = false;
     setExternalResults({});
-    if (isComposing || !query.trim()) return;
+    if (advancedSearch || isComposing || !hasQuery) return;
     const timer = window.setTimeout(() => {
       for (const source of external.filter(item => item.capsules)) {
         setExternalResults(current => ({...current, [source.id]: {tags:[], status:"loading"}}));
@@ -102,7 +108,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
       }
     }, 180);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [query, isComposing, externalKey, attempt]);
+  }, [query, advancedSearch, isComposing, hasQuery, externalKey, attempt]);
 
   async function copyTag(tag: string) {
     try { await navigator.clipboard.writeText(tag); setCopyNotice(null); }
@@ -115,14 +121,22 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
       <span>{t("inspiration.title")}</span>
     </div>
     <div className="inspiration-search-controls">
-      <input ref={searchRef} type="search" value={query} placeholder={t("inspiration.placeholder")} aria-label={t("inspiration.placeholder")}
-        onCompositionStart={() => setIsComposing(true)}
-        onCompositionEnd={event => {
-          setQuery(event.currentTarget.value);
-          setPages({});
-          setIsComposing(false);
-        }}
-        onChange={event => { setQuery(event.target.value); setPages({}); }} />
+      <div className="inspiration-search-row">
+        <Button type="button" className={`stream-preview-toggle${advancedSearch ? " active" : ""}`} role="switch"
+          aria-checked={advancedSearch} title={t("inspiration.advancedSearchHelp")}
+          onClick={() => { setAdvancedSearch(value => !value); setPages({}); }}>
+          {t("inspiration.advancedSearch")}<span className="stream-preview-state" aria-hidden="true"><i /></span>
+        </Button>
+        <input ref={searchRef} type="search" value={query} placeholder={t("inspiration.placeholder")} aria-label={t("inspiration.placeholder")}
+          aria-invalid={invalidQuery || undefined} aria-describedby={invalidQuery ? errorId : undefined}
+          onCompositionStart={() => setIsComposing(true)}
+          onCompositionEnd={event => {
+            setQuery(event.currentTarget.value);
+            setPages({});
+            setIsComposing(false);
+          }}
+          onChange={event => { setQuery(event.target.value); setPages({}); }} />
+      </div>
       <div className="inspiration-sources">
         {INSPIRATION_SOURCES.map(source => <label key={source}>
           <input type="checkbox" checked={sources.includes(source)} onChange={event => {
@@ -137,7 +151,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
           {t(`inspiration.${source}`)} <small>{source}</small>
         </label>)}
         {external.map(source => <label key={source.id}>
-          <input type="checkbox" checked={source.capsules} onChange={event => {
+          <input type="checkbox" checked={source.capsules} disabled={advancedSearch} onChange={event => {
             const capsules = event.target.checked;
             void updateExternalSources(items => items.map(item => item.id === source.id ? {...item,capsules} : item));
           }}/>{source.name || "未命名数据源"}
@@ -160,13 +174,14 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
       {filtersStatus === "error" && <div role="alert">{t("inspiration.filtersError")} <button type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></div>}
       {copyNotice && <span role="status">{t(copyNotice)}</span>}
     </div>
-    <div className="inspiration-results" aria-busy={status === "loading"}>
-      {!sources.length && !external.some(source => source.capsules) ? <p role="status">{t("inspiration.noSources")}</p>
-        : !query.trim() && !hasFilter ? <p role="status">{t("inspiration.empty")}</p>
+    <div className="inspiration-results" aria-busy={!invalidQuery && status === "loading"}>
+      {invalidQuery ? <p id={errorId} role="status">{t("inspiration.invalidQuery")}</p>
+        : !sources.length && !enabledExternal.length ? <p role="status">{t("inspiration.noSources")}</p>
+        : !hasQuery && !hasFilter ? <p role="status">{t("inspiration.empty")}</p>
         : status === "loading" ? <p role="status">{t("inspiration.loading")}</p>
         : status === "error" ? <div role="alert"><p>{t("inspiration.error")}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></div>
-        : result?.groups.length === 0 && (!query.trim() || !external.some(source => source.capsules)) ? <p role="status">{t("inspiration.noResults")}</p> : null}
-      {result?.groups.map(group => <section key={group.source} className="inspiration-result-group" aria-label={t(`inspiration.${group.source}`)}>
+        : result?.groups.length === 0 && (!hasQuery || !enabledExternal.length) ? <p role="status">{t("inspiration.noResults")}</p> : null}
+      {!invalidQuery && result?.groups.map(group => <section key={group.source} className="inspiration-result-group" aria-label={t(`inspiration.${group.source}`)}>
         <header>
           <h3>{t(`inspiration.${group.source}`)} <small>{group.total.toLocaleString()}</small></h3>
           <div className="inspiration-pagination">
@@ -195,7 +210,7 @@ export function InspirationCapsules({ onClose, active = true }: { onClose: () =>
           </article>)}
         </div>
       </section>)}
-      {external.filter(source => source.capsules && query.trim() && !isComposing).map(source => {
+      {hasQuery && !isComposing && enabledExternal.map(source => {
         const result = externalResults[source.id];
         return <section key={source.id} className="inspiration-result-group">
           <header><h3>{source.name || "未命名数据源"}</h3></header>

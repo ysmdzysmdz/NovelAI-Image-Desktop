@@ -4437,7 +4437,8 @@ button.prompt-chip-head {
   margin-left: auto;
 }
 .prompt-field-heading .btn,
-.prompt-field-heading .positive-preset-field-trigger {
+.prompt-field-heading .positive-preset-field-trigger,
+.inspiration-search-row > .btn {
   width: auto;
   min-height: 26px;
   height: 26px;
@@ -4919,9 +4920,40 @@ button.prompt-chip-head {
 
 /* ── Prompt standardization modal ────────────────────────────────────────────── */
 .normalize-modal { width: 520px; max-width: 94vw; }
+.normalize-settings-modal { width: 960px; }
+.normalize-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: 18px;
+  overflow-y: auto;
+}
+.normalize-column { display: flex; min-width: 0; flex-direction: column; gap: 14px; }
+.normalize-manual-action { display: flex; justify-content: flex-end; margin-top: auto; }
+@media (max-width: 680px) {
+  .normalize-columns { grid-template-columns: minmax(0, 1fr); }
+}
 .normalize-body { display: grid; gap: 14px; padding: 16px 18px 6px; overflow-y: auto; }
 .normalize-section-title { margin: 0; font-size: 13px; }
 .normalize-auto-options { display: grid; gap: 8px; font-size: 13px; }
+.normalize-block-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.normalize-block-dialog { padding: 0; color: var(--text-primary); }
+.normalize-block-dialog::backdrop { background: rgba(10, 8, 24, .36); }
+.normalize-block-dialog .normalize-body { padding-bottom: 16px; }
+.normalize-block-dialog textarea { resize: vertical; }
+.generation-tag-block-notice {
+  max-height: 8em;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-panel));
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .normalize-options {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -14406,8 +14438,9 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
   .prompt-box.prompt-cm.local-gallery-reply-editor { height: clamp(260px, 48dvh, 500px); }
 }
 .inspiration-search-controls { flex: 0 0 auto; padding: 10px 16px 14px; border-bottom: 1px solid var(--border); }
-.inspiration-search-controls > input { width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); }
-.inspiration-search-controls > input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inspiration-search-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.inspiration-search-row > input { width: 100%; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); }
+.inspiration-search-row > input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .inspiration-sources { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 12px; }
 .inspiration-sources label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .inspiration-sources input { accent-color: var(--accent); }

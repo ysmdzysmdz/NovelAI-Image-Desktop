@@ -332,6 +332,7 @@ export interface QueuedGenerationJob {
 }
 
 function generationResultError(settings: AppSettings | null, result: GenerateResult): string {
+  if (result.failureKind === "blocked_tags") return result.message;
   const detail = compactStoreError(settings, result.message);
   if (!result.deliveryFailure) return detail;
   const key = result.deliveryFailure === "not_sent" ? "canvas.notSentTitle" : "canvas.unknownTitle";
@@ -339,6 +340,7 @@ function generationResultError(settings: AppSettings | null, result: GenerateRes
 }
 
 export type GenerationPhase = "idle" | "preparing" | "requesting" | "streaming" | "saving";
+export type PromptGenerationFeature = "generate" | "i2i" | "inpaint";
 
 const EMPTY_GENERATION_SLOT = {
   generationSlotId: null,
@@ -440,6 +442,7 @@ interface AppState {
    * rendering the balance/quote preflight as if image sampling had started. */
   generationPhase: GenerationPhase;
   generationDeliveryFailure: GenerateResult["deliveryFailure"] | null;
+  generationTagBlockNotice: { feature: PromptGenerationFeature; message: string } | null;
   queueAdding: boolean;
   generationQueue: QueuedGenerationJob[];
   queueCollapsed: boolean;
@@ -1099,6 +1102,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedGenerationSlotId: null,
   generationPhase: "idle",
   generationDeliveryFailure: null,
+  generationTagBlockNotice: null,
   queueAdding: false,
   generationQueue: [],
   queueCollapsed: false,
@@ -1814,6 +1818,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     if (current.queueAdding) return;
+    set({ generationTagBlockNotice: null });
     normalizeEditorPrompts();
     const state = get();
     if (!state.params.positivePrompt.trim()) {
@@ -1989,6 +1994,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!get().isGenerating && !queuedOnly) normalizeEditorPrompts();
     const state = get();
     if (state.isGenerating || queuedOnly && state.generationQueue.length === 0) return;
+    set({ generationTagBlockNotice: null });
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
     const initialParams = { ...(queuedOnly ? state.generationQueue[0].params : state.params) };
     if (!initialParams.positivePrompt.trim()) {
@@ -2230,7 +2236,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         // failures below stop only the requests known to share that cause.
         failed++;
         lastError = generationResultError(get().settings, result);
-        if (result.statusCode === 401 || result.statusCode === 403) {
+        if (result.failureKind === "blocked_tags") {
+          set({ generationTagBlockNotice: { feature: "generate", message: result.message } });
+          skipInitial = true;
+        } else if (result.statusCode === 401 || result.statusCode === 403) {
           // The same credentials back every queued request; continuing would
           // only repeat a deterministic authentication failure.
           skipInitial = true;
@@ -2260,6 +2269,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const cancelled = !get().isGenerating;
     if (get().activeGenerationRunId !== runId) return;
     const settings = get().settings;
+    const showSummaryToast = cancelled || completed > 0 || get().generationTagBlockNotice?.message !== lastError;
     const finalMessage = (spentText: string) => cancelled
       ? storeFormat(settings, "generate.cancelled", { spent: spentText })
       : failed > 0 && completed === 0
@@ -2283,7 +2293,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       lastAnlasSpent: null,
       lastError: cancelled ? "" : failed > 0 ? lastError : "",
       statusText: finalMsg,
-      toast: finalMsg,
+      toast: showSummaryToast ? finalMsg : "",
     });
     // Do not hold the completed queue UI behind one final network round-trip.
     // The balance label and exact-spend text settle in the background, guarded
@@ -2299,13 +2309,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         account: finalAccount,
         lastAnlasSpent: spent,
         statusText: settledMessage,
-        toast: settledMessage,
+        toast: showSummaryToast ? settledMessage : "",
       });
     }).catch(() => undefined);
   },
 
   async generateI2I(overrides) {
     if (get().isGenerating) return;
+    set({ generationTagBlockNotice: null });
     normalizeEditorPrompts();
     const state = get();
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
@@ -2453,6 +2464,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         failed += 1;
         set({ generationSlotId: null, selectedGenerationSlotId: null, generationPreview: null });
         lastError = generationResultError(get().settings, result);
+        if (result.failureKind === "blocked_tags") {
+          set({ generationTagBlockNotice: { feature: "i2i", message: result.message } });
+          break;
+        }
         if (
           result.statusCode === 400 ||
           result.statusCode === 401 ||
@@ -2466,6 +2481,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     if (get().activeGenerationRunId !== runId) return;
     const settings = get().settings;
+    const showSummaryToast = completed > 0 || get().generationTagBlockNotice?.message !== lastError;
     const finalMessage = (spentText: string) => failed > 0
       ? storeFormat(settings, "i2i.doneFailed", {
           done: completed,
@@ -2485,7 +2501,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       lastAnlasSpent: null,
       lastError: failed > 0 ? lastError : "",
       statusText: finalMsg,
-      toast: finalMsg,
+      toast: showSummaryToast ? finalMsg : "",
     });
     void window.naiDesktop.hasToken().then((finalAccount) => {
       if (generationSettlementRevision !== settlementRevision || get().isGenerating) return;
@@ -2498,7 +2514,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         account: finalAccount,
         lastAnlasSpent: spent,
         statusText: settledMessage,
-        toast: settledMessage,
+        toast: showSummaryToast ? settledMessage : "",
       });
     }).catch(() => undefined);
   },
@@ -2506,6 +2522,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   async inpaint() {
     await waitForInpaintExport();
     if (get().isGenerating) return;
+    set({ generationTagBlockNotice: null });
     normalizeEditorPrompts();
     const state = get();
     if (!requireToken(set, state.account.hasToken, state.settings)) return;
@@ -2609,6 +2626,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       "status.inpaintFailed",
     );
     if (!result) return;
+    if (result.failureKind === "blocked_tags") {
+      set({
+        isGenerating: false, ...EMPTY_GENERATION_SLOT, generationPhase: "idle", currentAnlasSpent: null, lastAnlasSpent: null,
+        generationTagBlockNotice: { feature: "inpaint", message: result.message },
+        lastError: result.message, statusText: result.message, toast: "",
+      });
+      return;
+    }
     if (result.ok && result.items.length > 0) {
       const current = result.items[0];
       await refreshAfterImage(set, get, current, {

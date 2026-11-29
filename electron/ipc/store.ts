@@ -2,6 +2,7 @@ import { externalPromptSources, validateExternalPromptSources } from "../../src/
 import { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } from "./atomic-json-file";
 export { atomicWriteFileSync, rotateBackupsSync, readWithBackupRecoverySync } from "./atomic-json-file";
 import { DEFAULT_PROMPT_SELECTION_COLOR, DEFAULT_PROMPT_COLORS, normalizePromptColors, normalizeRgb } from "../../src/features/prompt-editor/prompt-colors";
+import { DEFAULT_GENERATION_TAG_BLOCK, normalizeGenerationTagBlock } from "../../src/features/prompt-editor/generation-tag-block";
 import { CredentialVault, SENSITIVE_SETTING_KEYS } from "./credential-vault";
 import { assertSafeDataDirectory, canonicalDataPath, PROTECTED_DIRECTORY_KEYS } from "./update-output-protection";
 import { migrateInstalledOutputData } from "./output-recovery";
@@ -178,6 +179,7 @@ export function defaultSettings(): AppSettings {
     standbyBackgroundImage: "",
     standbyEnabled: true,
     autoNormalizeStylePrompt: true,
+    generationTagBlock: { ...DEFAULT_GENERATION_TAG_BLOCK },
     stylePromptPresets: [],
     stylePromptPresetGroups: ["Default"],
     randomArtistDefaultGroups: [],
@@ -229,6 +231,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   settings.theme = "mist";
   settings.promptSelectionColor = typeof settings.promptSelectionColor === "string" ? normalizeRgb(settings.promptSelectionColor) ?? DEFAULT_PROMPT_SELECTION_COLOR : DEFAULT_PROMPT_SELECTION_COLOR;
   settings.promptLineColors = normalizePromptColors(settings.promptLineColors);
+  settings.generationTagBlock = normalizeGenerationTagBlock(settings.generationTagBlock);
   settings.fontFamily = typeof settings.fontFamily === "string" ? settings.fontFamily.slice(0, 256) : defaults.fontFamily;
   settings.textareaFontSize = Number.isInteger(settings.textareaFontSize) && settings.textareaFontSize >= 10 && settings.textareaFontSize <= 32
     ? settings.textareaFontSize : defaults.textareaFontSize;
@@ -521,6 +524,7 @@ export async function setReferencePresetDir(directory: string, copyExisting = tr
 
 export function setSetting<K extends SettingKey>(key: K, value: AppSettings[K], directoryOptions?: { copyExisting: boolean }): AppSettings[K] {
   if (RETIRED_SETTING_KEYS.has(key)) throw new Error("Unknown setting.");
+  if (key === "generationTagBlock") value = normalizeGenerationTagBlock(value) as AppSettings[K];
   if (key === "promptSelectionColor" && (typeof value !== "string" || !normalizeRgb(value))) throw new Error("Invalid prompt selection color.");
   if (key === "promptLineColors" && (!Array.isArray(value) || value.length !== 4 || !value.every(color => typeof color === "string" && normalizeRgb(color)))) throw new Error("Invalid prompt line colors.");
   if (key === "fontFamily" && (typeof value !== "string" || value.length > 256)) throw new Error("Invalid font family.");
