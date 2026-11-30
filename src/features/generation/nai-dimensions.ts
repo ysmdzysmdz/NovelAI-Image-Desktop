@@ -97,6 +97,13 @@ export function resolveNAIEnhanceOutputSize(
   scale: unknown,
   fallback: NAIImageSize = { width: 832, height: 1216 },
 ): NAIEnhanceOutputSize {
+  if (scale === "max") {
+    const sourceWidth = Number(width) > 0 && Number.isFinite(Number(width)) ? Number(width) : fallback.width;
+    const sourceHeight = Number(height) > 0 && Number.isFinite(Number(height)) ? Number(height) : fallback.height;
+    const ratio = Math.sqrt(NAI_MAX_PIXEL_AREA / (sourceWidth * sourceHeight));
+    const fitSide = (side: number) => snapNAIDimension(Math.floor(side * ratio / NAI_DIMENSION_STEP) * NAI_DIMENSION_STEP);
+    return { width: fitSide(sourceWidth), height: fitSide(sourceHeight), exceedsLimit: false };
+  }
   const parsedScale = Number(scale);
   const safeScale = Number.isFinite(parsedScale)
     ? Math.max(1, parsedScale)

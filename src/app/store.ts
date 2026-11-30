@@ -1,3 +1,4 @@
+import { buildImageFileName, dateStamp } from "../shared/images/output-filename";
 import { compareOutputFilenames } from "../shared/images/image-order";
 import { prependGeneratedImages, useTemporaryDisplay } from "./temporary-display-store";
 import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
@@ -350,9 +351,22 @@ const EMPTY_GENERATION_SLOT = {
   generationPreview: null,
 };
 
-function newGenerationSlot() {
+function newGenerationSlot(state: AppState, params: GenerateParams, prefix: string, upscaleSource?: string) {
+  const now = new Date();
+  const sourceStem = upscaleSource?.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "-");
+  const base = prefix === "upscale"
+    ? `${now.getTime()}-upscale${state.upscaleScale}x-${sourceStem}`
+    : buildImageFileName(state.settings?.imageNameTemplate ?? "", {
+      date: dateStamp(now), now, seq: 1, seed: params.seed,
+      model: prefix === "inpaint" ? state.inpaintModel : prefix.startsWith("director-") ? prefix : params.model,
+      prefix, name: params.fileNamePrefix,
+    });
+  const names = new Set(state.history.map(item => item.filePath.split(/[\\/]/).pop()?.toLowerCase()));
+  let filename = `${base}.png`;
+  for (let suffix = 1; names.has(filename.toLowerCase()); suffix++) filename = `${base}-${suffix}.png`;
   return {
     ...EMPTY_GENERATION_SLOT,
+    generationSlotFilename: filename,
     generationSlotId: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   };
 }
@@ -368,6 +382,7 @@ export type CanvasSurface =
 export type I2IRunOverrides = {
   size: Pick<GenerateParams, "width" | "height">;
   strength: number;
+  noise?: number;
 };
 
 interface AppState {
@@ -395,6 +410,8 @@ interface AppState {
   currentImage: HistoryItem | null;
   followGeneratedThumbnail: boolean;
   setFollowGeneratedThumbnail: (enabled: boolean) => void;
+  enhanceImage: WorkingImage | null;
+  browsingEnhanceOutput: boolean;
   workbenchImage: WorkingImage | null;
   /** Thumbnail input used by Enhance and Postprocess without changing the redraw source. */
   toolPreviewImage: WorkingImage | null;
@@ -439,6 +456,7 @@ interface AppState {
   activeQueueJobId: string | null;
   generationPreview: GenerationPreviewEvent | null;
   /** One thumbnail slot per image; selection changes only on user input. */
+  generationSlotFilename?: string;
   generationSlotId: string | null;
   selectedGenerationSlotId: string | null;
   /** Explicit UI phase. Keeping this separate from localized status text avoids
@@ -634,6 +652,7 @@ function showCompletedImage(
       generationSlotId: null,
       selectedGenerationSlotId: null,
       generationPreview: null,
+      browsingEnhanceOutput: state.browsingEnhanceOutput || (selected && state.activeTab === "enhance"),
       currentImage: selected ? visibleItem : state.currentImage,
       comparisonBeforeImage: selected ? options.compareBefore ?? null : state.comparisonBeforeImage,
       comparisonSurface: selected
@@ -1031,12 +1050,12 @@ export function selectedOutputThumbnailId(state: AppState) {
   const editingMask = state.activeTab === "inpaint" && !state.browsingInpaintOutput;
   const showingGeneration = state.isGenerating && state.generationSlotId !== null
     && state.selectedGenerationSlotId === state.generationSlotId;
-  return editingMask || showingGeneration ? null : state.currentImage?.id ?? null;
+  return editingMask || (state.activeTab === "enhance" && !state.browsingEnhanceOutput) || showingGeneration ? null : state.currentImage?.id ?? null;
 }
 
 export function selectWorkbenchSource(state: AppState): WorkingImage | null {
   if (state.activeTab === "enhance") {
-    return state.toolPreviewImage ?? state.workbenchImage ?? state.currentImage;
+    return state.enhanceImage;
   }
   if (state.activeTab === "postprocess") {
     return state.toolPreviewImage ?? state.workbenchImage;
@@ -1074,6 +1093,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       /* ignore persistence failure */
     }
   },
+  enhanceImage: null,
+  browsingEnhanceOutput: false,
   workbenchImage: null,
   toolPreviewImage: null,
   i2iOriginalImage: null,
@@ -1251,7 +1272,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeCanvasSurface: isGenerationTab(tab) ? GENERATION_CANVAS_SURFACES[tab]
         : tab === "inpaint" ? "inpaint"
         : state.activeCanvasSurface,
-      toolPreviewImage: (tab === "enhance" || tab === "postprocess") && !state.workbenchImage
+      toolPreviewImage: (tab === "postprocess") && !state.workbenchImage
         ? state.toolPreviewImage ?? state.currentImage
         : state.toolPreviewImage,
     }));
@@ -1478,10 +1499,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async loadWorkbenchImage() {
+    const forEnhance = get().activeTab === "enhance";
     const loadRevision = ++workbenchLoadRevision;
     const result = await window.naiDesktop.loadImage();
     if (loadRevision !== workbenchLoadRevision) return;
     if (result.ok && result.image) {
+      if (forEnhance) {
+        set({ enhanceImage: result.image, browsingEnhanceOutput: false, selectedGenerationSlotId: null });
+        return;
+      }
       const restoreMetadata = isGenerationTab(get().activeTab) && result.metadata;
       set({
         browsingInpaintOutput: false,
@@ -1523,6 +1549,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async loadWorkbenchFromPath(filePath, options) {
+    const forEnhance = get().activeTab === "enhance" && !options?.silent;
     const loadRevision = ++workbenchLoadRevision;
     let result;
     try {
@@ -1539,6 +1566,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (loadRevision !== workbenchLoadRevision) return;
     if (result.ok && result.image) {
+      if (forEnhance) {
+        set({ enhanceImage: result.image, browsingEnhanceOutput: false, selectedGenerationSlotId: null });
+        return;
+      }
       if (options?.silent) {
         set({
           workbenchImage: result.image,
@@ -1581,6 +1612,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async clearWorkbenchImage() {
+    if (get().activeTab === "enhance") {
+      ++workbenchLoadRevision;
+      set({ enhanceImage: null, browsingEnhanceOutput: false, selectedGenerationSlotId: null });
+      return;
+    }
     const loadRevision = ++workbenchLoadRevision;
     await window.naiDesktop.clearWorkbenchImage();
     if (loadRevision !== workbenchLoadRevision) return;
@@ -2036,7 +2072,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       isGenerating: true,
       isGenerateQueueRunning: true,
       activeGenerationRunId: runId,
-      ...newGenerationSlot(),
+      ...newGenerationSlot(state, initialParams, "t2i"),
       generationPhase: "preparing", generationDeliveryFailure: null,
       activeQueueJobId: null,
       clearQueueRequested: false,
@@ -2222,7 +2258,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // main-process retry). The main process now retries only pre-charge 429s.
       let result: GenerateResult;
       try {
-        set({ ...(get().generationSlotId ? {} : newGenerationSlot()), generationPreview: null, generationPhase: "requesting", generationDeliveryFailure: null });
+        set({ ...(get().generationSlotId ? {} : newGenerationSlot(get(), base, "t2i")), generationPreview: null, generationPhase: "requesting", generationDeliveryFailure: null });
         result = await window.naiDesktop.generate(withAutomaticArtistRoll(base), extras, runId);
       } catch (error) {
         // ipcRenderer.invoke can reject before the main handler returns its
@@ -2330,7 +2366,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async generateI2I(overrides) {
-    if (get().isGenerating) return;
+    const initial = get();
+    if (initial.isGenerating) return;
+    if (initial.activeTab === "enhance" && !initial.enhanceImage) {
+      set({ toast: storeText(initial.settings, "toast.needOriginal") });
+      return;
+    }
     set({ generationTagBlockNotice: null });
     normalizeEditorPrompts();
     const state = get();
@@ -2353,7 +2394,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       : workbenchImage;
     const initialExtras = buildExtras(state);
     if (rejectConflictingReferences(set, state, initialExtras)) return;
-    const initialI2IParams = { ...state.i2iParams, strength: overrides?.strength ?? state.i2iParams.strength };
+    const initialI2IParams = {
+      ...state.i2iParams,
+      strength: overrides?.strength ?? state.i2iParams.strength,
+      noise: overrides?.noise ?? state.i2iParams.noise,
+    };
     const outputSize = overrides?.size ?? (state.i2iSizeMode === "adaptive"
       ? adaptiveNAIImageSize(sourceImage.width, sourceImage.height, state.params)
       : { width: state.params.width, height: state.params.height });
@@ -2368,7 +2413,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isGenerating: true,
       activeGenerationRunId: runId,
-      ...newGenerationSlot(),
+      ...newGenerationSlot(state, initialParams, "i2i"),
       generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2438,7 +2483,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         seed: seedForBatch(initialSeed, index),
       };
       set({
-        ...(get().generationSlotId ? {} : newGenerationSlot()),
+        ...(get().generationSlotId ? {} : newGenerationSlot(get(), runParams, "i2i")),
         generationPreview: null,
         generationPhase: "requesting", generationDeliveryFailure: null,
         statusText: storeFormat(get().settings, "i2i.progress", {
@@ -2474,7 +2519,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         await refreshAfterImageInBackground(set, get, result.items[0], {
           compareBefore: sourceImage,
           comparisonSurface: state.activeCanvasSurface,
-          loadWorkbench: state.i2iSourceMode === "latest",
+          loadWorkbench: state.i2iSourceMode === "latest" && state.activeTab !== "enhance",
         });
       } else {
         failed += 1;
@@ -2589,7 +2634,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     workbenchLoadRevision += 1;
     set({
       isGenerating: true,
-      ...newGenerationSlot(),
+      ...newGenerationSlot(state, inpaintParams, "inpaint"),
       generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2683,7 +2728,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     workbenchLoadRevision += 1;
     set({
       isGenerating: true,
-      ...newGenerationSlot(),
+      ...newGenerationSlot(state, state.params, "upscale", sourceImage.filePath),
       generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2754,7 +2799,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     workbenchLoadRevision += 1;
     set({
       isGenerating: true,
-      ...newGenerationSlot(),
+      ...newGenerationSlot(state, DEFAULT_PARAMS, `director-${state.directorTool}`),
       generationPhase: "preparing", generationDeliveryFailure: null,
       currentAnlasSpent: null,
       lastAnlasSpent: null,
@@ -2847,12 +2892,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       useTemporaryDisplay.setState({ lastBrowsedId: item.id });
     }
     set((state) => ({
+      browsingEnhanceOutput: state.activeTab === "enhance",
       browsingInpaintOutput: state.activeTab === "inpaint",
       selectedGenerationSlotId: null,
       currentImage: item,
       comparisonBeforeImage: null,
       statusText: storeFormat(state.settings, "status.historySelected", { date: item.date }),
-      toolPreviewImage: state.activeTab === "enhance" || state.activeTab === "postprocess"
+      toolPreviewImage: state.activeTab === "postprocess"
         ? item
         : state.toolPreviewImage,
     }));

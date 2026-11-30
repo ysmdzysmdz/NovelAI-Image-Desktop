@@ -13306,13 +13306,13 @@ details > summary:hover > svg { color: var(--accent); }
 
 /* Output gallery sits below the preview and follows the available window width. */
 .preview-with-strip { isolation: isolate; display: grid; grid-template-rows: minmax(0, 1fr) 104px; gap: 8px; min-width: 0; min-height: 0; overflow: hidden; }
-.output-image-strip { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 6px; align-items: stretch; min-width: 0; background: var(--bg-panel); border-radius: var(--radius-lg); }
+.output-image-strip { display: flex; gap: 8px; overflow-anchor: none; overflow-x: auto; overflow-y: hidden; padding: 6px; align-items: stretch; min-width: 0; background: var(--bg-panel); border-radius: var(--radius-lg); }
 .temporary-display-box { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; gap: 2px; padding: 5px; border: 1px dashed var(--border); border-radius: var(--radius-lg); color: var(--text-secondary); background: var(--bg-panel); cursor: pointer; }
 .temporary-display-montage { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; flex: 1; min-height: 0; overflow: hidden; }
 .temporary-display-montage img { flex-basis: 0; min-height: 1px; width: 100%; object-fit: contain; }
 .temporary-display-box svg { flex: 1; min-height: 0; }
 .temporary-display-box[data-targeted="true"], .temporary-display-box:is([aria-expanded="true"], [aria-pressed="true"]) { border: 2px solid var(--accent); }
-.temporary-display-box:not(.inpaint-tray), .temporary-display-panel { border: 1px solid var(--border); }
+.temporary-display-panel { border: 1px solid var(--border); }
 .temporary-display-panel { position: absolute; z-index: var(--z-dropdown); bottom: calc(100% + 4px); inset-inline-start: 0; width: max-content; max-width: 100%; box-sizing: border-box; display: flex; gap: 8px; align-items: center; padding: var(--workbench-image-inset) 6px; background: var(--bg-panel); border-radius: var(--radius-lg); }
 .temporary-display-items { display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 0; max-height: 50vh; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; min-height: 64px; color: var(--text-secondary); }
 .temporary-display-items button { flex: none; width: auto; height: 64px; display: grid; place-items: center; padding: 0; background: transparent; border: 0; cursor: grab; }
@@ -14504,13 +14504,13 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .inspiration-filters > label { display: flex; flex: 1 1 150px; min-width: 0; flex-direction: column; gap: 6px; }
 .inspiration-filters > label > span { color: var(--text-muted); font-size: 12px; }
 .output-image-strip-row[data-inpaint="true"] { grid-template-columns: repeat(2, min(94px, 22%)) auto minmax(0, 1fr); }
+.temporary-display-montage:has(> img:only-child),
 .inpaint-tray-preview { display: grid; flex: 1; min-height: 0; width: 100%; }
+.temporary-display-montage > img:only-child,
 .inpaint-tray-preview > * { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .inpaint-tray-preview > span { background: rgb(255 255 255 / 65%); mask-mode: luminance; mask-size: contain; mask-position: center; mask-repeat: no-repeat; }
 .temporary-display-menu { inset: auto; margin: 0; width: min(508px, calc(100vw - 16px)); min-width: 0; }
 
-.temporary-display-items > * + :not(.tray-last-browsed), .temporary-display-montage > * + :not(.tray-last-browsed) { margin-top: 2px; }
-.temporary-display-montage .tray-last-browsed { container-type: size; flex-basis: 2px; width: 100%; margin-top: 1px; display: grid; place-items: center; }
-.temporary-display-montage .tray-last-browsed img { height: auto; border-top: 1px dashed var(--text-secondary); padding-top: 1px; }
+.temporary-display-items > * + :not(.tray-last-browsed), .temporary-display-montage > * + * { margin-top: 2px; }
 .temporary-display-items button.tray-last-browsed { margin-top: 1px; border-top: 1px dashed var(--text-secondary); padding-top: 1px; }
 .temporary-display-items button.tray-last-browsed { width: 100%; height: auto; cursor: pointer; }

@@ -12,14 +12,14 @@ fs.mkdirSync(fixture, { recursive: true });
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'nai-preview-test-')));
 const source = fs.readFileSync(path.join(root, 'src/app/App.tsx'), 'utf8');
 const canvas = source.slice(source.indexOf('type ViewableImage ='), source.indexOf('type ProxyPreset'));
-const strip = source.slice(source.indexOf('function OutputImageStrip()'), source.indexOf('// ── Settings modal'));
+const strip = source.slice(source.indexOf('const OUTPUT_THUMBNAIL_STEP'), source.indexOf('// ── Settings modal'));
 fs.writeFileSync(path.join(fixture, 'index.html'), '<div id="root"></div><script type="module" src="./fixture.tsx"></script>');
 fs.writeFileSync(path.join(fixture, 'fixture.tsx'), `
-import React, {useRef,useState,useMemo,useEffect,useCallback} from 'react';
+import React, {useRef,useState,useMemo,useEffect,useLayoutEffect,useCallback} from 'react';
 import {createRoot} from 'react-dom/client';
 import {useVirtualizer} from '@tanstack/react-virtual';
 import {useAppStore} from '/src/app/store';
-import {adjacentPreviewImage,movePreviewImage} from '/src/shared/images/image-order';
+import {adjacentPreviewImage,movePreviewImage,compareOutputFilenames} from '/src/shared/images/image-order';
 import {zoomImageAt,type ImageView} from '/src/shared/images/image-zoom';
 import {desktopUiText,desktopUiFormat} from '/src/shared/i18n';
 import {wallpaperText} from '/src/shared/wallpaper';

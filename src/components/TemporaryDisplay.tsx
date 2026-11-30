@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTemporaryDisplay } from "../app/temporary-display-store";
 export { useTemporaryDisplay, addToTemporaryDisplay } from "../app/temporary-display-store";
+import { Icon } from "./icons";
 import { useAppStore } from "../app/store";
 import { desktopUiText } from "../shared/i18n";
 
@@ -72,14 +73,12 @@ export function TemporaryDisplayBox({ buttonRef, targeted }: {
         if (!hasImages) return;
         setOpen(!open);
       }}>
-      {hasImages && <span className="temporary-display-montage" aria-hidden="true">
+      {hasImages ? <span className="temporary-display-montage" aria-hidden="true">
         {images.map(({ key, image }) => <img key={key} src={image.fileUrl} alt="" draggable={false}
           style={{ flexGrow: Math.max(1, image.height) / Math.max(1, image.width) }} />)}
-        {recent && <span className="tray-last-browsed" style={{ flexGrow: Math.max(1, recent.height) / Math.max(1, recent.width) }}>
-          <img src={recent.fileUrl} alt="" draggable={false}
-            style={{ width: `min(100%, calc((100cqh - 2px) * ${Math.max(1, recent.width) / Math.max(1, recent.height)}))` }} />
-        </span>}
-      </span>}
+        {recent && <img src={recent.fileUrl} alt="" draggable={false}
+          style={{ flexGrow: Math.max(1, recent.height) / Math.max(1, recent.width) }} />}
+      </span> : <Icon name="images" />}
       <span>{t("title")}</span>
     </button>
     <div ref={menu} popover="auto" role="menu" aria-label={t("title")} className="output-image-menu temporary-display-menu">

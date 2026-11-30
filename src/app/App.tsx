@@ -31,7 +31,7 @@ import { ImageSaveFeedback } from "../components/ImageSaveFeedback";
 import { ImageContextMenu } from "../components/ImageContextMenu";
 import { imageActionText } from "../shared/images/image-actions";
 import { openPresetImagePreview } from "../shared/images/open-preset-image-preview";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useShallow } from "zustand/react/shallow";
 import clsx from "clsx";
@@ -2083,7 +2083,7 @@ function InpaintPanel({ openSettings, settingsId }: WorkbenchPanelProps) {
   return (
     <>
       <WorkbenchSettingsCard id={settingsId} costQuote={{ feature: "inpaint" }}>
-        <WorkbenchImageUpload allowWorkbenchSelection />
+        <WorkbenchImageUpload />
         <div className="field">
           <span>{t("inpaint.nextSource")}</span>
           <div className="mode-buttons i2i-source-policy" role="group" aria-label={t("inpaint.nextSourceLabel")}>
@@ -2253,6 +2253,14 @@ function UpscalePanel({ openSettings }: { openSettings: () => void }) {
   );
 }
 
+const enhancePresets = [
+  { strength: 0.2, noise: 0 },
+  { strength: 0.4, noise: 0 },
+  { strength: 0.5, noise: 0 },
+  { strength: 0.6, noise: 0 },
+  { strength: 0.7, noise: 0.1 },
+];
+
 function EnhancePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
   const language = useAppStore((state) => state.settings?.language);
   const workbenchImage = useAppStore(selectWorkbenchSource);
@@ -2260,25 +2268,26 @@ function EnhancePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
   const batchCount = useAppStore((state) => state.batchCount);
   const generateI2I = useAppStore((state) => state.generateI2I);
   const [magnitude, setMagnitude] = useState(3);
-  const [enhanceScale, setEnhanceScale] = useState<1 | 2>(1);
+  const [enhanceScale, setEnhanceScale] = useState<1 | 1.5 | "max">(1);
+  const [advanced, setAdvanced] = useState(false);
+  const [custom, setCustom] = useState(enhancePresets[2]);
+  const preset = enhancePresets[magnitude - 1];
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
 
   const requestedTarget = workbenchImage
     ? resolveNAIEnhanceOutputSize(workbenchImage.width, workbenchImage.height, enhanceScale, params)
     : null;
-  const outputTooLarge = Boolean(enhanceScale > 1 && requestedTarget?.exceedsLimit);
-  const target = workbenchImage && requestedTarget
-    ? outputTooLarge
-      ? requestedTarget
-      : adaptiveNAIImageSize(workbenchImage.width * enhanceScale, workbenchImage.height * enhanceScale, params)
-    : null;
+  const outputTooLarge = Boolean(enhanceScale === 1.5 && requestedTarget?.exceedsLimit);
+  const target = workbenchImage && enhanceScale === 1
+    ? adaptiveNAIImageSize(workbenchImage.width, workbenchImage.height, params)
+    : requestedTarget;
   const outputLimitReason = outputTooLarge && target
     ? f("enhance.outputLimit", { size: `${target.width}×${target.height}`, pixels: (target.width * target.height).toLocaleString(), limit: NAI_MAX_PIXEL_AREA.toLocaleString() })
     : "";
   const enhancement = target && !outputTooLarge ? {
     size: { width: target.width, height: target.height },
-    strength: Math.min(0.48, 0.10 + magnitude * 0.034),
+    ...(advanced ? custom : preset),
   } : null;
 
   return (
@@ -2288,13 +2297,27 @@ function EnhancePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
       </div>
       <WorkbenchSettingsCard id={settingsId} costQuote={enhancement && { feature: "i2i", i2iOverrides: enhancement }}>
         <WorkbenchImageUpload />
-        <SliderInput label={f("enhance.magnitude", { value: magnitude })} value={magnitude} min={1} max={10} step={1} onChange={setMagnitude} />
+        {advanced ? (
+          <>
+            <SliderInput label="Strength" value={custom.strength} min={0} max={1} step={0.01} onChange={(strength) => setCustom({ ...custom, strength })} />
+            <SliderInput label="Noise" value={custom.noise} min={0} max={1} step={0.01} onChange={(noise) => setCustom({ ...custom, noise })} />
+          </>
+        ) : (
+          <SliderInput label={t("enhance.magnitude")} value={magnitude} min={1} max={5} step={1} onChange={(value) => {
+            setMagnitude(value);
+            setCustom(enhancePresets[value - 1]);
+          }} />
+        )}
         <small className="field-hint">{t("enhance.explain")}</small>
+        <Button variant="secondary" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>{t(advanced ? "enhance.hideAdvanced" : "enhance.showAdvanced")}</Button>
         <div className="field">
           <span>{t("enhance.scale")}</span>
           <div className="scale-buttons">
-            <Button variant={enhanceScale === 1 ? "primary" : "secondary"} onClick={() => setEnhanceScale(1)}>{t("enhance.keepResolution")}</Button>
-            <Button variant={enhanceScale === 2 ? "primary" : "secondary"} onClick={() => setEnhanceScale(2)}>{t("enhance.doubleResolution")}</Button>
+            {([1, 1.5, "max"] as const).map((scale) => (
+              <Button key={scale} aria-pressed={enhanceScale === scale} variant={enhanceScale === scale ? "primary" : "secondary"} onClick={() => setEnhanceScale(scale)}>
+                {scale === "max" ? "Max" : `${scale}×`}
+              </Button>
+            ))}
           </div>
         </div>
         <WorkbenchGenerationSettings
@@ -2317,13 +2340,13 @@ function EnhancePanel({ openSettings, settingsId }: WorkbenchPanelProps) {
         </WorkbenchGenerationSettings>
       </WorkbenchSettingsCard>
       <AccountAndRunButton
-        label={f(batchCount > 1 ? "enhance.batchRun" : "enhance.run", { scale: enhanceScale, count: batchCount })}
-        onRun={() => { if (enhancement) void generateI2I(enhancement); }}
+        label={f(batchCount > 1 ? "enhance.batchRun" : "enhance.run", { scale: enhanceScale === "max" ? "Max" : `${enhanceScale}×`, count: batchCount })}
+        onRun={() => void generateI2I(enhancement ?? undefined)}
         openSettings={openSettings}
         showSeedControl
         tagBlockFeature="i2i"
-        disabled={!enhancement}
-        disabledReason={workbenchImage ? outputLimitReason : t("enhance.needImage")}
+        disabled={outputTooLarge}
+        disabledReason={outputLimitReason}
       />
     </>
   );
@@ -2757,7 +2780,7 @@ function ZoomableImageStage({
 }
 
 function ImageCanvas() {
-  const currentImage = useAppStore((state) => state.currentImage);
+  const currentImage = useAppStore(state => state.activeTab === "enhance" && !state.browsingEnhanceOutput ? state.enhanceImage : state.currentImage);
   const comparisonBeforeImage = useAppStore((state) => state.comparisonBeforeImage);
   const comparisonSurface = useAppStore((state) => state.comparisonSurface);
   const activeCanvasSurface = useAppStore((state) => state.activeCanvasSurface);
@@ -2890,7 +2913,7 @@ function ImageCanvas() {
           )}
         </div>
       )}
-      {!currentImage && !showGeneration && (
+      {!currentImage && !showGeneration && activeTab !== "enhance" && (
         <button className="empty-canvas" disabled={isGenerating} onClick={() => void generate()}>
           <span className="empty-illustration" aria-hidden="true">
             <span className="empty-orb empty-orb-a" />
@@ -3039,6 +3062,8 @@ function TokenGuideModal({ onClose }: { onClose: () => void }) {
 }
 
 // ── History panel ─────────────────────────────────────────────────────────────
+const OUTPUT_THUMBNAIL_STEP = 102;
+
 function OutputImageStrip() {
   const followGeneratedThumbnail = useAppStore(state => state.followGeneratedThumbnail);
   const setFollowGeneratedThumbnail = useAppStore(state => state.setFollowGeneratedThumbnail);
@@ -3053,6 +3078,13 @@ function OutputImageStrip() {
   const language = useAppStore(state => state.settings?.language);
   const followLabel = desktopUiText(language, "canvas.followGeneratedThumbnail");
   const hasGenerationSlot = isGenerating && generationSlotId !== null;
+  const slotFilename = useAppStore(state => state.generationSlotFilename);
+  const slotIndex = useMemo(() => {
+    if (!hasGenerationSlot) return -1;
+    const file = { filePath: slotFilename ?? "" };
+    const index = history.findIndex(item => compareOutputFilenames(file, item) >= 0);
+    return index < 0 ? history.length : index;
+  }, [hasGenerationSlot, slotFilename, history]);
   const slotOffset = hasGenerationSlot ? 1 : 0;
   const slotSelected = hasGenerationSlot && selectedGenerationSlotId === generationSlotId;
   const slotTitle = desktopUiText(language, generationPhase === "preparing" ? "canvas.preparingTitle"
@@ -3063,7 +3095,8 @@ function OutputImageStrip() {
   const bootDone = useAppStore(state => state.bootDone);
   const activeTab = useAppStore(state => state.activeTab);
   const boxRef = useRef<HTMLButtonElement>(null);
-  const [boxTargeted, setBoxTargeted] = useState(false);
+  const redrawBoxRef = useRef<HTMLButtonElement>(null);
+  const [dropTarget, setDropTarget] = useState<"temporary" | "inpaint" | null>(null);
   const selectedOutputId = useAppStore(selectedOutputThumbnailId);
   const browsingInpaintOutput = useAppStore(state => state.browsingInpaintOutput);
   useEffect(() => {
@@ -3075,7 +3108,7 @@ function OutputImageStrip() {
   const [renameError, setRenameError] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [dragPreview, setDragPreview] = useState<{ id: string; src: string; name: string; x: number; y: number; width: number; height: number } | null>(null);
-  const drag = useRef<{ id: string; pointerId: number; src: string; name: string; x: number; y: number; startX: number; startY: number; offsetX: number; offsetY: number; width: number; height: number; active: boolean } | null>(null);
+  const drag = useRef<{ id: string; filePath: string; pointerId: number; src: string; name: string; x: number; y: number; startX: number; startY: number; offsetX: number; offsetY: number; width: number; height: number; active: boolean } | null>(null);
   const suppressClick = useRef(false);
   const pendingThumbnailFocus = useRef<string | null>(null);
   useEffect(() => { setMenu(null); setRename(null); }, [outputDir]);
@@ -3089,20 +3122,23 @@ function OutputImageStrip() {
     const cancel = () => {
       if (drag.current) suppressClick.current = drag.current.active;
       drag.current = null;
-      setBoxTargeted(false);
+      setDropTarget(null);
       setDragPreview(null);
     };
-    const overBox = (x: number, y: number) => {
-      const bounds = boxRef.current?.getBoundingClientRect();
-      return !!bounds && x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+    const targetAt = (x: number, y: number) => {
+      for (const [target, ref] of [["temporary", boxRef], ["inpaint", redrawBoxRef]] as const) {
+        const bounds = ref.current?.getBoundingClientRect();
+        if (bounds && x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom) return target;
+      }
+      return null;
     };
     const finish = (event: PointerEvent) => {
       const gesture = drag.current;
       if (!gesture || event.pointerId !== gesture.pointerId) return;
-      if (gesture.active && overBox(event.clientX, event.clientY)) {
-        addToTemporaryDisplay(gesture.id);
-        cancel();
-        return;
+      if (gesture.active) {
+        const target = targetAt(event.clientX, event.clientY);
+        if (target === "temporary") addToTemporaryDisplay(gesture.id);
+        if (target === "inpaint") void useAppStore.getState().loadWorkbenchFromPath(gesture.filePath, { restoreMetadata: false });
       }
       cancel();
     };
@@ -3117,7 +3153,7 @@ function OutputImageStrip() {
       }
       if (gesture.active) {
         event.preventDefault();
-        setBoxTargeted(overBox(gesture.x, gesture.y));
+        setDropTarget(targetAt(gesture.x, gesture.y));
         setDragPreview({ id: gesture.id, src: gesture.src, name: gesture.name, x: gesture.x - gesture.offsetX, y: gesture.y - gesture.offsetY, width: gesture.width, height: gesture.height });
       }
     };
@@ -3148,8 +3184,28 @@ function OutputImageStrip() {
     } catch (error) { setRenameError(String(error)); } finally { setRenaming(false); }
   }
   const virtualizer = useVirtualizer({ horizontal: true, count: history.length + slotOffset,
-    getItemKey: index => hasGenerationSlot && index === 0 ? generationSlotId! : history[index - slotOffset].id,
-    getScrollElement: () => stripRef.current, estimateSize: () => 102, overscan: 8 });
+    getItemKey: index => index === slotIndex ? generationSlotId! : history[index - (slotIndex >= 0 && index > slotIndex ? 1 : 0)].id,
+    getScrollElement: () => stripRef.current, estimateSize: () => OUTPUT_THUMBNAIL_STEP, overscan: 8 });
+  const previousLayout = useRef({ history, slotIndex });
+  useLayoutEffect(() => {
+    const previous = previousLayout.current;
+    previousLayout.current = { history, slotIndex };
+    const strip = stripRef.current;
+    if (!strip || (previous.slotIndex < 0 && slotIndex < 0)) return;
+    if (previous.history === history && previous.slotIndex === slotIndex) return;
+
+    // Keep the leftmost visible image at its pixel offset across slot insertion,
+    // cancellation and replacement with the saved image.
+    const first = Math.floor(strip.scrollLeft / OUTPUT_THUMBNAIL_STEP);
+    const oldIndex = first + Number(first === previous.slotIndex);
+    const imageIndex = oldIndex - Number(previous.slotIndex >= 0 && oldIndex > previous.slotIndex);
+    const anchor = previous.history[imageIndex];
+    if (!anchor) return;
+    const next = history.findIndex(item => item.id === anchor.id);
+    if (next < 0) return;
+    const newIndex = next + Number(slotIndex >= 0 && next >= slotIndex);
+    strip.scrollLeft += (newIndex - oldIndex) * OUTPUT_THUMBNAIL_STEP;
+  }, [history, slotIndex]);
   useEffect(() => {
     if (!bootDone || !outputDir) return;
     useAppStore.setState({ history: [], currentImage: null, comparisonBeforeImage: null });
@@ -3164,13 +3220,13 @@ function OutputImageStrip() {
     const index = history.findIndex(item => item.id === trayFocusId);
     if (index < 0) return;
     pendingThumbnailFocus.current = trayFocusId;
-    virtualizer.scrollToIndex(index + slotOffset, { align: "auto" });
+    virtualizer.scrollToIndex(index + (slotIndex >= 0 && index >= slotIndex ? 1 : 0), { align: "auto" });
     const button = stripRef.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
     if (button) {
       pendingThumbnailFocus.current = null;
       button.focus({ preventScroll: true });
     }
-  }, [trayFocusId, history, slotOffset, virtualizer]);
+  }, [trayFocusId, history, slotIndex, virtualizer]);
   useEffect(() => {
     // Inserting a generation slot or refreshing history must not move focus.
     const selectedId = slotSelected ? generationSlotId : currentImage?.id;
@@ -3178,7 +3234,7 @@ function OutputImageStrip() {
       || stripRef.current?.contains(document.activeElement);
     pendingThumbnailFocus.current = shouldFocus ? selectedId ?? null : null;
     const historyIndex = history.findIndex(item => item.id === currentImage?.id);
-    const index = slotSelected ? 0 : historyIndex < 0 ? -1 : historyIndex + slotOffset;
+    const index = slotSelected ? slotIndex : historyIndex + (slotIndex >= 0 && historyIndex >= slotIndex ? 1 : 0);
     if (index >= 0 && !drag.current?.active) {
       virtualizer.scrollToIndex(index, { align: "auto" });
       const button = stripRef.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
@@ -3218,32 +3274,34 @@ function OutputImageStrip() {
   }
   const menuItem = history.find(item => item.id === menu?.id);
   const menuImage = menuItem ? { filePath: menuItem.filePath, name: menuItem.filePath.split(/[\\/]/).pop() ?? "图片" } : null;
-  const redrawImage = useAppStore(state => state.workbenchImage);
+  const hasSourceTray = activeTab === "inpaint" || activeTab === "enhance";
+  const browsingEnhanceOutput = useAppStore(state => state.browsingEnhanceOutput);
+  const redrawImage = useAppStore(state => state.activeTab === "enhance" ? state.enhanceImage : state.workbenchImage);
   const redrawMask = useAppStore(state => state.inpaintMask);
-  const editing = activeTab === "inpaint" && !browsingInpaintOutput;
-  return <><div className="output-image-strip-row" data-inpaint={activeTab === "inpaint"}>
-    <TemporaryDisplayBox key={activeTab} buttonRef={boxRef} targeted={boxTargeted} />
-    {activeTab === "inpaint" && <button type="button" className="temporary-display-box inpaint-tray"
+  const editing = hasSourceTray && !(activeTab === "enhance" ? browsingEnhanceOutput : browsingInpaintOutput);
+  return <><div className="output-image-strip-row" data-inpaint={hasSourceTray}>
+    <TemporaryDisplayBox key={activeTab} buttonRef={boxRef} targeted={dropTarget === "temporary"} />
+    {hasSourceTray && <button type="button" ref={redrawBoxRef} className="temporary-display-box inpaint-tray" data-targeted={dropTarget === "inpaint"}
       aria-pressed={editing}
-      onClick={() => { useAppStore.setState({ browsingInpaintOutput: false }); }}>
+      onClick={() => { useAppStore.setState(activeTab === "enhance" ? { browsingEnhanceOutput: false, selectedGenerationSlotId: null } : { browsingInpaintOutput: false }); }}>
       {redrawImage ? <span className="inpaint-tray-preview">
         <img src={redrawImage.fileUrl} alt="" draggable={false} />
-        {redrawMask && <span style={{ maskImage: `url(data:image/png;base64,${redrawMask})` }} />}
-      </span> : <Icon name="brush" />}
-      <span>{desktopUiText(language, "inpaint.tray")}</span>
+        {activeTab === "inpaint" && redrawMask && <span style={{ maskImage: `url(data:image/png;base64,${redrawMask})` }} />}
+      </span> : <Icon name={activeTab === "enhance" ? "sparkles" : "brush"} />}
+      <span>{desktopUiText(language, activeTab === "enhance" ? "enhance.tray" : "inpaint.tray")}</span>
     </button>}
     <button type="button" className="output-image-follow-switch" role="switch"
       aria-checked={followGeneratedThumbnail} aria-label={followLabel} title={followLabel}
       onClick={() => setFollowGeneratedThumbnail(!followGeneratedThumbnail)} />
     <div onMouseDown={event => { if (event.button === 0) event.preventDefault(); }} onDragStartCapture={event => { event.preventDefault(); event.stopPropagation(); }} onContextMenu={event => { event.preventDefault(); setMenu({ id: "", x: event.clientX, y: event.clientY }); }} className="output-image-strip" ref={stripRef} aria-label="输出目录图片">
     {history.length + slotOffset ? <div style={{ width: virtualizer.getTotalSize(), height: "100%", position: "relative", flexShrink: 0 }}>{virtualizer.getVirtualItems().map(entry => {
-      if (hasGenerationSlot && entry.index === 0) return <button type="button" key={generationSlotId}
+      if (entry.index === slotIndex) return <button type="button" key={generationSlotId}
         className="output-generation-slot" tabIndex={slotSelected || !currentImage ? 0 : -1}
         style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }}
         aria-current={!editing && slotSelected} aria-label={slotTitle} title={slotTitle}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
         onPointerDown={event => { if (event.button === 0) { event.preventDefault(); event.currentTarget.focus({ preventScroll: true }); } }}
-        onClick={() => { useAppStore.setState({ selectedGenerationSlotId: generationSlotId, browsingInpaintOutput: activeTab === "inpaint" }); }}>
+        onClick={() => { useAppStore.setState({ selectedGenerationSlotId: generationSlotId, browsingEnhanceOutput: activeTab === "enhance", browsingInpaintOutput: activeTab === "inpaint" }); }}>
         <div className="output-generation-frame" aria-busy="true">
           {generationPreview?.imageDataUrl
             ? <img src={generationPreview.imageDataUrl} alt={slotTitle} draggable={false} />
@@ -3252,7 +3310,7 @@ function OutputImageStrip() {
         </div>
         <span>{generationPreview && generationPhase === "streaming" ? `${Math.round(generationPreview.progress * 100)}%` : slotTitle}</span>
       </button>;
-      const item = history[entry.index - slotOffset];
+      const item = history[entry.index - (slotIndex >= 0 && entry.index > slotIndex ? 1 : 0)];
       const name = item.filePath.split(/[\\/]/).pop() ?? "图片";
       return <button type="button" key={item.id}
         className={clsx("output-image-thumbnail", dragPreview?.id === item.id && "is-dragging")}
@@ -3272,7 +3330,7 @@ function OutputImageStrip() {
           window.getSelection()?.removeAllRanges();
           suppressClick.current = false;
           const bounds = event.currentTarget.getBoundingClientRect();
-          drag.current = { id: item.id, pointerId: event.pointerId, src: item.fileUrl, name, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, offsetX: event.clientX - bounds.left, offsetY: event.clientY - bounds.top, width: bounds.width, height: bounds.height, active: false };
+          drag.current = { id: item.id, filePath: item.filePath, pointerId: event.pointerId, src: item.fileUrl, name, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, offsetX: event.clientX - bounds.left, offsetY: event.clientY - bounds.top, width: bounds.width, height: bounds.height, active: false };
         }}
         onDoubleClick={() => { if (!suppressClick.current) { selectImage(item); useAppStore.setState({ metadataRequest: { filePath: item.filePath }, activeTab: "metadata" }); } }}
         onClick={() => { if (suppressClick.current) { suppressClick.current = false; return; } selectImage(item); }}>

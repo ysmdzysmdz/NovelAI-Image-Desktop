@@ -203,7 +203,7 @@ describe("main generation queue", () => {
       activeTab,
       account: { hasToken: true, anlasBalance: 100 },
       params: { ...state.params, model: "nai-diffusion-4-5-full", positivePrompt: "city" },
-      workbenchImage: { width: 832, height: 1216, filePath: "source.png", fileUrl: "local-media://source.png" },
+      [activeTab === "enhance" ? "enhanceImage" : "workbenchImage"]: { width: 832, height: 1216, filePath: "source.png", fileUrl: "local-media://source.png" },
       preciseReferences: [{ id: "precise", previewUrl: "", base64: "precise", type: "character", strength: 1, fidelity: 1 }],
       vibeImages: [
         { id: "vibe", previewUrl: "", base64: "vibe", infoExtracted: 1, strength: 1 },
@@ -270,6 +270,17 @@ describe("main generation queue", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
+  it("shows a toast before requesting enhancement without a source image", async () => {
+    const quoteAnlas = vi.fn();
+    const generateI2I = vi.fn();
+    vi.stubGlobal("window", { naiDesktop: { quoteAnlas, generateI2I } });
+    useAppStore.setState({ activeTab: "enhance", enhanceImage: null });
+    await useAppStore.getState().generateI2I();
+    expect(useAppStore.getState().toast).toBe("请先加载原图。");
+    expect(quoteAnlas).not.toHaveBeenCalled();
+    expect(generateI2I).not.toHaveBeenCalled();
+  });
+
   it("uses Enhance dimensions and strength for quote and generation without changing the shared settings", async () => {
     const generateI2I = vi.fn().mockResolvedValue({ ok: false, message: "fixture", items: [] });
     const quoteAnlas = vi.fn().mockResolvedValue({ ok: true, amount: 0, balance: 100 });
@@ -283,7 +294,7 @@ describe("main generation queue", () => {
       account: { hasToken: true, anlasBalance: 100 },
       params: { ...state.params, width: 832, height: 1216, positivePrompt: "city", seed: 42, seedMode: "fixed" },
       workbenchImage: { width: 512, height: 512, filePath: "source.png", fileUrl: "local-media://source.png" },
-      toolPreviewImage: { width: 512, height: 512, filePath: "enhance.png", fileUrl: "local-media://enhance.png" },
+      enhanceImage: { width: 512, height: 512, filePath: "enhance.png", fileUrl: "local-media://enhance.png" },
       i2iParams: { ...state.i2iParams, strength: 0.7 },
       charCaptions: [{ id: "char", prompt: "red coat", negativePrompt: "hat", useCoords: true, x: 0.25, y: 0.5 }],
     }));
@@ -920,7 +931,7 @@ describe("main generation queue", () => {
 
     useAppStore.getState().selectImage(item);
     useAppStore.getState().setActiveTab("enhance");
-    expect(selectWorkbenchSource(useAppStore.getState())?.filePath).toBe("history.png");
+    expect(selectWorkbenchSource(useAppStore.getState())).toBeNull();
     useAppStore.getState().setActiveTab(tab);
     expect(selectWorkbenchSource(useAppStore.getState())).toBeNull();
     expect(loadImageFromPath).not.toHaveBeenCalled();

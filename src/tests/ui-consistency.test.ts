@@ -584,8 +584,8 @@ describe("desktop UI consistency guards", () => {
       source.indexOf("function DirectorPanel"),
     );
     expect(panel).toContain("const enhancement = target && !outputTooLarge");
-    expect(panel).toContain("if (enhancement) void generateI2I(enhancement)");
-    expect(panel).toContain("disabled={!enhancement}");
+    expect(panel).toContain("onRun={() => void generateI2I(enhancement ?? undefined)}");
+    expect(panel).toContain("disabled={outputTooLarge}");
     expect(panel).toContain("outputLimitReason");
   });
 
