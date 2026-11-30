@@ -1,5 +1,6 @@
 import {PreviewImageViewer} from '../../components/PreviewImageViewer';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { PromptEditor } from "../prompt-editor/PromptEditor";
 import gsap from "gsap";
 import { AppPortal, Button, NumberInput, SelectMenu } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
@@ -29,11 +30,11 @@ const LOCAL_PAGE_SIZE_KEY = "langbai.reference-presets.page-size.v1";
 const LOCAL_PAGE_SIZE_OPTIONS = [12, 24, 48, 60] as const;
 
 const MANAGER_NAV_TEXT = {
-  "zh-CN": { online: "在线下载", local: "本机预设", cardsPerRow: "每排显示", itemsPerPage: "每页 {count} 个预设", choosePage: "选择页数", previous: "上一页", next: "下一页", page: "第 {page} / {pages} 页 · {start}–{end} / {total}", deleteGroup: "删除分组", deleteGroupTitle: "删除这个分组？", deleteGroupHint: "分组内的预设图片不会被删除，将统一移到“未分组”。", deleteGroupDone: "分组已删除，原有预设已移到未分组。" },
-  "zh-TW": { online: "線上下載", local: "本機預設", cardsPerRow: "每列顯示", itemsPerPage: "每頁 {count} 個預設", choosePage: "選擇頁數", previous: "上一頁", next: "下一頁", page: "第 {page} / {pages} 頁 · {start}–{end} / {total}", deleteGroup: "刪除分組", deleteGroupTitle: "刪除這個分組？", deleteGroupHint: "分組內的預設圖片不會刪除，將統一移到「未分組」。", deleteGroupDone: "分組已刪除，原有預設已移到未分組。" },
-  "en-US": { online: "Online downloads", local: "Local presets", cardsPerRow: "Cards per row", itemsPerPage: "{count} presets per page", choosePage: "Choose page", previous: "Previous", next: "Next", page: "Page {page} of {pages} · {start}–{end} / {total}", deleteGroup: "Delete group", deleteGroupTitle: "Delete this group?", deleteGroupHint: "Preset images will be kept and moved to Ungrouped.", deleteGroupDone: "Group deleted. Its presets were moved to Ungrouped." },
-  "ja-JP": { online: "オンライン", local: "ローカル", cardsPerRow: "1行の件数", itemsPerPage: "1ページ {count} 件", choosePage: "ページを選択", previous: "前のページ", next: "次のページ", page: "{page} / {pages} ページ · {start}–{end} / {total}", deleteGroup: "グループ削除", deleteGroupTitle: "このグループを削除しますか？", deleteGroupHint: "画像は削除されず、「未分類」へ移動します。", deleteGroupDone: "グループを削除し、プリセットを未分類へ移動しました。" },
-  "ko-KR": { online: "온라인 다운로드", local: "로컬 프리셋", cardsPerRow: "행당 카드", itemsPerPage: "페이지당 프리셋 {count}개", choosePage: "페이지 선택", previous: "이전", next: "다음", page: "{page} / {pages}페이지 · {start}–{end} / {total}", deleteGroup: "그룹 삭제", deleteGroupTitle: "이 그룹을 삭제할까요?", deleteGroupHint: "프리셋 이미지는 삭제되지 않고 미분류로 이동합니다.", deleteGroupDone: "그룹을 삭제하고 프리셋을 미분류로 이동했습니다." },
+  "zh-CN": { note: "预设备注", online: "在线下载", local: "本机预设", cardsPerRow: "每排显示", itemsPerPage: "每页 {count} 个预设", choosePage: "选择页数", previous: "上一页", next: "下一页", page: "第 {page} / {pages} 页 · {start}–{end} / {total}", deleteGroup: "删除分组", deleteGroupTitle: "删除这个分组？", deleteGroupHint: "分组内的预设图片不会被删除，将统一移到“未分组”。", deleteGroupDone: "分组已删除，原有预设已移到未分组。" },
+  "zh-TW": { note: "預設備註", online: "線上下載", local: "本機預設", cardsPerRow: "每列顯示", itemsPerPage: "每頁 {count} 個預設", choosePage: "選擇頁數", previous: "上一頁", next: "下一頁", page: "第 {page} / {pages} 頁 · {start}–{end} / {total}", deleteGroup: "刪除分組", deleteGroupTitle: "刪除這個分組？", deleteGroupHint: "分組內的預設圖片不會刪除，將統一移到「未分組」。", deleteGroupDone: "分組已刪除，原有預設已移到未分組。" },
+  "en-US": { note: "Preset notes", online: "Online downloads", local: "Local presets", cardsPerRow: "Cards per row", itemsPerPage: "{count} presets per page", choosePage: "Choose page", previous: "Previous", next: "Next", page: "Page {page} of {pages} · {start}–{end} / {total}", deleteGroup: "Delete group", deleteGroupTitle: "Delete this group?", deleteGroupHint: "Preset images will be kept and moved to Ungrouped.", deleteGroupDone: "Group deleted. Its presets were moved to Ungrouped." },
+  "ja-JP": { note: "プリセットメモ", online: "オンライン", local: "ローカル", cardsPerRow: "1行の件数", itemsPerPage: "1ページ {count} 件", choosePage: "ページを選択", previous: "前のページ", next: "次のページ", page: "{page} / {pages} ページ · {start}–{end} / {total}", deleteGroup: "グループ削除", deleteGroupTitle: "このグループを削除しますか？", deleteGroupHint: "画像は削除されず、「未分類」へ移動します。", deleteGroupDone: "グループを削除し、プリセットを未分類へ移動しました。" },
+  "ko-KR": { note: "프리셋 메모", online: "온라인 다운로드", local: "로컬 프리셋", cardsPerRow: "행당 카드", itemsPerPage: "페이지당 프리셋 {count}개", choosePage: "페이지 선택", previous: "이전", next: "다음", page: "{page} / {pages}페이지 · {start}–{end} / {total}", deleteGroup: "그룹 삭제", deleteGroupTitle: "이 그룹을 삭제할까요?", deleteGroupHint: "프리셋 이미지는 삭제되지 않고 미분류로 이동합니다.", deleteGroupDone: "그룹을 삭제하고 프리셋을 미분류로 이동했습니다." },
 } as const;
 
 function formatManagerText(template: string, values: Record<string, string | number>) {
@@ -281,6 +282,13 @@ export default function ReferencePresetManager({
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [noteEditor, setNoteEditor] = useState<ReferencePreset | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const noteDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (noteEditor) noteDialog.current?.showModal();
+  }, [noteEditor]);
+
   const [showCreate, setShowCreate] = useState(false);
   const [previewPreset, setPreviewPreset] = useState<ReferencePreset | null>(null);
   const [section, setSection] = useState<"online" | "local">(() => {
@@ -360,6 +368,30 @@ export default function ReferencePresetManager({
     setToast(text.saved);
   };
 
+  const saveNote = async () => {
+    if (!noteEditor || busy) return;
+    setBusy(true);
+    try {
+      const result = await window.naiDesktop.updateReferencePresetNote(noteEditor.id, noteDraft);
+      if (!result.ok || !result.preset || !result.library) {
+        setToast(result.message || navText.note);
+        return;
+      }
+      setLibrary(result.library);
+      const { fileUrl, note } = result.preset;
+      useAppStore.setState(state => ({
+        vibeImages: state.vibeImages.map(image => image.previewUrl === fileUrl ? { ...image, note } : image),
+        preciseReferences: state.preciseReferences.map(image => image.previewUrl === fileUrl ? { ...image, note } : image),
+      }));
+      setNoteEditor(null);
+      setToast(text.saved);
+    } catch (error) {
+      setToast(String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const applyOne = async (preset: ReferencePreset) => {
     const result = await window.naiDesktop.readReferencePreset(preset.id);
     if (!result.ok || !result.base64 || !result.preset) return setToast(result.message || text.chooseRequired);
@@ -368,9 +400,9 @@ export default function ReferencePresetManager({
     if (onApplyPreset) {
       await onApplyPreset(saved, { base64: result.base64, previewUrl });
     } else if (saved.kind === "vibe") {
-      addVibeImage({ id: crypto.randomUUID(), previewUrl, base64: result.base64, infoExtracted: saved.infoExtracted, strength: saved.strength });
+      addVibeImage({ id: crypto.randomUUID(), previewUrl, note: saved.note, base64: result.base64, infoExtracted: saved.infoExtracted, strength: saved.strength });
     } else {
-      addPreciseReference({ id: crypto.randomUUID(), previewUrl, base64: result.base64, type: saved.preciseType, strength: saved.strength, fidelity: saved.fidelity, informationExtracted: 1, srcWidth: saved.width, srcHeight: saved.height });
+      addPreciseReference({ id: crypto.randomUUID(), previewUrl, note: saved.note, base64: result.base64, type: saved.preciseType, strength: saved.strength, fidelity: saved.fidelity, informationExtracted: 1, srcWidth: saved.width, srcHeight: saved.height });
     }
     return true;
   };
@@ -532,8 +564,8 @@ export default function ReferencePresetManager({
           const typeLabel = desktopUiText(language, `reference.type.${basePreciseReferenceType(preset.preciseType)}`);
           return <article className={`reference-preset-card ${selected ? "is-selected" : ""}`} key={preset.id} onClick={modal ? () => toggleSelected(preset.id) : undefined} onDoubleClick={(event) => { event.stopPropagation(); setPreviewPreset(preset); }} onKeyDown={modal ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleSelected(preset.id); } } : undefined} tabIndex={modal ? 0 : undefined} aria-selected={modal ? selected : undefined}>
             <div className="reference-preset-image-frame" title={text.preview}><img src={preset.fileUrl} alt={localizedPresetName(preset)} loading="lazy" /><span>{preset.kind === "vibe" ? text.vibe : text.precise}</span>{modal && <input type="checkbox" checked={selected} readOnly tabIndex={-1} aria-label={`${localizedPresetName(preset)} ${text.selected}`} />}</div>
-            <div className="reference-preset-card-body"><h3>{localizedPresetName(preset)}</h3><p>{preset.group ? localizedPresetGroup(preset) : text.noGroup}</p><small>{preset.kind === "vibe" ? `${text.infoLabel} ${preset.infoExtracted.toFixed(2)} · ${text.strengthLabel} ${preset.strength.toFixed(2)}` : `${text.typeLabel} ${typeLabel} · ${text.preciseStrengthLabel} ${preset.strength.toFixed(2)}${outfitSupported ? "" : ` · ${text.fidelityLabel} ${preset.fidelity.toFixed(2)}`}`}</small>{!modal && <div className="reference-preset-card-move" onClick={(event) => event.stopPropagation()}><span>{text.moveGroup}</span><SelectMenu value={preset.group} disabled={busy} ariaLabel={text.moveGroup} options={[{ value: "", label: text.noGroup }, ...library.groups.map((item) => ({ value: item, label: catalogGroupName(item, language) }))]} onChange={(next) => void moveToGroup(preset.id, next)} /></div>}</div>
-            {!modal && <div className="reference-preset-card-actions"><Button variant="primary" onClick={() => void apply(preset)}>{text.use}</Button><Button onClick={() => void removePreset(preset)}>{text.remove}</Button></div>}
+            <div className="reference-preset-card-body"><h3>{localizedPresetName(preset)}</h3><p>{preset.group ? localizedPresetGroup(preset) : text.noGroup}</p><small>{preset.kind === "vibe" ? `${text.infoLabel} ${preset.infoExtracted.toFixed(2)} · ${text.strengthLabel} ${preset.strength.toFixed(2)}` : `${text.typeLabel} ${typeLabel} · ${text.preciseStrengthLabel} ${preset.strength.toFixed(2)}${outfitSupported ? "" : ` · ${text.fidelityLabel} ${preset.fidelity.toFixed(2)}`}`}</small>{preset.note && <p className="reference-preset-note">{preset.note}</p>}{!modal && <div className="reference-preset-card-move" onClick={(event) => event.stopPropagation()}><span>{text.moveGroup}</span><SelectMenu value={preset.group} disabled={busy} ariaLabel={text.moveGroup} options={[{ value: "", label: text.noGroup }, ...library.groups.map((item) => ({ value: item, label: catalogGroupName(item, language) }))]} onChange={(next) => void moveToGroup(preset.id, next)} /></div>}</div>
+            {!modal && <div className="reference-preset-card-actions"><Button variant="primary" onClick={() => void apply(preset)}>{text.use}</Button><Button onClick={() => { setNoteDraft(preset.note ?? ""); setNoteEditor(preset); }}>{navText.note}</Button><Button onClick={() => void removePreset(preset)}>{text.remove}</Button></div>}
           </article>;
         })}</section><nav className="aitag-pagination reference-preset-pagination" aria-label={navText.choosePage}><button type="button" className="btn secondary" disabled={localPage <= 1} onClick={() => setLocalPage((current) => Math.max(1, current - 1))}>{navText.previous}</button><LocalPresetPageNumberInput page={localPage} pageCount={localPageCount} label={navText.choosePage} onChange={setLocalPage} /><b aria-live="polite">{formatManagerText(navText.page, { page: localPage, pages: localPageCount, start: presets.length ? (localPage - 1) * localPageSize + 1 : 0, end: Math.min(localPage * localPageSize, presets.length), total: presets.length })}</b><button type="button" className="btn secondary" disabled={localPage >= localPageCount} onClick={() => setLocalPage((current) => Math.min(localPageCount, current + 1))}>{navText.next}</button></nav></>}
       </section>}
@@ -543,5 +575,14 @@ export default function ReferencePresetManager({
     </main>
   );
 
-  return <>{modal ? <AppPortal><div className="modal-backdrop reference-preset-manager-backdrop"><div className="reference-preset-manager-modal">{content}</div></div></AppPortal> : content}{showCreate && <AppPortal><div className="modal-backdrop reference-preset-create-backdrop"><div className="reference-preset-create-modal">{createPanel}</div></div></AppPortal>}{previewPreset && <AppPortal><div className="modal-backdrop reference-preset-preview-backdrop" onClick={() => setPreviewPreset(null)}><div className="reference-preset-preview" onClick={(event) => event.stopPropagation()}><button className="reference-preset-close" type="button" onClick={() => setPreviewPreset(null)} aria-label={text.cancel}><Icon name="close" /></button><PreviewImageViewer images={presets.map(item=>({src:item.fileUrl,alt:localizedPresetName(item)}))} index={Math.max(0,presets.findIndex(item=>item.id===previewPreset.id))} onIndex={index=>setPreviewPreset(presets[index])}/><strong>{localizedPresetName(previewPreset)}</strong></div></div></AppPortal>}{deleteGroupTarget && <AppPortal><div className="reference-ui-mask reference-preset-confirm-mask" onClick={() => setDeleteGroupTarget(null)}><section className="reference-ui-dialog reference-preset-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reference-delete-group-title" onClick={(event) => event.stopPropagation()}><div className="reference-ui-dialog-head"><strong id="reference-delete-group-title" className="reference-ui-dialog-title">{navText.deleteGroupTitle}</strong></div><div className="reference-ui-dialog-body"><b>{catalogGroupName(deleteGroupTarget, language)}</b><p>{navText.deleteGroupHint}</p></div><div className="reference-ui-dialog-actions"><button type="button" className="reference-ui-dialog-button reference-ui-dialog-button-default" onClick={() => setDeleteGroupTarget(null)}>{text.cancel}</button><button type="button" className="reference-ui-dialog-button reference-ui-dialog-button-primary" disabled={busy} onClick={() => void deleteGroup()}>{navText.deleteGroup}</button></div></section></div></AppPortal>}</>;
+  return <>{modal ? <AppPortal><div className="modal-backdrop reference-preset-manager-backdrop"><div className="reference-preset-manager-modal">{content}</div></div></AppPortal> : content}{noteEditor && <AppPortal>
+    <dialog ref={noteDialog} className="reference-note-dialog panel-card" aria-labelledby="reference-note-label"
+      onCancel={event => { event.preventDefault(); if (!busy) setNoteEditor(null); }}>
+      <h3 id="reference-note-label">{navText.note}</h3>
+      <p>{localizedPresetName(noteEditor)}</p>
+      <PromptEditor ariaLabelledBy="reference-note-label" value={noteDraft} onChange={setNoteDraft} readOnly={busy} highlightLines={false} />
+      <footer><Button disabled={busy} onClick={() => setNoteEditor(null)}>{text.cancel}</Button>
+        <Button variant="primary" disabled={busy || noteDraft.trim() === (noteEditor.note ?? "")} onClick={() => void saveNote()}>{text.save}</Button></footer>
+    </dialog>
+  </AppPortal>}{showCreate && <AppPortal><div className="modal-backdrop reference-preset-create-backdrop"><div className="reference-preset-create-modal">{createPanel}</div></div></AppPortal>}{previewPreset && <AppPortal><div className="modal-backdrop reference-preset-preview-backdrop" onClick={() => setPreviewPreset(null)}><div className="reference-preset-preview" onClick={(event) => event.stopPropagation()}><button className="reference-preset-close" type="button" onClick={() => setPreviewPreset(null)} aria-label={text.cancel}><Icon name="close" /></button><PreviewImageViewer images={presets.map(item=>({src:item.fileUrl,alt:localizedPresetName(item)}))} index={Math.max(0,presets.findIndex(item=>item.id===previewPreset.id))} onIndex={index=>setPreviewPreset(presets[index])}/><strong>{localizedPresetName(previewPreset)}</strong></div></div></AppPortal>}{deleteGroupTarget && <AppPortal><div className="reference-ui-mask reference-preset-confirm-mask" onClick={() => setDeleteGroupTarget(null)}><section className="reference-ui-dialog reference-preset-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reference-delete-group-title" onClick={(event) => event.stopPropagation()}><div className="reference-ui-dialog-head"><strong id="reference-delete-group-title" className="reference-ui-dialog-title">{navText.deleteGroupTitle}</strong></div><div className="reference-ui-dialog-body"><b>{catalogGroupName(deleteGroupTarget, language)}</b><p>{navText.deleteGroupHint}</p></div><div className="reference-ui-dialog-actions"><button type="button" className="reference-ui-dialog-button reference-ui-dialog-button-default" onClick={() => setDeleteGroupTarget(null)}>{text.cancel}</button><button type="button" className="reference-ui-dialog-button reference-ui-dialog-button-primary" disabled={busy} onClick={() => void deleteGroup()}>{navText.deleteGroup}</button></div></section></div></AppPortal>}</>;
 }

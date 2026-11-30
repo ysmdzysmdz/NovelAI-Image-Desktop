@@ -41,6 +41,7 @@ import {
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { isPresetImageFolder } from "./preset-image-directory";
 import {
+  promptPresetGroup,
   normalizePositivePromptPresetCharCaptions,
   positivePromptPresetStorageId,
   samePositivePromptPresetCharCaptions,
@@ -76,6 +77,7 @@ const API_SETTING_KEYS: Array<keyof AppSettings> = [
 const PRESET_SETTING_KEYS: Array<keyof AppSettings> = [
   "stylePromptPresets",
   "stylePromptPresetGroups",
+  "positivePromptPresetGroups",
   "positivePromptPresets",
 ];
 const DEVICE_PATH_KEYS: Array<keyof AppSettings> = ["outputDir", "localDataDir", "wallpaperDir", "presetImageDir", "presetGalleryDir", "referencePresetDir", "imageToTextPromptDir", "localGalleryDir", "onlineGalleryDownloadDir", "logDir", "backupDir"];
@@ -302,6 +304,7 @@ async function buildArchive(
       positivePrompts.push({ ...storedPreset, stylePrompt: preset.stylePrompt ?? "", previewImages });
     }
     const payload = {
+      positivePromptPresetGroups: data.settings.positivePromptPresetGroups ?? [],
       stylePromptPresetGroups: data.settings.stylePromptPresetGroups ?? [],
       stylePromptPresets: styles,
       positivePromptPresets: positivePrompts,
@@ -604,6 +607,7 @@ async function restoreStylePreviews(
 async function restorePromptPresets(
   zip: JSZip,
   payload: {
+    positivePromptPresetGroups?: string[];
     stylePromptPresetGroups?: string[];
     stylePromptPresets?: PortableStylePreset[];
     positivePromptPresets?: PortablePositivePromptPreset[];
@@ -666,10 +670,12 @@ async function restorePromptPresets(
     // Named placeholders created by Copy preset must survive backup imports.
     if (!raw.name.trim()) continue;
     const baseName = raw.name.trim().slice(0, 120) || "Imported";
+    const group = promptPresetGroup(raw.group);
     let target = positivePrompts.find((item) =>
       item.prompt === raw.prompt
       && (item.negativePrompt ?? "") === negativePrompt
       && (item.stylePrompt ?? "") === stylePrompt
+      && (item.group || "Default") === group
       && samePositivePromptPresetCharCaptions(item.charCaptions, charCaptions)
       // A prior import may have renamed both the name and id on collision.
       && (item.name === baseName || (Boolean(raw.id) && item.id === raw.id)
@@ -685,6 +691,7 @@ async function restorePromptPresets(
         prompt: raw.prompt,
         negativePrompt,
         stylePrompt,
+        group,
         ...(charCaptions !== undefined ? { charCaptions } : {}),
         createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
         previewImages: [],
@@ -701,8 +708,12 @@ async function restorePromptPresets(
     );
   }
   store.settings.positivePromptPresets = positivePrompts;
-
-
+  store.settings.positivePromptPresetGroups = [...new Set([
+    ...(store.settings.positivePromptPresetGroups ?? []),
+    ...(payload.positivePromptPresetGroups ?? []).filter(value => typeof value === "string" && value.trim()),
+    "Default",
+    ...positivePrompts.map(item => item.group || "Default"),
+  ])];
 }
 
 export function importDataBackup(request: DataBackupImportRequest): Promise<DataBackupImportResult> {
@@ -779,7 +790,7 @@ async function importDataBackupLocked(
           throw new Error(`备份缺少有效数据：${category}，未执行覆盖。`);
         }
         const arrayKeys = category === "referencePresets" ? ["groups", "presets"]
-          : category === "promptPresets" ? ["stylePromptPresetGroups", "stylePromptPresets", "positivePromptPresets"] : [];
+          : category === "promptPresets" ? ["stylePromptPresetGroups", "positivePromptPresetGroups", "stylePromptPresets", "positivePromptPresets"] : [];
         for (const key of arrayKeys) {
           if (payload[key] !== undefined && !Array.isArray(payload[key])) {
             throw new Error(`备份中的 ${key} 无效，未执行覆盖。`);
@@ -818,6 +829,7 @@ async function importDataBackupLocked(
 
     if (selected.has("promptPresets")) {
       const payload = await readJsonEntry<{
+        positivePromptPresetGroups?: string[];
         stylePromptPresetGroups?: string[];
         stylePromptPresets?: PortableStylePreset[];
         positivePromptPresets?: PortablePositivePromptPreset[];
@@ -826,6 +838,7 @@ async function importDataBackupLocked(
         next.settings.stylePromptPresets = [];
         next.settings.stylePromptPresetGroups = [];
         next.settings.positivePromptPresets = [];
+        next.settings.positivePromptPresetGroups = [];
         // Reconciliation scans disk, so orphan images must
         // be cleared too, including directories with the same incoming IDs.
         // A custom root can contain unrelated files. Clear only app-owned

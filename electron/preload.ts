@@ -319,6 +319,8 @@ contextBridge.exposeInMainWorld("naiDesktop", {
     name: string,
   ): Promise<ReferencePresetOperationResult> =>
     ipcRenderer.invoke("referencePreset:deleteGroup", name),
+  updateReferencePresetNote: (presetId: string, note: string): Promise<ReferencePresetOperationResult> =>
+    ipcRenderer.invoke("referencePreset:updateNote", presetId, note),
   moveReferencePresetToGroup: (
     presetId: string,
     group: string,

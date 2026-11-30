@@ -12,7 +12,7 @@ import fs from "fs";
 import path from "path";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { normalizeStylePresetRatings } from "../../src/shared/style-preset-rating";
-import { normalizePositivePromptPresetCharCaptions } from "../../src/features/presets/positive-prompt-presets";
+import { promptPresetGroup, normalizePositivePromptPresetCharCaptions } from "../../src/features/presets/positive-prompt-presets";
 import type { AccountSummary, AppSettings, HistoryGroup, HistoryItem, SettingKey } from "../../src/shared/types";
 import { installedAppDir } from "./app-mode";
 import { defaultPresetImageDirectory, relocatePresetImageDirectory } from "./preset-image-directory";
@@ -186,6 +186,7 @@ export function defaultSettings(): AppSettings {
     randomArtistGroupDefaults: {},
     randomArtistFixedDefault: { fixed: "", position: "start" },
     positivePromptPresets: [],
+    positivePromptPresetGroups: ["Default"],
     lastGenerationState: null,
     persistGenerateParams: true,
     persistI2IParams: true,
@@ -238,20 +239,6 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
   settings.language = normalizeLanguage(settings.language);
   settings.randomArtistDefaultGroups = [...new Set((Array.isArray(settings.randomArtistDefaultGroups)
     ? settings.randomArtistDefaultGroups : []).filter((group): group is string => typeof group === "string" && !!group.trim()))];
-  settings.stylePromptPresetGroups = Array.from(
-    new Set(
-      (Array.isArray(settings.stylePromptPresetGroups)
-        ? settings.stylePromptPresetGroups
-        : ["Default"]
-      )
-        .filter((group): group is string => typeof group === "string")
-        .map((group) => group.trim())
-        .filter(Boolean),
-    ),
-  );
-  if (!settings.stylePromptPresetGroups.includes("Default")) {
-    settings.stylePromptPresetGroups.unshift("Default");
-  }
   settings.stylePromptPresets = Array.isArray(settings.stylePromptPresets)
     ? settings.stylePromptPresets
         .filter((preset) => preset && typeof preset === "object")
@@ -325,6 +312,7 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
           return {
             id: typeof preset.id === "string" ? preset.id : "",
             name: typeof preset.name === "string" ? preset.name.trim() : "",
+            group: promptPresetGroup(preset.group),
             prompt: typeof preset.prompt === "string" ? preset.prompt : "",
             negativePrompt: typeof preset.negativePrompt === "string" ? preset.negativePrompt : "",
             stylePrompt: typeof preset.stylePrompt === "string" ? preset.stylePrompt : "",
@@ -341,11 +329,15 @@ function normalize(raw: Partial<PersistedData> | null): PersistedData {
         // Name-only copies are valid placeholders in the preset manager.
         .filter((preset) => preset.id && preset.name)
     : [];
-  for (const preset of settings.stylePromptPresets) {
-    if (!settings.stylePromptPresetGroups.includes(preset.group)) {
-      settings.stylePromptPresetGroups.push(preset.group);
-    }
-  }
+  const normalizeGroups = (groups: string[], presets: { group?: string }[]) => {
+    const ordered = new Set((Array.isArray(groups) ? groups : [])
+      .filter(group => typeof group === "string").map(group => group.trim()).filter(Boolean));
+    const result = ordered.has("Default") ? ordered : new Set(["Default", ...ordered]);
+    for (const preset of presets) result.add(preset.group || "Default");
+    return [...result];
+  };
+  settings.stylePromptPresetGroups = normalizeGroups(settings.stylePromptPresetGroups, settings.stylePromptPresets);
+  settings.positivePromptPresetGroups = normalizeGroups(settings.positivePromptPresetGroups, settings.positivePromptPresets);
   // Old releases allowed the two official subdomains to be swapped. Both are
   // trusted hosts, but they do not serve the same routes; a stale API host in
   // the image slot makes every generation fail until app data is reset.

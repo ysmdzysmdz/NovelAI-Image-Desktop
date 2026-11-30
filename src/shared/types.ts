@@ -339,6 +339,7 @@ export interface VibeTransferItem {
 
 /** Renderer store representation (adds id + preview for display) */
 export interface VibeTransferImage extends VibeTransferItem {
+  note?: string;
   id: string;
   previewUrl: string; // data URL, never sent to main process
   enabled?: boolean; // enabled by default
@@ -372,6 +373,7 @@ export interface PreciseReferenceItem {
 
 /** Renderer store representation of a precise reference (adds id + preview) */
 export interface PreciseReferenceImage extends PreciseReferenceItem {
+  note?: string;
   id: string;
   previewUrl: string; // data URL, never sent to main process
   enabled?: boolean; // enabled by default
@@ -884,6 +886,7 @@ export interface PresetGallery {
  * applying the preset replaces the prompt texts and never injects an
  * image into generation, i2i, vibe transfer, or precise reference inputs. */
 export interface PositivePromptPreset {
+  group?: string;
   id: string;
   name: string;
   prompt: string;
@@ -902,6 +905,7 @@ export type ReferencePresetKind = "vibe" | "precise";
 /** Durable, named reference image stored under the app's userData directory.
  * The JSON shape uses the .nairp manifest for portable reference archives. */
 export interface ReferencePreset {
+  note?: string;
   id: string;
   name: string;
   group: string;
@@ -1111,6 +1115,7 @@ export interface AppSettings extends Partial<Record<OutfitAliasSettingKey, strin
   stylePromptPresets: StylePromptPreset[];
   // Stored separately so empty user-created groups survive restarts.
   stylePromptPresetGroups: string[];
+  positivePromptPresetGroups: string[];
   /** Local-only default selections for the random artist string tool. */
   randomArtistDefaultGroups?: string[];
   randomArtistGroupDefaults?: Record<string, Omit<import("../features/artists/random-artist-string").GroupRule, "enabled">>;
@@ -1239,6 +1244,7 @@ export interface NaiDesktopApi {
   deleteReferencePresetGroup: (
     name: string,
   ) => Promise<ReferencePresetOperationResult>;
+  updateReferencePresetNote: (presetId: string, note: string) => Promise<ReferencePresetOperationResult>;
   moveReferencePresetToGroup: (
     presetId: string,
     group: string,

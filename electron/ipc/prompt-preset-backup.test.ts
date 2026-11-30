@@ -260,7 +260,7 @@ it("omits retired templates from exports and ignores legacy template payloads wh
   const restored = await restore(legacyPath);
   expect(restored.imported).toBe(2);
   expect(store.getSettings()).not.toHaveProperty("promptTemplates");
-  expect(store.getSettings().positivePromptPresets).toEqual([preset()]);
+  expect(store.getSettings().positivePromptPresets).toEqual([{ ...preset(), group: "Default" }]);
   expect(store.getSettings().stylePromptPresets).toEqual([
     expect.objectContaining({ name: "Style", prompt: "watercolor" }),
   ]);

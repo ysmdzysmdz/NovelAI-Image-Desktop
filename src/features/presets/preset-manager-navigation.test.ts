@@ -23,8 +23,10 @@ describe("preset manager navigation", () => {
     navigation.getState().clearSelection("style");
     navigation.getState().initialize("style", "artist-a", "Default");
     expect(navigation.getState().tabs.style.selectedId).toBeNull();
-    expect(navigation.getState().expandedGroups).toEqual(["Artists"]);
-    navigation.getState().initialize("prompt", "scene-a");
+    expect(navigation.getState().tabs.style.expandedGroups).toEqual(["Artists"]);
+    navigation.getState().initialize("prompt", "scene-a", "Scenes");
+    expect(navigation.getState().tabs.prompt.expandedGroups).toEqual(["Scenes"]);
+    expect(navigation.getState().tabs.style.expandedGroups).toEqual(["Artists"]);
     expect(navigation.getState().tabs.prompt.selectedId).toBe("scene-a");
     expect(navigation.getState().tabs.style.selectedId).toBeNull();
   });
@@ -99,16 +101,16 @@ describe("preset manager navigation", () => {
     api.rememberScroll("style", false, 600);
     api.setFilterKey("style", "rating≥1");
     api.rememberScroll("style", true, 120);
-    api.setFilteredGroupExpansion({ Artists: false });
-    api.setExpandedGroups(["Default", "Artists"]);
+    api.setFilteredGroupExpansion("style", { Artists: false });
+    api.setExpandedGroups("style", ["Default", "Artists"]);
     api.setStyleFilters({ ratingFilter: "2" });
     api.setFilterKey("style", "rating≥2");
     expect(navigation.getState().tabs.style).toMatchObject({ scrollTop: 600, filteredScrollTop: 0 });
-    expect(navigation.getState().filteredGroupExpansion).toEqual({});
-    expect(navigation.getState().expandedGroups).toEqual(["Default", "Artists"]);
-    api.setFilteredGroupExpansion({ Artists: false });
+    expect(navigation.getState().tabs.style.filteredGroupExpansion).toEqual({});
+    expect(navigation.getState().tabs.style.expandedGroups).toEqual(["Default", "Artists"]);
+    api.setFilteredGroupExpansion("style", { Artists: false });
     api.setFilterKey("prompt", "scene");
-    expect(navigation.getState().filteredGroupExpansion).toEqual({ Artists: false });
+    expect(navigation.getState().tabs.style.filteredGroupExpansion).toEqual({ Artists: false });
   });
 
   it("shares state without notifying subscribers for unchanged navigation", () => {
@@ -119,8 +121,8 @@ describe("preset manager navigation", () => {
     api.select("style", "artist-a");
     api.setQuery("style", "");
     api.setFilterKey("style", "");
-    api.setExpandedGroups(previous => [...previous, "Artists"]);
-    api.setFilteredGroupExpansion({});
+    api.setExpandedGroups("style", previous => [...previous, "Artists"]);
+    api.setFilteredGroupExpansion("style", {});
     api.setStyleFilters({ ratingFilter: "0" });
     api.rememberScroll("style", false, 0);
     expect(navigation.getState()).toBe(state);

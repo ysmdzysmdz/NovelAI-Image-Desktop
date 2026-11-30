@@ -13,6 +13,7 @@ import {
   moveReferencePresetToGroup,
   readReferencePreset,
   saveReferencePreset,
+  updateReferencePresetNote,
   withReferencePresetLock,
 } from "./reference-presets";
 
@@ -56,6 +57,9 @@ export function registerReferencePresetIpc() {
   );
   ipcMain.handle("referencePreset:deleteGroup", (_event, name: string) =>
     withDirectory(directory => deleteReferencePresetGroup(name, directory)),
+  );
+  ipcMain.handle("referencePreset:updateNote", (_event, presetId: string, note: string) =>
+    withDirectory(directory => updateReferencePresetNote(presetId, note, directory)),
   );
   ipcMain.handle("referencePreset:moveToGroup", (_event, presetId: string, group: string) =>
     withDirectory(directory => moveReferencePresetToGroup(presetId, group, directory)),

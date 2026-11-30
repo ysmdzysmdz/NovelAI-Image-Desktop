@@ -86,6 +86,37 @@ if (!process.versions.electron) {
             const moveSelected=async group=>{flushSync(()=>modal().querySelector('.preset-manager-move button').click());await wait();const option=[...document.querySelectorAll('.select-menu-option')].find(option=>option.textContent.trim()===group);check(option,'Missing target group '+group);flushSync(()=>option.click());await wait();await wait();await wait();};
             const choose=async(selector,value)=>{const trigger=modal().querySelector(selector);check(trigger,'Missing select '+selector);flushSync(()=>trigger.click());await wait();const menu=document.getElementById(trigger.getAttribute('aria-controls'));const option=[...menu.querySelectorAll('[role="option"]')].find(option=>option.textContent.trim()===value);check(option,'Missing option '+value+' for '+selector);flushSync(()=>option.click());await wait();};
 
+            window.runPromptGroups=async()=>{
+              await open('prompt');
+              check(expanded('默认分组') && active()==='prompt-0','Legacy prompt was not visible in Default');
+              const saveGroup=async name=>{
+                const form=list().querySelector('.preset-manager-group-editor');
+                setInput(form.querySelector('input'),name);
+                click('保存',form);
+                await wait();await wait();await wait();await wait();
+              };
+              click('创建分组',list());await saveGroup('Alpha');
+              await moveSelected('Alpha');
+              check(active()==='prompt-0' && expanded('Alpha'),'Moving prompt lost selection');
+              click('管理分组',list());click('重命名',header('Alpha').closest('section'));await saveGroup('Scenes');
+              const scenes=header('Scenes');
+              const target=header('默认分组').getBoundingClientRect();
+              const source=scenes.getBoundingClientRect();
+              const pointer=(node,type,x,y)=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:1,isPrimary:true,clientX:x,clientY:y}));
+              pointer(scenes,'pointerdown',source.left+10,source.top+10);
+              pointer(window,'pointermove',target.left+10,target.top+2);
+              pointer(window,'pointerup',target.left+10,target.top+2);
+              await wait();await wait();
+              check(settings.positivePromptPresetGroups.join(',')==='Scenes,Default','Prompt group order was not saved');
+              check(settings.positivePromptPresets[0].group==='Scenes','Renaming lost prompt membership');
+              flushSync(()=>scenes.closest('section').querySelector('button[aria-label^="删除"]').click());await wait();
+              flushSync(()=>document.querySelector('.app-confirm-backdrop [data-result="confirm"]').click());
+              await wait();await wait();await wait();
+              check(!header('Scenes') && active()==='prompt-0' && settings.positivePromptPresets[0].group==='Default','Delete did not return the prompt to Default');
+              await tab('style');
+              check(header('Alpha') && settings.stylePromptPresetGroups.join(',')==='Default,Alpha,Beta,Other','Prompt groups modified style groups');
+              return 'PASS: prompt group creation, assignment, rename, drag order, deletion and style isolation';
+            };
             window.runSearchSelection=async()=>{
               await open('style');await search('Alpha 70');await select('alpha-70');
               check(detailName()==='Alpha 70','Search click did not update selected preset');
@@ -230,7 +261,7 @@ if (!process.versions.electron) {
     let code=0;
     try {
       const requested=process.argv.find(argument=>argument.startsWith('--test='))?.slice(7);
-      const tests=['runSearchSelection','runDeleteSelection','runMoveSelection','runMoveFailure','runTabMemory','runEntryMemory','runFilterCollapse','runRatingSelection','runEditedGroupSelection','runFilteredReopen','runDelayedMoveOwner'];
+      const tests=['runPromptGroups','runSearchSelection','runDeleteSelection','runMoveSelection','runMoveFailure','runTabMemory','runEntryMemory','runFilterCollapse','runRatingSelection','runEditedGroupSelection','runFilteredReopen','runDelayedMoveOwner'];
       if(requested&&!tests.includes(requested))throw new Error('Unknown test: '+requested);
       for(const test of tests.filter(test=>!requested||test===requested)) {
         await win.loadFile(process.argv[2]);

@@ -4,10 +4,10 @@ import type { AppSettings, PositivePromptPreset, StylePromptPreset, StylePromptP
 import { atomicWriteFileSync, rotateBackupsSync } from "./atomic-json-file";
 import { toLocalMediaUrl } from "./local-media-protocol";
 import { normalizeStylePresetRatings } from "../../src/shared/style-preset-rating";
-import { normalizePositivePromptPresetCharCaptions } from "../../src/features/presets/positive-prompt-presets";
+import { promptPresetGroup, normalizePositivePromptPresetCharCaptions } from "../../src/features/presets/positive-prompt-presets";
 
 export const PRESET_LIBRARY_NAME = "presets.json";
-export const PRESET_LIBRARY_KEYS = ["stylePromptPresets", "stylePromptPresetGroups", "positivePromptPresets"] as const;
+export const PRESET_LIBRARY_KEYS = ["stylePromptPresets", "stylePromptPresetGroups", "positivePromptPresets", "positivePromptPresetGroups"] as const;
 export type PresetLibrary = Pick<AppSettings, typeof PRESET_LIBRARY_KEYS[number]>;
 
 export function presetImageStorageId(id: string) {
@@ -15,13 +15,14 @@ export function presetImageStorageId(id: string) {
 }
 
 export function emptyPresetLibrary(): PresetLibrary {
-  return { stylePromptPresets: [], stylePromptPresetGroups: ["Default"], positivePromptPresets: [] };
+  return { stylePromptPresets: [], stylePromptPresetGroups: ["Default"], positivePromptPresets: [], positivePromptPresetGroups: ["Default"] };
 }
 
 type StoredImage = Omit<StylePromptPreviewImage, "filePath" | "fileUrl"> & { fileName: string };
 type StoredLibrary = {
   version: 1;
   stylePromptPresetGroups: string[];
+  positivePromptPresetGroups?: string[];
   stylePromptPresets: Array<Omit<StylePromptPreset, "previewImages"> & { previewImages: StoredImage[] }>;
   positivePromptPresets: Array<Omit<PositivePromptPreset, "previewImages"> & { previewImages: StoredImage[] }>;
 };
@@ -41,11 +42,12 @@ function parseLibrary(raw: string, root: string): PresetLibrary {
       return { ...metadata, filePath, fileUrl: toLocalMediaUrl(filePath) };
     });
   return {
+    positivePromptPresetGroups: library.positivePromptPresetGroups ?? ["Default"],
     stylePromptPresetGroups: library.stylePromptPresetGroups,
     stylePromptPresets: library.stylePromptPresets.filter(preset => preset && typeof preset.id === "string")
       .map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), previewImages: hydrate(preset.previewImages, preset.id) })),
     positivePromptPresets: library.positivePromptPresets.filter(preset => preset && typeof preset.id === "string")
-      .map(preset => ({ ...preset,
+      .map(preset => ({ ...preset, group: promptPresetGroup(preset.group),
         ...(preset.charCaptions !== undefined ? { charCaptions: normalizePositivePromptPresetCharCaptions(preset.charCaptions) } : {}),
         previewImages: hydrate(preset.previewImages, `positive-prompt-${preset.id}`) })),
   };
@@ -108,9 +110,10 @@ export function preparePresetLibraryWrite(settings: AppSettings) {
   try {
     const library: StoredLibrary = {
       version: 1,
+      positivePromptPresetGroups: settings.positivePromptPresetGroups,
       stylePromptPresetGroups: settings.stylePromptPresetGroups,
       stylePromptPresets: settings.stylePromptPresets.map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), previewImages: storeImages(preset.previewImages, preset.id) })),
-      positivePromptPresets: settings.positivePromptPresets.map(preset => ({ ...preset,
+      positivePromptPresets: settings.positivePromptPresets.map(preset => ({ ...preset, group: promptPresetGroup(preset.group),
         ...(preset.charCaptions !== undefined ? { charCaptions: normalizePositivePromptPresetCharCaptions(preset.charCaptions) } : {}),
         previewImages: storeImages(preset.previewImages, `positive-prompt-${preset.id}`) })),
     };

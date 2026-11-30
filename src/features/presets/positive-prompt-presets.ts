@@ -3,6 +3,10 @@ import type { CharCaptionItem, PositivePromptPreset } from "../../shared/types";
 export const POSITIVE_PROMPT_PRESET_IMAGE_LIMIT = 3;
 const STORAGE_PREFIX = "positive-prompt-";
 
+export function promptPresetGroup(value: unknown): string {
+  return typeof value === "string" && value.trim() ? value.trim() : "Default";
+}
+
 /** Omit whole comment lines when applying a style, keeping the saved preset intact. */
 export function stripStylePresetCommentLines(prompt: string): string {
   return prompt.replace(/^\/\/[^\r\n\u2028\u2029]*(?:\r\n|[\r\n\u2028\u2029]|$)/gm, "");

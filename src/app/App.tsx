@@ -441,6 +441,7 @@ function ReferenceImageModal({ kind, onClose }: { kind: ReferencePresetKind; onC
                 onEnabledChange={(enabled) => updateVibeImage(img.id, { enabled })}
               />
               <div className="vibe-row-sliders">
+                {img.note && <p className="reference-preset-note">{img.note}</p>}
                 <div className="reference-control">
                   <SliderInput
                     label={t("reference.infoExtracted")}
@@ -481,6 +482,7 @@ function ReferenceImageModal({ kind, onClose }: { kind: ReferencePresetKind; onC
                 onEnabledChange={(enabled) => updatePreciseReference(ref.id, { enabled })}
               />
               <div className="vibe-row-sliders">
+                {ref.note && <p className="reference-preset-note">{ref.note}</p>}
                 <PreciseReferenceTypeControl model={model} type={ref.type} showHelp
                   onChange={(type) => updatePreciseReference(ref.id, { type })} />
                 <div className="reference-control">
@@ -1943,6 +1945,7 @@ function WorkbenchReferenceCard({ preciseSupported, vibeSupported, onOpen }: {
                     label={desktopUiFormat(language, "reference.useInGeneration", { kind: label, index: index + 1 })}
                     onEnabledChange={(enabled) => update(image.id, { enabled })}
                   />
+                  {image.note && <p className="reference-preset-note">{image.note}</p>}
                 </li>
               ))}
             </ul>

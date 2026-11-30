@@ -20,7 +20,7 @@ export function buildPresetHtml(settings: Pick<AppSettings, "stylePromptPresets"
       rows: (galleries[preset.id]?.rows ?? []).map(row => ({ name: row.name, images: row.images.map(image => portablePresetImage(image, settings.presetGalleryDir)) })),
     })),
     ...settings.positivePromptPresets.map(preset => ({
-      kind: "prompt", name: preset.name, group: "", stylePrompt: preset.stylePrompt ?? "", prompt: preset.prompt,
+      kind: "prompt", name: preset.name, group: preset.group || "Default", stylePrompt: preset.stylePrompt ?? "", prompt: preset.prompt,
       negativePrompt: preset.negativePrompt ?? "", charCaptions: preset.charCaptions ?? [],
       references: references(preset.previewImages), rows: [],
     })),

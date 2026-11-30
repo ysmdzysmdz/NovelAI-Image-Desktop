@@ -107,7 +107,7 @@ it("removes retired templates and translation settings from stores and old backu
   const disk = JSON.parse(fs.readFileSync(file, "utf8"));
   for (const key of Object.keys(retiredSettings)) expect(disk.settings).not.toHaveProperty(key);
   expect(disk.settings).not.toHaveProperty("positivePromptPresets");
-  expect(JSON.parse(fs.readFileSync(path.join(store.getSettings().presetImageDir, "presets.json"), "utf8")).positivePromptPresets).toEqual([generationPreset]);
+  expect(JSON.parse(fs.readFileSync(path.join(store.getSettings().presetImageDir, "presets.json"), "utf8")).positivePromptPresets).toEqual([{ ...generationPreset, group: "Default" }]);
   assertActiveSettings();
 
   const { exportDataBackup, importDataBackup } = await import("./data-backup");
@@ -137,6 +137,6 @@ it("removes retired templates and translation settings from stores and old backu
   assertActiveSettings();
   vi.resetModules();
   const restarted = await import("./store");
-  expect(restarted.getSettings().positivePromptPresets).toEqual([generationPreset]);
+  expect(restarted.getSettings().positivePromptPresets).toEqual([{ ...generationPreset, group: "Default" }]);
   for (const key of Object.keys(retiredSettings)) expect(restarted.getSettings()).not.toHaveProperty(key);
 });

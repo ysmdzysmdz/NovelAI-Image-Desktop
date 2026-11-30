@@ -11,6 +11,7 @@ import {
   readReferencePreset,
   relocateReferencePresets,
   saveReferencePreset,
+  updateReferencePresetNote,
 } from "./reference-presets";
 
 vi.mock("electron", () => ({ app: { getPath: () => os.tmpdir() } }));
@@ -79,6 +80,19 @@ describe("reference preset persistence", () => {
     );
 
     expect(saved.preset).toMatchObject({ infoExtracted: 1, strength: 1 });
+  });
+
+  it.each(["vibe", "precise"] as const)("edits and clears a multiline note on a saved %s preset", async kind => {
+    const root = temporaryRoot();
+    const base64 = Buffer.from("image").toString("base64");
+    const saved = await saveReferencePreset({ kind, name: "Reference", base64 }, root);
+    const id = saved.preset!.id;
+    expect(saved.preset?.note).toBeUndefined();
+    const note = "第一行\nSecond line";
+    await updateReferencePresetNote(id, note, root);
+    expect(await readReferencePreset(id, root)).toMatchObject({ base64, preset: { id, note } });
+    await updateReferencePresetNote(id, "  ", root);
+    expect((await listReferencePresets(root)).presets[0].note).toBeUndefined();
   });
 
   it.each(["costume", "character_mainoutfit", "character&style_anyoutfit"] as const)("round-trips the V5 caption %s and strength above one", async (preciseType) => {

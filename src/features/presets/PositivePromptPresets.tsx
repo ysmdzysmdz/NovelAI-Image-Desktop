@@ -46,7 +46,7 @@ import type {
   StylePromptPreviewImage,
 } from "../../shared/types";
 
-type ManagedPreset = PositivePromptPreset & { group?: string; rating?: number; aestheticRating?: number; sunRating?: number; ratingVersion?: 2 };
+type ManagedPreset = PositivePromptPreset & { rating?: number; aestheticRating?: number; sunRating?: number; ratingVersion?: 2 };
 const RATING_FILTER_TEXT: Record<AppLanguage, { comparison: string; rating: string; stars: string; moons: string; suns: string }> = {
   "zh-CN": { comparison: "评分条件", rating: "筛选评分", stars: "星星", moons: "月亮", suns: "太阳" },
   "zh-TW": { comparison: "評分條件", rating: "篩選評分", stars: "星星", moons: "月亮", suns: "太陽" },
@@ -247,8 +247,9 @@ export function PositivePromptPresetControl({
   const presets = useMemo<ManagedPreset[]>(() => isStyle
     ? (settings?.stylePromptPresets ?? []).map(preset => ({ ...preset, ...normalizeStylePresetRatings(preset), prompt: "", stylePrompt: preset.prompt }))
     : settings?.positivePromptPresets ?? [], [isStyle, settings]);
-  const groups = useMemo(() => [...new Set([...(settings?.stylePromptPresetGroups ?? []), "Default",
-    ...(settings?.stylePromptPresets ?? []).map(preset => preset.group || "Default")])], [settings]);
+  const groupSetting = isStyle ? "stylePromptPresetGroups" : "positivePromptPresetGroups";
+  const groups = useMemo(() => [...new Set([...(settings?.[groupSetting] ?? []), "Default",
+    ...presets.map(preset => preset.group || "Default")])], [settings, groupSetting, presets]);
   const activeManagerId = usePresetManagerNavigation(state => state.activeManagerId);
   const open = activeManagerId === titleId;
   const setOpen = (value: boolean) => {
@@ -289,14 +290,14 @@ export function PositivePromptPresetControl({
   const [draftGroup, setDraftGroup] = useState("Default");
   const [groupEditor, setGroupEditor] = useState<{ original: string; name: string } | null>(null);
   const [manageGroups, setManageGroups] = useState(false);
-  const expandedGroupNames = usePresetManagerNavigation(state => state.expandedGroups);
+  const expandedGroupNames = usePresetManagerNavigation(state => state.tabs[kind].expandedGroups);
   const expandedGroups = useMemo(() => new Set(expandedGroupNames), [expandedGroupNames]);
   const setExpandedGroups = (update: (previous: Set<string>) => Set<string>) =>
-    navigation.setExpandedGroups(previous => [...update(new Set(previous))]);
-  const filteredExpansion = usePresetManagerNavigation(state => state.filteredGroupExpansion);
+    navigation.setExpandedGroups(kind, previous => [...update(new Set(previous))]);
+  const filteredExpansion = usePresetManagerNavigation(state => state.tabs[kind].filteredGroupExpansion);
   const filteredGroupExpansion = useMemo(() => new Map(Object.entries(filteredExpansion)), [filteredExpansion]);
   const setFilteredGroupExpansion = (update: (previous: Map<string, boolean>) => Map<string, boolean>) =>
-    navigation.setFilteredGroupExpansion(previous => Object.fromEntries(update(new Map(Object.entries(previous)))));
+    navigation.setFilteredGroupExpansion(kind, previous => Object.fromEntries(update(new Map(Object.entries(previous)))));
   const [status, setStatus] = useState("");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -394,7 +395,7 @@ export function PositivePromptPresetControl({
     const reveal = usePresetManagerNavigation.getState().tabs[kind].reveal;
     if (!reveal || reveal.id !== selectedId || !filtered.some(preset => preset.id === reveal.id)) return;
     const group = selected?.group || "Default";
-    if (isStyle && !(filtering ? filteredGroupExpansion.get(group) ?? true : expandedGroups.has(group))) {
+    if (!(filtering ? filteredGroupExpansion.get(group) ?? true : expandedGroups.has(group))) {
       if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, true));
       else setExpandedGroups(previous => new Set(previous).add(group));
       return;
@@ -408,7 +409,7 @@ export function PositivePromptPresetControl({
     // The opening animation scales the modal. DOM rectangles use that scale,
     // while scrollTop/clientHeight remain in layout pixels.
     const scale = list.offsetHeight ? outer.height / list.offsetHeight : 1;
-    const headingHeight = isStyle ? item.closest(".preset-manager-folder")?.querySelector("header")?.offsetHeight ?? 0 : 0;
+    const headingHeight = item.closest(".preset-manager-folder")?.querySelector("header")?.offsetHeight ?? 0;
     const top = outer.top + (list.clientTop + headingHeight + 4) * scale;
     const bottom = outer.top + (list.clientTop + list.clientHeight - 4) * scale;
     if (inner.top < top) list.scrollTop -= (top - inner.top) / scale;
@@ -441,7 +442,7 @@ export function PositivePromptPresetControl({
   });
   const groupDrag = usePresetListDrag({
     listRef: presetListRef,
-    enabled: open && isStyle && editingId === null && !busy && !groupEditor,
+    enabled: open && editingId === null && !busy && !groupEditor,
     itemSelector: ".preset-manager-folder",
     scope: JSON.stringify([kind, groups, query, ratingComparison, ratingFilter, aestheticComparison, aestheticFilter, sunComparison, sunFilter, [...expandedGroups], [...filteredGroupExpansion]]),
     onReorder: (id, target) => {
@@ -449,7 +450,7 @@ export function PositivePromptPresetControl({
       const next = reorderPreset(current, id, target.id, target.edge);
       if (next === current) return;
       setBusy(true);
-      void window.naiDesktop.setSetting("stylePromptPresetGroups", next.map(group => group.id))
+      void window.naiDesktop.setSetting(groupSetting, next.map(group => group.id))
         .then(() => refreshSettings()).catch(error => setStatus(String(error))).finally(() => setBusy(false));
     },
   });
@@ -459,6 +460,7 @@ export function PositivePromptPresetControl({
     if (busy || next === kind) return;
     rememberListScroll();
     setKind(next);
+    setManageGroups(false);
     setEditingId(null);
     setStatus("");
     setDragging(false);
@@ -469,7 +471,7 @@ export function PositivePromptPresetControl({
     if (!open || !settings || busy) return;
     if (!initialized) {
       const first = presets[0];
-      navigation.initialize(kind, first?.id ?? null, isStyle && first ? first.group || "Default" : undefined);
+      navigation.initialize(kind, first?.id ?? null, first ? first.group || "Default" : undefined);
     } else if (selectedId !== null && !presets.some(preset => preset.id === selectedId)) {
       navigation.clearSelection(kind);
     }
@@ -517,16 +519,14 @@ export function PositivePromptPresetControl({
       if (dialog && !dialog.classList.contains("preset-manager-modal")) return;
       if (vertical) {
         const group = selected.group || "Default";
-        const siblings = isStyle ? filtered.filter(preset => (preset.group || "Default") === group) : filtered;
+        const siblings = filtered.filter(preset => (preset.group || "Default") === group);
         const current = siblings.findIndex(preset => preset.id === selected.id);
         if (current < 0) return;
         event.preventDefault();
         const next = siblings[current + (event.key === "ArrowDown" ? 1 : -1)];
         if (!next) return;
-        if (isStyle) {
-          if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, true));
-          else setExpandedGroups(previous => new Set(previous).add(group));
-        }
+        if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, true));
+        else setExpandedGroups(previous => new Set(previous).add(group));
         navigation.select(kind, next.id, { reveal: true, focus: true });
         setStatus("");
         return;
@@ -616,7 +616,7 @@ export function PositivePromptPresetControl({
       const requestedName = draftName.trim() || defaultPositivePromptPresetName(namingPrompt, presets.length + 1);
       const duplicate = presets.find((preset) =>
         preset.id !== editingId
-        && (!isStyle || (preset.group || "Default") === draftGroup)
+        && (preset.group || "Default") === draftGroup
         && samePositivePromptPreset(preset, { name: requestedName, prompt, negativePrompt, stylePrompt, ...characterFields }));
       if (duplicate) {
         selectSavedPreset(duplicate);
@@ -634,7 +634,7 @@ export function PositivePromptPresetControl({
       let id = editingId || randomId();
       if (editingId) {
         next = presets.map((preset) => preset.id === editingId
-          ? { ...preset, name, prompt, negativePrompt, stylePrompt, ...characterFields, ...(isStyle ? { group: draftGroup } : {}) }
+          ? { ...preset, name, prompt, negativePrompt, stylePrompt, ...characterFields, group: draftGroup }
           : preset);
       } else {
         next = [{
@@ -646,19 +646,18 @@ export function PositivePromptPresetControl({
           ...characterFields,
           createdAt: new Date().toISOString(),
           previewImages: [],
-          ...(isStyle ? { group: draftGroup, rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 as const } : {}),
+          group: draftGroup,
+          ...(isStyle ? { rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 as const } : {}),
         }, ...presets];
       }
       await persist(next);
       if (ownsNavigation()) {
         const saved = next.find(preset => preset.id === id)!;
-        if (isStyle) {
-          const source = selected?.group || "Default";
-          if (editingId && source !== draftGroup) revealGroupMove(source, draftGroup);
-          else {
-            setExpandedGroups(previous => new Set(previous).add(draftGroup));
-            setFilteredGroupExpansion(previous => new Map(previous).set(draftGroup, true));
-          }
+        const source = selected?.group || "Default";
+        if (editingId && source !== draftGroup) revealGroupMove(source, draftGroup);
+        else {
+          setExpandedGroups(previous => new Set(previous).add(draftGroup));
+          setFilteredGroupExpansion(previous => new Map(previous).set(draftGroup, true));
         }
         selectSavedPreset(saved);
       }
@@ -679,7 +678,8 @@ export function PositivePromptPresetControl({
     const copy: ManagedPreset = {
       id: randomId(), name: source.name, prompt: "", negativePrompt: "", stylePrompt: "",
       createdAt: new Date().toISOString(), previewImages: [],
-      ...(isStyle ? { group: source.group || "Default", rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 as const } : {}),
+      group: source.group || "Default",
+      ...(isStyle ? { rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 as const } : {}),
     };
     const next = [...presets];
     next.splice(index + 1, 0, copy);
@@ -805,10 +805,10 @@ export function PositivePromptPresetControl({
     setBusy(true);
     try {
       // Persist the new group before moving presets, so both interrupted and complete saves retain it.
-      await window.naiDesktop.setSetting("stylePromptPresetGroups", [...new Set([...groups, name])]);
+      await window.naiDesktop.setSetting(groupSetting, [...new Set([...groups, name])]);
       if (original) {
         await persist(presets.map(preset => preset.group === original ? { ...preset, group: name } : preset));
-        await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.map(group => group === original ? name : group));
+        await window.naiDesktop.setSetting(groupSetting, groups.map(group => group === original ? name : group));
       }
       await refreshSettings();
       if (ownsNavigation()) {
@@ -840,7 +840,7 @@ export function PositivePromptPresetControl({
     setBusy(true);
     try {
       await persist(presets.map(preset => preset.group === group ? { ...preset, group: "Default" } : preset));
-      await window.naiDesktop.setSetting("stylePromptPresetGroups", groups.filter(item => item !== group));
+      await window.naiDesktop.setSetting(groupSetting, groups.filter(item => item !== group));
       await refreshSettings();
       if (ownsNavigation()) {
         setExpandedGroups(previous => {
@@ -944,14 +944,14 @@ export function PositivePromptPresetControl({
     presetDrag.preview?.id === preset.id && "is-dragging",
     presetDrag.target?.id === preset.id && presetDrag.preview?.id !== preset.id && `preset-drop-${presetDrag.target.edge}`)}
     ref={node => { if (node) listItemRefs.current.set(preset.id, node); else listItemRefs.current.delete(preset.id); }}
-    data-preset-drag-id={preset.id} data-preset-drag-group={isStyle ? preset.group || "Default" : ""}
+    data-preset-drag-id={preset.id} data-preset-drag-group={preset.group || "Default"}
     draggable={false}
     onDragStart={event => event.preventDefault()}
     onContextMenu={event => {
       event.preventDefault(); event.stopPropagation();
       if (!busy) setContextMenu({ id: preset.id, kind, x: event.clientX, y: event.clientY });
     }}
-    onPointerDown={event => presetDrag.begin(event, preset.id, isStyle ? preset.group || "Default" : "", preset.name || text.unnamed)}
+    onPointerDown={event => presetDrag.begin(event, preset.id, preset.group || "Default", preset.name || text.unnamed)}
     key={preset.id} disabled={busy} onClick={event => {
       if (presetDrag.consumeClick(event.detail)) return;
       navigation.select(kind, preset.id);
@@ -993,6 +993,7 @@ export function PositivePromptPresetControl({
         setOpen(true);
         setReplaceStyle(false);
         setKind(initialTab);
+        setManageGroups(false);
         setEditingId(null);
         navigation.setQuery(initialTab, "");
         setGroupEditor(null);
@@ -1037,7 +1038,7 @@ export function PositivePromptPresetControl({
             {editingId && selected?.id === editingId ? imagePanel : <div className="positive-preset-save-first"><Icon name="images" /><span>{text.saveBeforeImages}</span></div>}
             <div className="positive-preset-editor-fields">
               <label><span>{text.name}</span><input value={draftName} placeholder={text.nameHint} onChange={(event) => setDraftName(event.target.value)} /></label>
-              {isStyle && <label><span>{manager.group}</span><SelectMenuCompat value={draftGroup} onChange={event => setDraftGroup(event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>}
+              <label><span>{manager.group}</span><SelectMenuCompat value={draftGroup} onChange={event => setDraftGroup(event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>
               <div className="positive-preset-prompt-field positive-preset-style-field"><span>{text.stylePrompt}</span><PromptTextarea autocomplete={false} key={`style-${editingId}`} value={draftStylePrompt} placeholder={text.stylePrompt} onChange={setDraftStylePrompt} /></div>
               {!isStyle && <><div className="positive-preset-prompt-field"><span>{text.prompt}</span><PromptTextarea autocomplete={false} key={`positive-${editingId}`} value={draftPrompt} placeholder={text.prompt} onChange={setDraftPrompt} /></div>
               <div className="positive-preset-prompt-field"><span>{text.negativePrompt}</span><PromptTextarea autocomplete={false} key={`negative-${editingId}`} value={draftNegativePrompt} placeholder={text.negativePrompt} onChange={setDraftNegativePrompt} /></div></>}
@@ -1090,34 +1091,32 @@ export function PositivePromptPresetControl({
                 onScroll={() => rememberListScroll()}
                 aria-label={isStyle ? manager.style : manager.prompt}
               >
-                {isStyle ? <>
-                  {groups.map(group => {
-                    const items = filtered.filter(preset => (preset.group || "Default") === group);
-                    const expanded = filtering ? (filteredGroupExpansion.get(group) ?? items.length > 0) : expandedGroups.has(group);
-                    const label = group === "Default" ? t("prompt.styleGroupDefault") : group;
-                    return <section className={clsx("preset-manager-folder",
-                      groupDrag.preview?.id === group && "is-dragging",
-                      groupDrag.target?.id === group && groupDrag.preview?.id !== group && `preset-group-drop-${groupDrag.target.edge}`)}
-                      key={group} data-preset-drag-id={group} data-preset-drag-group="">
-                      <header><button type="button" aria-expanded={expanded} disabled={busy} draggable={false}
-                        onDragStart={event => event.preventDefault()}
-                        onPointerDown={event => groupDrag.begin(event, group, "", label)}
-                        onClick={event => {
-                        if (groupDrag.consumeClick(event.detail)) return;
-                        if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, !expanded));
-                        else setExpandedGroups(previous => { const next = new Set(previous); if (next.has(group)) next.delete(group); else next.add(group); return next; });
-                      }}>
-                        <Icon name={expanded ? "folderOpen" : "folder"} /><strong>{label}</strong><small>{items.length}</small><Icon name="chevronRight" /></button></header>
-                      {manageGroups && group !== "Default" && <div className="preset-manager-group-actions"><Button variant="ghost" disabled={busy} onClick={() => setGroupEditor({ original: group, name: group })}>{manager.rename}</Button><Button variant="ghost" disabled={busy} aria-label={`${text.remove}: ${label}`} onClick={() => void deleteGroup(group)}><Icon name="trash" />{text.remove}</Button></div>}
-                      {expanded && items.map(renderPreset)}
-                    </section>;
-                  })}
-                  <div className="preset-manager-group-actions"><Button variant="ghost" disabled={busy} aria-pressed={groupEditor?.original === ""} aria-expanded={groupEditor?.original === ""} onClick={() => setGroupEditor({ original: "", name: "" })}><Icon name="plus" />{t("prompt.styleGroupCreate")}</Button><Button variant="ghost" aria-pressed={manageGroups} onClick={() => setManageGroups(previous => !previous)}>{manager.manage}</Button></div>
-                  {groupEditor && <form className="preset-manager-group-editor" onSubmit={event => { event.preventDefault(); void saveGroup(); }}>
-                    <label>{groupEditor.original ? manager.rename : t("prompt.styleGroupCreate")}<input autoFocus aria-label={manager.group} value={groupEditor.name} maxLength={120} onChange={event => setGroupEditor({ ...groupEditor, name: event.target.value })} /></label>
-                    <div><Button type="button" variant="ghost" disabled={busy} onClick={() => setGroupEditor(null)}>{text.cancel}</Button><Button type="submit" disabled={busy || !groupEditor.name.trim()}>{text.save}</Button></div>
-                  </form>}
-                </> : filtered.length === 0 ? <div className="positive-preset-list-empty"><Icon name="template" /><strong>{text.empty}</strong><span>{text.emptyHint}</span></div> : filtered.map(renderPreset)}
+                {groups.map(group => {
+                  const items = filtered.filter(preset => (preset.group || "Default") === group);
+                  const expanded = filtering ? (filteredGroupExpansion.get(group) ?? items.length > 0) : expandedGroups.has(group);
+                  const label = group === "Default" ? t("prompt.styleGroupDefault") : group;
+                  return <section className={clsx("preset-manager-folder",
+                    groupDrag.preview?.id === group && "is-dragging",
+                    groupDrag.target?.id === group && groupDrag.preview?.id !== group && `preset-group-drop-${groupDrag.target.edge}`)}
+                    key={group} data-preset-drag-id={group} data-preset-drag-group="">
+                    <header><button type="button" aria-expanded={expanded} disabled={busy} draggable={false}
+                      onDragStart={event => event.preventDefault()}
+                      onPointerDown={event => groupDrag.begin(event, group, "", label)}
+                      onClick={event => {
+                      if (groupDrag.consumeClick(event.detail)) return;
+                      if (filtering) setFilteredGroupExpansion(previous => new Map(previous).set(group, !expanded));
+                      else setExpandedGroups(previous => { const next = new Set(previous); if (next.has(group)) next.delete(group); else next.add(group); return next; });
+                    }}>
+                      <Icon name={expanded ? "folderOpen" : "folder"} /><strong>{label}</strong><small>{items.length}</small><Icon name="chevronRight" /></button></header>
+                    {manageGroups && group !== "Default" && <div className="preset-manager-group-actions"><Button variant="ghost" disabled={busy} onClick={() => setGroupEditor({ original: group, name: group })}>{manager.rename}</Button><Button variant="ghost" disabled={busy} aria-label={`${text.remove}: ${label}`} onClick={() => void deleteGroup(group)}><Icon name="trash" />{text.remove}</Button></div>}
+                    {expanded && items.map(renderPreset)}
+                  </section>;
+                })}
+                <div className="preset-manager-group-actions"><Button variant="ghost" disabled={busy} aria-pressed={groupEditor?.original === ""} aria-expanded={groupEditor?.original === ""} onClick={() => setGroupEditor({ original: "", name: "" })}><Icon name="plus" />{t("prompt.styleGroupCreate")}</Button><Button variant="ghost" aria-pressed={manageGroups} onClick={() => setManageGroups(previous => !previous)}>{manager.manage}</Button></div>
+                {groupEditor && <form className="preset-manager-group-editor" onSubmit={event => { event.preventDefault(); void saveGroup(); }}>
+                  <label>{groupEditor.original ? manager.rename : t("prompt.styleGroupCreate")}<input autoFocus aria-label={manager.group} value={groupEditor.name} maxLength={120} onChange={event => setGroupEditor({ ...groupEditor, name: event.target.value })} /></label>
+                  <div><Button type="button" variant="ghost" disabled={busy} onClick={() => setGroupEditor(null)}>{text.cancel}</Button><Button type="submit" disabled={busy || !groupEditor.name.trim()}>{text.save}</Button></div>
+                </form>}
               </nav>
               <article className="positive-preset-detail">
                 {selected ? <>
@@ -1150,7 +1149,7 @@ export function PositivePromptPresetControl({
                         : <small>{new Date(selected.createdAt).toLocaleDateString(language)}</small>}
                     </div>
                     <div>
-                      {isStyle && <label className="preset-manager-move"><span>{manager.group}</span><SelectMenuCompat value={selected.group || "Default"} disabled={busy} onChange={event => void movePreset(selected, event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>}
+                      <label className="preset-manager-move"><span>{manager.group}</span><SelectMenuCompat value={selected.group || "Default"} disabled={busy} onChange={event => void movePreset(selected, event.target.value)}>{groups.map(group => <option key={group} value={group}>{group === "Default" ? t("prompt.styleGroupDefault") : group}</option>)}</SelectMenuCompat></label>
                     </div>
                   </header>
                   <div id={`${cardSwitchId}-panel`} role="tabpanel" aria-labelledby={`${cardSwitchId}-${activeDetailCard}`}

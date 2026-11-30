@@ -114,8 +114,9 @@ it("overwrites preset metadata, groups and previews while preserving unselected 
   await references.createReferencePresetGroup("Empty incoming group", source);
   const incomingPreview = path.join(env.root, "incoming.png");
   fs.writeFileSync(incomingPreview, "incoming preview");
-  const positive = { id: "scene", name: "Scene", prompt: "incoming prompt", negativePrompt: "blur", stylePrompt: "", createdAt: new Date(0).toISOString(), previewImages: [{ id: "incoming", name: "Incoming", filePath: incomingPreview, fileUrl: "", createdAt: new Date(0).toISOString() }] };
+  const positive = { id: "scene", name: "Scene", group: "Scenes", prompt: "incoming prompt", negativePrompt: "blur", stylePrompt: "", createdAt: new Date(0).toISOString(), previewImages: [{ id: "incoming", name: "Incoming", filePath: incomingPreview, fileUrl: "", createdAt: new Date(0).toISOString() }] };
   store.setSetting("positivePromptPresets", [positive]);
+  store.setSetting("positivePromptPresetGroups", ["Scenes", "Default", "Empty"]);
   store.setSetting("stylePromptPresetGroups", ["Default", "Incoming"]);
   const incoming = await backup.exportDataBackup({ destination: "internal", categories: ["referencePresets", "promptPresets"] });
   expect(incoming.ok, incoming.message).toBe(true);
@@ -130,6 +131,7 @@ it("overwrites preset metadata, groups and previews while preserving unselected 
   fs.mkdirSync(previewDirectory, { recursive: true });
   for (let index = 0; index < 3; index++) fs.writeFileSync(path.join(previewDirectory, `old-${index}.png`), `old preview ${index}`);
   store.setSetting("positivePromptPresets", [{ ...positive, prompt: "old prompt", previewImages: previews.reconcileStylePromptPreviewImages(positivePromptPresetStorageId("scene"), [], env.root) }]);
+  store.setSetting("positivePromptPresetGroups", ["Default", "Old group"]);
   store.setSetting("stylePromptPresetGroups", ["Default", "Old group"]);
   store.setSetting("fontFamily", "Keep font");
   store.setSetting("tagServerUrl", "https://keep.example/tags");
@@ -146,8 +148,9 @@ it("overwrites preset metadata, groups and previews while preserving unselected 
   const settings = store.getSettings();
   expect(settings.referencePresetDir).toBe(target);
   expect(settings.stylePromptPresetGroups).toEqual(["Default", "Incoming"]);
+  expect(settings.positivePromptPresetGroups).toEqual(["Scenes", "Default", "Empty"]);
   expect(settings.positivePromptPresets).toHaveLength(1);
-  expect(settings.positivePromptPresets[0]).toMatchObject({ id: "scene", name: "Scene", prompt: "incoming prompt" });
+  expect(settings.positivePromptPresets[0]).toMatchObject({ id: "scene", name: "Scene", group: "Scenes", prompt: "incoming prompt" });
   expect(settings.positivePromptPresets[0].previewImages).toHaveLength(1);
   expect(fs.readFileSync(settings.positivePromptPresets[0].previewImages![0].filePath, "utf8")).toBe("incoming preview");
   expect(fs.existsSync(path.join(previewDirectory, "old-0.png"))).toBe(false);

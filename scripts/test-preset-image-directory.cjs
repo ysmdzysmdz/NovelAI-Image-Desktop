@@ -36,7 +36,7 @@ if (!process.versions.electron) {
               const sections=document.querySelectorAll('.settings-grid-section');
               check(sections[1].querySelector('.settings-grid-section-heading').textContent==='02预设资产','Missing preset asset section');
               const fields=[...sections[1].querySelectorAll('.settings-directory-group > label.field')];
-              check(fields.map(el=>el.querySelector('span').textContent).join('|')==='风格预设目录|提示词预设目录|参考预设目录','Preset folders are in the wrong position');
+              check(fields.map(el=>el.querySelector('span').textContent).join('|')==='风格预设-作品图目录|风格预设和提示词预设目录(除作品图)|参考预设目录','Preset folders are in the wrong position');
               check(fields.every(el=>el.nextElementSibling.querySelector('button').textContent.trim()==='修改目录'),'Missing change-folder buttons');
               const presetField=fields[1];
               const input=presetField.querySelector('input');

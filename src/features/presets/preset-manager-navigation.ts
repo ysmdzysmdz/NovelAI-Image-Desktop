@@ -13,6 +13,8 @@ export interface StylePresetFilters {
 }
 
 export interface PresetManagerTabNavigation {
+  expandedGroups: string[];
+  filteredGroupExpansion: Record<string, boolean>;
   initialized: boolean;
   selectedId: string | null;
   query: string;
@@ -28,8 +30,6 @@ type Update<T> = T | ((previous: T) => T);
 interface PresetManagerNavigation {
   activeManagerId: string | null;
   tabs: Record<PresetKind, PresetManagerTabNavigation>;
-  expandedGroups: string[];
-  filteredGroupExpansion: Record<string, boolean>;
   styleFilters: StylePresetFilters;
   openManager: (id: string) => void;
   closeManager: (id: string) => void;
@@ -42,11 +42,13 @@ interface PresetManagerNavigation {
   setStyleFilters: (patch: Partial<StylePresetFilters>) => void;
   setFilterKey: (kind: PresetKind, key: string) => void;
   rememberScroll: (kind: PresetKind, filtered: boolean, top: number) => void;
-  setExpandedGroups: (value: Update<string[]>) => void;
-  setFilteredGroupExpansion: (value: Update<Record<string, boolean>>) => void;
+  setExpandedGroups: (kind: PresetKind, value: Update<string[]>) => void;
+  setFilteredGroupExpansion: (kind: PresetKind, value: Update<Record<string, boolean>>) => void;
 }
 
 const newTab = (): PresetManagerTabNavigation => ({
+  expandedGroups: [],
+  filteredGroupExpansion: {},
   initialized: false,
   selectedId: null,
   query: "",
@@ -65,8 +67,6 @@ export const usePresetManagerNavigation = create<PresetManagerNavigation>((set, 
   return {
     activeManagerId: null,
     tabs: { style: newTab(), prompt: newTab() },
-    expandedGroups: [],
-    filteredGroupExpansion: {},
     styleFilters: {
       ratingComparison: "≥", ratingFilter: "0",
       aestheticComparison: "≥", aestheticFilter: "0",
@@ -83,9 +83,9 @@ export const usePresetManagerNavigation = create<PresetManagerNavigation>((set, 
         const tab = state.tabs[kind];
         if (tab.initialized) return state;
         return {
-          tabs: { ...state.tabs, [kind]: { ...tab, initialized: true, selectedId: id } },
-          ...(kind === "style" && id !== null && group && !state.expandedGroups.includes(group)
-            ? { expandedGroups: [...state.expandedGroups, group] } : {}),
+          tabs: { ...state.tabs, [kind]: { ...tab, initialized: true, selectedId: id,
+            expandedGroups: id && group ? [...new Set([...tab.expandedGroups, group])] : tab.expandedGroups,
+          } },
         };
       });
     },
@@ -127,11 +127,10 @@ export const usePresetManagerNavigation = create<PresetManagerNavigation>((set, 
         const anchor = leavingFilter && tab.filterAnchorId === tab.selectedId ? tab.filterAnchorId : null;
         return {
           tabs: { ...state.tabs, [kind]: {
-            ...tab, filterKey: key, filteredScrollTop: 0,
+            ...tab, filterKey: key, filteredScrollTop: 0, filteredGroupExpansion: {},
             filterAnchorId: leavingFilter ? null : tab.filterAnchorId,
             reveal: anchor ? reveal(anchor) : null,
           } },
-          ...(kind === "style" && Object.keys(state.filteredGroupExpansion).length ? { filteredGroupExpansion: {} } : {}),
         };
       });
     },
@@ -141,20 +140,20 @@ export const usePresetManagerNavigation = create<PresetManagerNavigation>((set, 
       set(state => state.tabs[kind][key] === value ? state
         : { tabs: { ...state.tabs, [kind]: { ...state.tabs[kind], [key]: value } } });
     },
-    setExpandedGroups(value) {
+    setExpandedGroups(kind, value) {
       set(state => {
-        const next = [...new Set(typeof value === "function" ? value(state.expandedGroups) : value)];
-        return next.length === state.expandedGroups.length && next.every((group, index) => group === state.expandedGroups[index])
-          ? state : { expandedGroups: next };
+        const next = [...new Set(typeof value === "function" ? value(state.tabs[kind].expandedGroups) : value)];
+        return next.length === state.tabs[kind].expandedGroups.length && next.every((group, index) => group === state.tabs[kind].expandedGroups[index])
+          ? state : { tabs: { ...state.tabs, [kind]: { ...state.tabs[kind], expandedGroups: next } } };
       });
     },
-    setFilteredGroupExpansion(value) {
+    setFilteredGroupExpansion(kind, value) {
       set(state => {
-        const next = typeof value === "function" ? value(state.filteredGroupExpansion) : value;
-        const current = state.filteredGroupExpansion;
+        const next = typeof value === "function" ? value(state.tabs[kind].filteredGroupExpansion) : value;
+        const current = state.tabs[kind].filteredGroupExpansion;
         return Object.keys(next).length === Object.keys(current).length
           && Object.keys(next).every(group => Object.hasOwn(current, group) && next[group] === current[group])
-          ? state : { filteredGroupExpansion: next };
+          ? state : { tabs: { ...state.tabs, [kind]: { ...state.tabs[kind], filteredGroupExpansion: next } } };
       });
     },
   };

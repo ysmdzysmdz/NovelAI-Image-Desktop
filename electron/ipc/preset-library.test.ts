@@ -49,17 +49,17 @@ it("migrates metadata and empty groups on first read and removes preset fields f
   legacyFile();
   const store = await import("./store");
   expect(store.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 }]);
-  expect(store.getSettings().positivePromptPresets).toEqual([prompt]);
+  expect(store.getSettings().positivePromptPresets).toEqual([{ ...prompt, group: "Default" }]);
   const library = JSON.parse(fs.readFileSync(libraryFile(), "utf8"));
   expect(library).toMatchObject({ version: 1, stylePromptPresets: [style], positivePromptPresets: [prompt], stylePromptPresetGroups: ["Default", "Custom", "Empty group"] });
   const config = JSON.parse(fs.readFileSync(configFile(), "utf8"));
   expect(config.settings.fontFamily).toBe("Keep");
-  for (const key of ["stylePromptPresets", "positivePromptPresets", "stylePromptPresetGroups"]) expect(config.settings).not.toHaveProperty(key);
+  for (const key of ["stylePromptPresets", "positivePromptPresets", "stylePromptPresetGroups", "positivePromptPresetGroups"]) expect(config.settings).not.toHaveProperty(key);
   expect(fs.existsSync(`${configFile()}.bak`)).toBe(true);
   vi.resetModules();
   const restarted = await import("./store");
   expect(restarted.getSettings().stylePromptPresets).toEqual([{ ...style, rating: 0, aestheticRating: 0, sunRating: 0, ratingVersion: 2 }]);
-  expect(restarted.getSettings().positivePromptPresets).toEqual([prompt]);
+  expect(restarted.getSettings().positivePromptPresets).toEqual([{ ...prompt, group: "Default" }]);
 });
 
 it("normalizes legacy ratings and retains saved scores after a restart", async () => {
@@ -104,10 +104,10 @@ it("keeps presets without images and persists later edits only in the library", 
   store.setSetting("stylePromptPresetGroups", ["Default", "Custom", "Empty group"]);
   store.setSetting("fontFamily", "Edited font");
   expect(JSON.parse(fs.readFileSync(configFile(), "utf8")).settings).not.toHaveProperty("positivePromptPresets");
-  expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).positivePromptPresets[0]).toEqual(prompt);
+  expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).positivePromptPresets[0]).toEqual({ ...prompt, group: "Default" });
   vi.resetModules();
   const restarted = await import("./store");
-  expect(restarted.getSettings().positivePromptPresets).toEqual([prompt]);
+  expect(restarted.getSettings().positivePromptPresets).toEqual([{ ...prompt, group: "Default" }]);
   expect(restarted.getSettings().stylePromptPresetGroups).toContain("Empty group");
 });
 
@@ -116,10 +116,15 @@ it("keeps reordered groups, including the default and empty groups, after a rest
   store.setSetting("stylePromptPresets", [style]);
   const groups = ["Empty group", "Custom", "Default"];
   store.setSetting("stylePromptPresetGroups", groups);
+  const promptGroups = ["Scenes", "Default", "Empty"];
+  store.setSetting("positivePromptPresetGroups", promptGroups);
+  store.setSetting("positivePromptPresets", [{ ...prompt, group: "Scenes" }]);
   expect(JSON.parse(fs.readFileSync(libraryFile(), "utf8")).stylePromptPresetGroups).toEqual(groups);
   vi.resetModules();
   const restarted = await import("./store");
   expect(restarted.getSettings().stylePromptPresetGroups).toEqual(groups);
+  expect(restarted.getSettings().positivePromptPresetGroups).toEqual(promptGroups);
+  expect(restarted.getSettings().positivePromptPresets[0].group).toBe("Scenes");
   expect(restarted.getSettings().stylePromptPresets[0]).toMatchObject(style);
 });
 
@@ -144,7 +149,7 @@ it("stores portable image names and loads a copied directory on another profile"
   expect(image.filePath).toBe(path.join(portable, "style", `${images[0].id}.png`));
   expect(fs.readFileSync(image.filePath, "utf8")).toBe("preview bytes");
   store.setSetting("presetImageDir", portable, { copyExisting: false });
-  expect(store.getSettings().positivePromptPresets).toEqual([prompt]);
+  expect(store.getSettings().positivePromptPresets).toEqual([{ ...prompt, group: "Default" }]);
   expect(store.getSettings().stylePromptPresets[0].previewImages![0].filePath).toBe(image.filePath);
 });
 
@@ -289,5 +294,5 @@ it("loads the independent library when application settings must be rebuilt", as
   for (const file of [configFile(), `${configFile()}.bak`, `${configFile()}.bak2`]) if (fs.existsSync(file)) fs.unlinkSync(file);
   vi.resetModules();
   const restarted = await import("./store");
-  expect(restarted.getSettings().positivePromptPresets).toEqual([prompt]);
+  expect(restarted.getSettings().positivePromptPresets).toEqual([{ ...prompt, group: "Default" }]);
 });

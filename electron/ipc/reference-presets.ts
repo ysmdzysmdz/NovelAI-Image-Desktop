@@ -96,6 +96,7 @@ function normalizePreset(raw: Record<string, unknown>, filePath: string) {
   return publicPreset({
     id: cleanText(raw.id, 96) || randomUUID(),
     name,
+    note: typeof raw.note === "string" ? raw.note.trim() || undefined : undefined,
     group: cleanText(raw.group),
     kind,
     filePath,
@@ -441,6 +442,19 @@ export async function deleteReferencePresetGroup(
   };
   await writeLibrary(next, directory);
   return { ok: true, library: next };
+}
+
+export async function updateReferencePresetNote(
+  presetId: string,
+  note: string,
+  directory = defaultReferencePresetDirectory(),
+): Promise<ReferencePresetOperationResult> {
+  const library = await listReferencePresets(directory);
+  const preset = library.presets.find(item => item.id === presetId);
+  if (!preset) return { ok: false, message: "找不到该参考图预设。" };
+  preset.note = note.trim() || undefined;
+  await writeLibrary(library, directory);
+  return { ok: true, preset, library };
 }
 
 export async function moveReferencePresetToGroup(

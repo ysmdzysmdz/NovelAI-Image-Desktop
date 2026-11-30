@@ -1124,8 +1124,6 @@ button { user-select: none; }
   font-size: 11px;
 }
 
-:root { --workbench-image-inset: 24px; }
-
 /* ── Image stage ─────────────────────────────────────────────────────────────── */
 .image-stage {
   position: absolute;
@@ -4932,7 +4930,7 @@ button.prompt-chip-head {
 }
 .normalize-column { display: flex; min-width: 0; flex-direction: column; gap: 14px; }
 .normalize-manual-action { display: flex; justify-content: flex-end; margin-top: auto; }
-@media (max-width: 680px) {
+@media (max-width: 768px) {
   .normalize-columns { grid-template-columns: minmax(0, 1fr); }
 }
 .normalize-body { display: grid; gap: 14px; padding: 16px 18px 6px; overflow-y: auto; }
@@ -5370,6 +5368,29 @@ button.prompt-chip-head {
 .reference-preset-card-move { display: grid; gap: 4px; margin-top: 5px; }
 .reference-preset-card-move > span { color: var(--text-muted); font-size: 11px; }
 .reference-preset-card-move select { min-width: 0; width: 100%; min-height: 36px; border-radius: var(--radius-md); }
+.reference-note-dialog {
+  width: min(28rem, 90vw);
+  padding: 20px;
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  background: var(--bg-panel);
+}
+.reference-note-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.reference-note-dialog h3 { margin: 0; }
+.reference-note-dialog p { margin: 4px 0 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.reference-note-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.reference-note-dialog .cm-scroller { max-height: 40vh; }
+.reference-preset-note, .reference-preset-card-body p.reference-preset-note {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-inline-start: 2px solid var(--accent);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 8em;
+  overflow: auto;
+  color: var(--text-primary);
+  font-size: 0.9em;
+}
 .reference-preset-card-actions { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px 14px 14px; }
 .reference-preset-card-actions .btn-primary { flex: 1; }
 .reference-preset-empty {
@@ -10076,6 +10097,8 @@ button:has(> .ui-icon):not(.select-menu-trigger) {
         渐变只用于品牌环境光与主 CTA；同层只用一种分隔手段；深浅主题共享语义 token。
    ═══════════════════════════════════════════════════════════════════════════════ */
 :root {
+  --workbench-image-inset: 24px;
+
   /* Backgrounds — 内容面一律稳定实色，不再用半透明叠加制造层级 */
   --bg-window:   #272d2d;
   --bg-panel:    #dfdfd7;
@@ -12259,7 +12282,7 @@ body:has(> .modal-backdrop) .workbench-settings-popover:popover-open {
   background: var(--bg-panel);
 }
 /* Fit the shared 5px scrollbar inside the existing 12px end spacing. */
-.preset-manager-style .positive-preset-list {
+.preset-manager-modal .positive-preset-list {
   scrollbar-gutter: stable;
   padding-inline-end: 7px;
   scroll-padding-top: 44px;
