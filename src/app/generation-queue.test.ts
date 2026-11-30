@@ -614,7 +614,7 @@ describe("main generation queue", () => {
     expect(useAppStore.getState().isGenerating).toBe(false);
     const expectedSelection = followGeneratedThumbnail ? item : previous;
     expect(useAppStore.getState().currentImage).toMatchObject({ id: expectedSelection.id, fileUrl: expectedSelection.fileUrl });
-    expect(useAppStore.getState().history.some(candidate => candidate.id === item.id)).toBe(true);
+    expect(useAppStore.getState().history.map(candidate => candidate.id)).toEqual([item.id, previous.id]);
   });
 
   it("snapshots a queued prompt and runs it after the active image", async () => {
@@ -925,6 +925,12 @@ describe("main generation queue", () => {
     expect(selectWorkbenchSource(useAppStore.getState())).toBeNull();
     expect(loadImageFromPath).not.toHaveBeenCalled();
 
+    if (tab === "inpaint") {
+      await useAppStore.getState().loadSelectedWorkbenchImage();
+      expect(loadImageFromPath).not.toHaveBeenCalled();
+      expect(useAppStore.getState().toast).toBe("你没有选中工作台图片");
+      useAppStore.getState().selectImage(item);
+    }
     await useAppStore.getState().loadSelectedWorkbenchImage();
     expect(loadImageFromPath).toHaveBeenCalledExactlyOnceWith("history.png");
     expect(useAppStore.getState().workbenchImage?.filePath).toBe("history.png");

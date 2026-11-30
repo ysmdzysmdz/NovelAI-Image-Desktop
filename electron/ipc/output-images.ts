@@ -1,3 +1,4 @@
+import { compareOutputFilenames } from "../../src/shared/images/image-order";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -38,5 +39,5 @@ export async function scanOutputImages(root: string, known: HistoryItem[]): Prom
     }
   }
   await visit(root);
-  return images.sort((a, b) => path.parse(a.filePath).name.localeCompare(path.parse(b.filePath).name, "zh-CN", { numeric: true, sensitivity: "base" }) || a.filePath.localeCompare(b.filePath, "zh-CN", { numeric: true }));
+  return images.sort(compareOutputFilenames);
 }

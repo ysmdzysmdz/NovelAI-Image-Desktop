@@ -1,3 +1,5 @@
+import { compareOutputFilenames } from "../shared/images/image-order";
+import { prependGeneratedImages, useTemporaryDisplay } from "./temporary-display-store";
 import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
 import { waitForInpaintExport } from "../features/inpaint/inpaint-export";
 import { hasConflictingNAIReferences, isNAIMediumModel, supportsNAIOutfitReference } from "../shared/types";
@@ -420,6 +422,7 @@ interface AppState {
   brushColor: string;
   brushMode: BrushMode;
   brushShape: InpaintBrushShape;
+  browsingInpaintOutput: boolean;
   inpaintMask: string | null;
   maskRevision: number;
   upscaleScale: UpscaleScale;
@@ -638,7 +641,7 @@ function showCompletedImage(
         : state.comparisonSurface,
       selectedDate: "",
       historyDates: [item.date, ...state.historyDates.filter((date) => date !== item.date)].sort((a, b) => b.localeCompare(a)),
-      history: [...state.history.filter(candidate => candidate.id !== item.id), visibleItem],
+      history: [...state.history.filter(candidate => candidate.id !== item.id), visibleItem].sort(compareOutputFilenames),
     };
   });
   if (canBridge) {
@@ -1024,6 +1027,13 @@ function persistGenerationState(get: () => AppState) {
   void window.naiDesktop.setSetting("lastGenerationState", buildLastGenerationState(state));
 }
 
+export function selectedOutputThumbnailId(state: AppState) {
+  const editingMask = state.activeTab === "inpaint" && !state.browsingInpaintOutput;
+  const showingGeneration = state.isGenerating && state.generationSlotId !== null
+    && state.selectedGenerationSlotId === state.generationSlotId;
+  return editingMask || showingGeneration ? null : state.currentImage?.id ?? null;
+}
+
 export function selectWorkbenchSource(state: AppState): WorkingImage | null {
   if (state.activeTab === "enhance") {
     return state.toolPreviewImage ?? state.workbenchImage ?? state.currentImage;
@@ -1083,6 +1093,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   brushColor: "#ffffff",
   brushMode: "paint",
   brushShape: "round",
+  browsingInpaintOutput: false,
   inpaintMask: null,
   maskRevision: 0,
   upscaleScale: 4,
@@ -1448,12 +1459,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       .map(withCompletedImageBridge);
     if (get().settings?.outputDir !== outputDir) return;
     set(state => {
-      const byId = new Map(history.map(item => [item.id, item]));
-      const existingIds = new Set(state.history.map(item => item.id));
-      const ordered = resetOrder ? history : [...state.history.flatMap(item => byId.has(item.id) ? [byId.get(item.id)!] : []), ...history.filter(item => !existingIds.has(item.id))];
-      return { ...(resetOrder ? { comparisonBeforeImage: null } : {}), historyDates: dates, historyGroups: groups, selectedDate, selectedGroupId, history: ordered, currentImage: resetOrder
-        ? ordered.at(-1) ?? null
-        : state.currentImage ? ordered.find(item => item.id === state.currentImage?.id) ?? null : null };
+      return { ...(resetOrder ? { comparisonBeforeImage: null } : {}), historyDates: dates, historyGroups: groups, selectedDate, selectedGroupId, history, currentImage: resetOrder
+        ? history.at(-1) ?? null
+        : state.currentImage ? history.find(item => item.id === state.currentImage?.id) ?? null : null };
     });
   },
 
@@ -1476,6 +1484,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (result.ok && result.image) {
       const restoreMetadata = isGenerationTab(get().activeTab) && result.metadata;
       set({
+        browsingInpaintOutput: false,
         workbenchImage: result.image,
         toolPreviewImage: null,
         i2iOriginalImage: result.image,
@@ -1503,10 +1512,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async loadSelectedWorkbenchImage() {
-    const { currentImage, selectedGenerationSlotId } = get();
-    if (currentImage && selectedGenerationSlotId === null) {
-      await get().loadWorkbenchFromPath(currentImage.filePath, { restoreMetadata: false });
+    const state = get();
+    const selectedId = selectedOutputThumbnailId(state);
+    const image = state.history.find(item => item.id === selectedId);
+    if (!image) {
+      set({ toast: desktopUiText(state.settings?.language, "workbench.noSelection") });
+      return;
     }
+    await state.loadWorkbenchFromPath(image.filePath, { restoreMetadata: false });
   },
 
   async loadWorkbenchFromPath(filePath, options) {
@@ -1540,6 +1553,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         isGenerationTab(get().activeTab) &&
         result.metadata;
       set({
+        browsingInpaintOutput: false,
         workbenchImage: result.image,
         toolPreviewImage: null,
         i2iOriginalImage: result.image,
@@ -2230,6 +2244,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         completed++;
         const current = result.items[0];
         set({ params: { ...get().params, seed: result.actualSeed ?? current.actualSeed } });
+        prependGeneratedImages(result.items);
         await refreshAfterImageInBackground(set, get, current);
       } else {
         // Keep transient failures isolated; deterministic auth/validation
@@ -2455,6 +2470,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ generationDeliveryFailure: result.deliveryFailure ?? null });
       if (result.ok && result.items.length > 0) {
         completed += 1;
+        prependGeneratedImages(result.items);
         await refreshAfterImageInBackground(set, get, result.items[0], {
           compareBefore: sourceImage,
           comparisonSurface: state.activeCanvasSurface,
@@ -2636,6 +2652,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (result.ok && result.items.length > 0) {
       const current = result.items[0];
+      prependGeneratedImages(result.items);
       await refreshAfterImage(set, get, current, {
         compareBefore: sourceImage,
         comparisonSurface: "inpaint",
@@ -2826,7 +2843,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   selectImage(item) {
+    if (!useTemporaryDisplay.getState().entries.some(entry => entry.id === item.id)) {
+      useTemporaryDisplay.setState({ lastBrowsedId: item.id });
+    }
     set((state) => ({
+      browsingInpaintOutput: state.activeTab === "inpaint",
       selectedGenerationSlotId: null,
       currentImage: item,
       comparisonBeforeImage: null,

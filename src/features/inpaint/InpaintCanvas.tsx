@@ -38,7 +38,7 @@ function recolorMaskCanvas(
   ctx.putImageData(image, 0, 0);
 }
 
-export function InpaintCanvas() {
+export function InpaintCanvas({ active }: { active: boolean }) {
   const language = useAppStore((state) => state.settings?.language);
   const workbenchImage = useAppStore((state) => state.workbenchImage);
   const currentImage = useAppStore((state) => state.currentImage);
@@ -365,6 +365,7 @@ export function InpaintCanvas() {
   }, [brushColor, exportMask]);
 
   useEffect(() => {
+    if (!active) return;
     const isEditable = (target: EventTarget | null) =>
       target instanceof HTMLElement &&
       Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
@@ -409,11 +410,12 @@ export function InpaintCanvas() {
     window.addEventListener("keyup", keyUp);
     window.addEventListener("blur", blur);
     return () => {
+      blur();
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", blur);
     };
-  }, [brushShape, brushSize, redoNextStroke, setBrushMode, setBrushSize, undoLastStroke]);
+  }, [active, brushShape, brushSize, redoNextStroke, setBrushMode, setBrushSize, undoLastStroke]);
 
   const finishPointer = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>, cancelled = false) => {

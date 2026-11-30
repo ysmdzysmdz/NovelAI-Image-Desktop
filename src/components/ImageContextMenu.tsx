@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { desktopUiText } from "../shared/i18n";
 import { AppPortal } from "./ui";
 import { confirmAction } from "./confirm";
 import { useAppStore } from "../app/store";
@@ -87,11 +88,12 @@ export function ImageActionMenu({ name, x, y, onClose, onError, actions, inline 
   return inline ? menu : <AppPortal>{menu}</AppPortal>;
 }
 
-export function ImageContextMenu({ image, language, onDelete, onFavorite, onRename, onRefresh, ...position }: ImageMenuPosition & {
+export function ImageContextMenu({ image, language, onDelete, onFavorite, onRename, onRefresh, onAddToDisplay, ...position }: ImageMenuPosition & {
   image: { name: string; filePath: string } | null;
   language?: AppLanguage;
   onDelete: () => void | Promise<unknown>;
   onFavorite?: () => Promise<WallpaperSaveResult>;
+  onAddToDisplay?: () => void;
   onRename?: () => void;
   onRefresh?: () => void | Promise<unknown>;
 }) {
@@ -116,6 +118,7 @@ export function ImageContextMenu({ image, language, onDelete, onFavorite, onRena
       setToast(text.copied);
     } },
   ];
+  if (onAddToDisplay) actions.unshift({ label: desktopUiText(language, "displayTray.add"), run: onAddToDisplay });
   if (onRename) actions.push({ label: text.rename, disabled, run: onRename });
   actions.push({ label: text.remove, disabled, run: async () => {
     if (image && await confirmAction(text.deleteConfirm.replace("{name}", () => image.name), text.deleteTitle)) await onDelete();

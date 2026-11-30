@@ -1,3 +1,4 @@
+import { TemporaryDisplayBox, useTemporaryDisplay, addToTemporaryDisplay } from "../components/TemporaryDisplay";
 import { StandbyDisplay } from "./StandbyDisplay";
 import { StandbySettings } from "../features/settings/StandbySettings";
 import { ExternalPromptSources } from "../features/settings/ExternalPromptSources";
@@ -19,7 +20,7 @@ import { InspirationDatabaseSettings } from "../features/settings/InspirationDat
 import { SettingsNavigation, SettingsPageHeader, SettingsSection, settingsSectionFromQuery, type SettingsSectionId } from "../features/settings/SettingsLayout";
 import { settingsLayoutText } from "../features/settings/settings-layout-text";
 import { applyTypography } from "../features/settings/appearance";
-import { adjacentPreviewImage, movePreviewImage } from "../shared/images/image-order";
+import { adjacentPreviewImage, compareOutputFilenames } from "../shared/images/image-order";
 import {zoomImageAt, type ImageView} from '../shared/images/image-zoom';
 import { credentialIssueMessage } from "../shared/credential-status";
 import { StorageDirectoryInput } from "../components/StorageDirectoryInput";
@@ -45,7 +46,7 @@ const loadMetadataInspector = () => import("../features/metadata/MetadataInspect
 const OnlineGalleryPage = lazy(loadOnlineGalleryPage);
 const InpaintCanvas = lazy(loadInpaintCanvas);
 const MetadataInspector = lazy(loadMetadataInspector);
-import { selectGenerationReferences, selectWorkbenchSource, useAppStore, type I2IRunOverrides, type PromptGenerationFeature } from "./store";
+import { selectedOutputThumbnailId, selectGenerationReferences, selectWorkbenchSource, useAppStore, type I2IRunOverrides, type PromptGenerationFeature } from "./store";
 import { INPAINT_BRUSH_SLIDER_MAX, INPAINT_BRUSH_SLIDER_MIN } from "../features/inpaint/inpaint-brush";
 import { droppedImagePath, hasDraggedFiles } from "../shared/images/drag-drop";
 import { compactRemoteErrorText } from "../shared/utils/error-message";
@@ -1295,7 +1296,6 @@ function PromptNormalizeModal({
 function WorkbenchImageUpload({ allowWorkbenchSelection = false }: { allowWorkbenchSelection?: boolean }) {
   const language = useAppStore((state) => state.settings?.language);
   const workbenchImage = useAppStore(selectWorkbenchSource);
-  const canLoadSelection = useAppStore((state) => Boolean(state.currentImage) && state.selectedGenerationSlotId === null);
   const loadWorkbenchImage = useAppStore((state) => state.loadWorkbenchImage);
   const loadSelectedWorkbenchImage = useAppStore((state) => state.loadSelectedWorkbenchImage);
   const loadWorkbenchFromPath = useAppStore((state) => state.loadWorkbenchFromPath);
@@ -1341,7 +1341,7 @@ function WorkbenchImageUpload({ allowWorkbenchSelection = false }: { allowWorkbe
           )}
         </Button>
         {allowWorkbenchSelection && (
-          <Button onClick={loadSelectedWorkbenchImage} disabled={!canLoadSelection}>
+          <Button onClick={() => void loadSelectedWorkbenchImage()}>
             <IconText icon={<Icon name="image" />}>{t("workbench.loadSelected")}</IconText>
           </Button>
         )}
@@ -3062,13 +3062,19 @@ function OutputImageStrip() {
   const outputDir = useAppStore(state => state.settings?.outputDir);
   const bootDone = useAppStore(state => state.bootDone);
   const activeTab = useAppStore(state => state.activeTab);
+  const boxRef = useRef<HTMLButtonElement>(null);
+  const [boxTargeted, setBoxTargeted] = useState(false);
+  const selectedOutputId = useAppStore(selectedOutputThumbnailId);
+  const browsingInpaintOutput = useAppStore(state => state.browsingInpaintOutput);
+  useEffect(() => {
+    useTemporaryDisplay.setState({ entries: [], focusId: null, lastBrowsedId: null });
+  }, [outputDir]);
   const stripRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [rename, setRename] = useState<{ id: string; name: string } | null>(null);
   const [renameError, setRenameError] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [dragPreview, setDragPreview] = useState<{ id: string; src: string; name: string; x: number; y: number; width: number; height: number } | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ id: string; edge: "before" | "after" } | null>(null);
   const drag = useRef<{ id: string; pointerId: number; src: string; name: string; x: number; y: number; startX: number; startY: number; offsetX: number; offsetY: number; width: number; height: number; active: boolean } | null>(null);
   const suppressClick = useRef(false);
   const pendingThumbnailFocus = useRef<string | null>(null);
@@ -3083,37 +3089,20 @@ function OutputImageStrip() {
     const cancel = () => {
       if (drag.current) suppressClick.current = drag.current.active;
       drag.current = null;
+      setBoxTargeted(false);
       setDragPreview(null);
-      setDropTarget(null);
     };
-    const destination = (x: number, y: number) => {
-      const gesture = drag.current, strip = stripRef.current;
-      if (!gesture || !strip) return null;
-      const bounds = strip.getBoundingClientRect();
-      if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
-      const state = useAppStore.getState();
-      const index = state.history.findIndex(item => item.id === gesture.id);
-      if (index < 0) return null;
-      const from = state.history.length - 1 - index;
-      const slotOffset = state.isGenerating && state.generationSlotId ? 1 : 0;
-      const to = Math.max(0, Math.min(state.history.length - 1, Math.floor((x - bounds.left + strip.scrollLeft - 6) / 102) - slotOffset));
-      return { state, index, from, to };
-    };
-    const updateDropTarget = () => {
-      const gesture = drag.current;
-      const next = gesture?.active ? destination(gesture.x, gesture.y) : null;
-      const id = next && next.from !== next.to ? next.state.history[next.state.history.length - 1 - next.to].id : null;
-      const edge = next && next.to < next.from ? "before" : "after";
-      setDropTarget(previous => id ? previous?.id === id && previous.edge === edge ? previous : { id, edge } : previous === null ? previous : null);
+    const overBox = (x: number, y: number) => {
+      const bounds = boxRef.current?.getBoundingClientRect();
+      return !!bounds && x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
     };
     const finish = (event: PointerEvent) => {
       const gesture = drag.current;
       if (!gesture || event.pointerId !== gesture.pointerId) return;
-      const next = gesture.active ? destination(event.clientX, event.clientY) : null;
-      if (next) {
-        pendingThumbnailFocus.current = gesture.id;
-        useAppStore.setState({ history: movePreviewImage(next.state.history, next.from, next.to) });
-        next.state.selectImage(next.state.history[next.index]);
+      if (gesture.active && overBox(event.clientX, event.clientY)) {
+        addToTemporaryDisplay(gesture.id);
+        cancel();
+        return;
       }
       cancel();
     };
@@ -3128,22 +3117,10 @@ function OutputImageStrip() {
       }
       if (gesture.active) {
         event.preventDefault();
+        setBoxTargeted(overBox(gesture.x, gesture.y));
         setDragPreview({ id: gesture.id, src: gesture.src, name: gesture.name, x: gesture.x - gesture.offsetX, y: gesture.y - gesture.offsetY, width: gesture.width, height: gesture.height });
-        updateDropTarget();
       }
     };
-    const tick = window.setInterval(() => {
-      const gesture = drag.current, strip = stripRef.current;
-      if (!gesture?.active || !strip) return;
-      const bounds = strip.getBoundingClientRect();
-      if (gesture.y < bounds.top || gesture.y > bounds.bottom) return;
-      if (gesture.x >= bounds.left && gesture.x < bounds.left + 35) strip.scrollLeft -= 18;
-      if (gesture.x <= bounds.right && gesture.x > bounds.right - 35) strip.scrollLeft += 18;
-      updateDropTarget();
-    }, 40);
-    const scroll = () => { if (drag.current?.active) updateDropTarget(); };
-    const strip = stripRef.current;
-    strip?.addEventListener("scroll", scroll);
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") cancel(); };
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", finish);
@@ -3151,8 +3128,7 @@ function OutputImageStrip() {
     window.addEventListener("blur", cancel);
     window.addEventListener("keydown", escape);
     return () => {
-      cancel(); clearInterval(tick);
-      strip?.removeEventListener("scroll", scroll);
+      cancel();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", cancel);
@@ -3167,7 +3143,7 @@ function OutputImageStrip() {
       const result = await window.naiDesktop.renameHistoryItem(rename.id, rename.name);
       if (!result.ok || !result.item) { setRenameError(result.message ?? "重命名失败"); return; }
       const item = result.item;
-      useAppStore.setState(state => ({ history: state.history.map(old => old.id === item.id ? item : old), currentImage: state.currentImage?.id === item.id ? item : state.currentImage }));
+      useAppStore.setState(state => ({ history: state.history.map(old => old.id === item.id ? item : old).sort(compareOutputFilenames), currentImage: state.currentImage?.id === item.id ? item : state.currentImage }));
       setRename(null);
     } catch (error) { setRenameError(String(error)); } finally { setRenaming(false); }
   }
@@ -3181,6 +3157,20 @@ function OutputImageStrip() {
       if (useAppStore.getState().settings?.outputDir === outputDir) useAppStore.setState({ history: [], currentImage: null, toast: "无法读取输出目录，请检查目录和访问权限。" });
     });
   }, [bootDone, outputDir]);
+  const trayFocusId = useTemporaryDisplay(state => state.focusId);
+  useEffect(() => {
+    if (!trayFocusId) return;
+    useTemporaryDisplay.setState({ focusId: null });
+    const index = history.findIndex(item => item.id === trayFocusId);
+    if (index < 0) return;
+    pendingThumbnailFocus.current = trayFocusId;
+    virtualizer.scrollToIndex(index + slotOffset, { align: "auto" });
+    const button = stripRef.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
+    if (button) {
+      pendingThumbnailFocus.current = null;
+      button.focus({ preventScroll: true });
+    }
+  }, [trayFocusId, history, slotOffset, virtualizer]);
   useEffect(() => {
     // Inserting a generation slot or refreshing history must not move focus.
     const selectedId = slotSelected ? generationSlotId : currentImage?.id;
@@ -3228,7 +3218,20 @@ function OutputImageStrip() {
   }
   const menuItem = history.find(item => item.id === menu?.id);
   const menuImage = menuItem ? { filePath: menuItem.filePath, name: menuItem.filePath.split(/[\\/]/).pop() ?? "图片" } : null;
-  return <><div className="output-image-strip-row">
+  const redrawImage = useAppStore(state => state.workbenchImage);
+  const redrawMask = useAppStore(state => state.inpaintMask);
+  const editing = activeTab === "inpaint" && !browsingInpaintOutput;
+  return <><div className="output-image-strip-row" data-inpaint={activeTab === "inpaint"}>
+    <TemporaryDisplayBox key={activeTab} buttonRef={boxRef} targeted={boxTargeted} />
+    {activeTab === "inpaint" && <button type="button" className="temporary-display-box inpaint-tray"
+      aria-pressed={editing}
+      onClick={() => { useAppStore.setState({ browsingInpaintOutput: false }); }}>
+      {redrawImage ? <span className="inpaint-tray-preview">
+        <img src={redrawImage.fileUrl} alt="" draggable={false} />
+        {redrawMask && <span style={{ maskImage: `url(data:image/png;base64,${redrawMask})` }} />}
+      </span> : <Icon name="brush" />}
+      <span>{desktopUiText(language, "inpaint.tray")}</span>
+    </button>}
     <button type="button" className="output-image-follow-switch" role="switch"
       aria-checked={followGeneratedThumbnail} aria-label={followLabel} title={followLabel}
       onClick={() => setFollowGeneratedThumbnail(!followGeneratedThumbnail)} />
@@ -3237,10 +3240,10 @@ function OutputImageStrip() {
       if (hasGenerationSlot && entry.index === 0) return <button type="button" key={generationSlotId}
         className="output-generation-slot" tabIndex={slotSelected || !currentImage ? 0 : -1}
         style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }}
-        aria-current={slotSelected} aria-label={slotTitle} title={slotTitle}
+        aria-current={!editing && slotSelected} aria-label={slotTitle} title={slotTitle}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
         onPointerDown={event => { if (event.button === 0) { event.preventDefault(); event.currentTarget.focus({ preventScroll: true }); } }}
-        onClick={() => useAppStore.setState({ selectedGenerationSlotId: generationSlotId })}>
+        onClick={() => { useAppStore.setState({ selectedGenerationSlotId: generationSlotId, browsingInpaintOutput: activeTab === "inpaint" }); }}>
         <div className="output-generation-frame" aria-busy="true">
           {generationPreview?.imageDataUrl
             ? <img src={generationPreview.imageDataUrl} alt={slotTitle} draggable={false} />
@@ -3252,7 +3255,7 @@ function OutputImageStrip() {
       const item = history[entry.index - slotOffset];
       const name = item.filePath.split(/[\\/]/).pop() ?? "图片";
       return <button type="button" key={item.id}
-        className={clsx("output-image-thumbnail", dragPreview?.id === item.id && "is-dragging", dropTarget?.id === item.id && `output-drop-${dropTarget.edge}`)}
+        className={clsx("output-image-thumbnail", dragPreview?.id === item.id && "is-dragging")}
         tabIndex={!slotSelected && item.id === currentImage?.id ? 0 : -1}
         ref={button => {
           if (button && pendingThumbnailFocus.current === item.id) {
@@ -3260,7 +3263,7 @@ function OutputImageStrip() {
             button.focus({ preventScroll: true });
           }
         }}
-        style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }} aria-current={!slotSelected && item.id === currentImage?.id} title={name} draggable={false}
+        style={{ position: "absolute", left: entry.start, width: 94, height: "100%" }} aria-current={item.id === selectedOutputId} title={name} draggable={false}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setMenu({ id: item.id, x: event.clientX, y: event.clientY }); }}
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;
@@ -3284,6 +3287,7 @@ function OutputImageStrip() {
       <span>{dragPreview.name}</span>
     </div></AppPortal>}
     {menu && <ImageContextMenu image={menuImage} x={menu.x} y={menu.y} language={language} onClose={() => setMenu(null)}
+      onAddToDisplay={menuItem ? () => addToTemporaryDisplay(menuItem.id) : undefined}
       onFavorite={() => window.naiDesktop.favoriteWallpaper(menu.id)}
       onRename={() => {
         if (menuItem && menuImage) {
@@ -3293,6 +3297,10 @@ function OutputImageStrip() {
       }}
       onDelete={async () => {
         if (menuItem && await useAppStore.getState().deleteHistory(menuItem.id)) {
+          useTemporaryDisplay.setState(state => {
+            const entries = state.entries.filter(entry => entry.id !== menuItem.id);
+            return { entries };
+          });
           useAppStore.getState().setToast(imageActionText(language).deleted);
         }
       }} onRefresh={refreshImages} />}
@@ -3944,6 +3952,7 @@ function PersistentCanvasSurface({
 }
 
 function MainPage() {
+  const browsingInpaintOutput = useAppStore(state => state.browsingInpaintOutput);
   const showSettings = useAppStore((state) => state.showSettings);
   const [showCaptureReferenceModal, setShowCaptureReferenceModal] = useState(false);
   const setShowSettings = useAppStore((state) => state.setShowSettings);
@@ -4051,12 +4060,12 @@ function MainPage() {
           <TranslationPreview>
           <div className="preview-with-strip">
           <div className="persistent-canvas-host">
-            <PersistentCanvasSurface active={activeTab !== "inpaint"}>
+            <PersistentCanvasSurface active={(activeTab !== "inpaint" || browsingInpaintOutput)}>
               <ImageCanvas />
             </PersistentCanvasSurface>
-            <PersistentCanvasSurface active={activeTab === "inpaint"}>
+            <PersistentCanvasSurface active={activeTab === "inpaint" && !browsingInpaintOutput}>
               <Suspense fallback={<div className="lazy-tool-loading">{t("tool.loadingInpaint")}</div>}>
-                <InpaintCanvas />
+                <InpaintCanvas active={activeTab === "inpaint" && !browsingInpaintOutput} />
               </Suspense>
             </PersistentCanvasSurface>
           </div>

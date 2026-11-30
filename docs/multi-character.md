@@ -87,6 +87,7 @@ base:      2girls, side_by_side, indoors, stage, stage_lights,
 | `mutual#` | 双方互相 | 两人的 prompt 都写 `mutual#hug` |
 
 - 例:A 搂 B → A 写 `source#hug`,B 写 `target#hug`;互相搂 → 两边都写 `mutual#hug`.
+- 只写在角色 prompt中,不要写到base prompt中.
 - 官方明确说这个语法**不一定可靠**,要配合自然语言补一句(如 `She is hugging the other girl.`).
 - 引用的官方示例里还用了 `target#pointing` / `source#pointing at another` 这类写法,交互动作都可以套.
 
