@@ -1068,6 +1068,7 @@ function WorkbenchGenerationSettings({
 }) {
   const params = useAppStore((state) => state.params);
   const setParam = useAppStore((state) => state.setParam);
+  const applyParams = useAppStore((state) => state.applyParams);
   const workbenchImage = useAppStore((state) => state.workbenchImage);
   const i2iSizeMode = useAppStore((state) => state.i2iSizeMode);
   const setI2ISizeMode = useAppStore((state) => state.setI2ISizeMode);
@@ -1182,18 +1183,21 @@ function WorkbenchGenerationSettings({
               </div>
               <small className="dimension-input-hint">{t("size.commitHint")}</small>
               <div className="preset-row">
-                {IMAGE_SIZE_PRESETS.map(({ width, height }) => (
-                  <button
-                    key={`${width}x${height}`}
-                    onClick={() => {
-                      if (imageToImage) setI2ISizeMode("custom");
-                      setParam("width", width);
-                      setParam("height", height);
-                    }}
-                  >
-                    {width}×{height}
-                  </button>
-                ))}
+                {IMAGE_SIZE_PRESETS.map((size) => {
+                  if (!size) return <span key="size-placeholder" aria-hidden="true" />;
+                  const { width, height } = size;
+                  return (
+                    <button
+                      key={`${width}x${height}`}
+                      onClick={() => {
+                        if (imageToImage) setI2ISizeMode("custom");
+                        applyParams(size);
+                      }}
+                    >
+                      {width}×{height}
+                    </button>
+                  );
+                })}
               </div>
             </>
           )}

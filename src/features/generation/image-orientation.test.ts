@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { imageOrientation, imageSizeForOrientation } from "./image-orientation";
+import { IMAGE_SIZE_PRESETS, imageOrientation, imageSizeForOrientation } from "./image-orientation";
 import { isNAIImageSize } from "./nai-dimensions";
 
 describe("image orientation shortcuts", () => {
+  it("keeps the two 1344×768 orientations in a separate three-column row", () => {
+    const rowStart = IMAGE_SIZE_PRESETS.findIndex((size) => size?.width === 1344 && size.height === 768);
+    expect(rowStart).toBeGreaterThanOrEqual(0);
+    expect(rowStart % 3).toBe(0);
+    expect(IMAGE_SIZE_PRESETS.slice(rowStart, rowStart + 4)).toEqual([
+      { width: 1344, height: 768 },
+      { width: 768, height: 1344 },
+      null,
+      { width: 1920, height: 1088 },
+    ]);
+  });
+
   it.each([
     [768, 512, 640],
     [1216, 832, 1024],

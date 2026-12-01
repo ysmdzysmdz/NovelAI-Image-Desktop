@@ -35,6 +35,8 @@ base:      2girls, side_by_side, indoors, stage, stage_lights,
 
 >多角色提示词组装时,依然要按照 组间换行,组内逗号 的规则
 
+>角色的对话放在各自的角色 prompt中,用speech_bubble等标签让模型知道这是对话,Text:也要放在最后;如果并非是对话,在base prompt中写.
+
 ---
 
 ## 2. 排序与位置

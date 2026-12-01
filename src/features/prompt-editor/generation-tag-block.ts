@@ -71,7 +71,8 @@ export function findBlockedGenerationTags(tags: string, prompts: readonly string
   }
   const matched = new Set<string>();
   for (const prompt of prompts) {
-    for (const tag of splitPromptTags(prompt.replace(/[，\r\n\u2028\u2029]+/g, ","))) {
+    const [tagSection] = prompt.split(/\btext:/i, 1);
+    for (const tag of splitPromptTags(tagSection.replace(/[，\r\n\u2028\u2029]+/g, ","))) {
       const key = tagKey(tag.replace(openingWeight, "").replace(closingWeight, "").replace(/\\_/g, "_"));
       const label = blocked.get(key);
       if (label) matched.add(label);

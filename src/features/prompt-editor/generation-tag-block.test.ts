@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import { DEFAULT_GENERATION_TAG_BLOCK, findBlockedGenerationTags, normalizeGenerationTagBlock } from "./generation-tag-block";
 
+it.each(["text:", "TEXT:", "TeXt:"])("ignores the rest of each prompt after %s", (marker) => {
+  const prompts = [`pose, ${marker} hello, wall\nlight`, "context: detail, uniform"];
+  expect(findBlockedGenerationTags("pose,wall,light,uniform", prompts)).toEqual(["pose", "uniform"]);
+});
+
 it("loads the built-in rule for new and previously unconfigured installations", () => {
   const defaults = normalizeGenerationTagBlock(undefined);
   expect(defaults.enabled).toBe(true);

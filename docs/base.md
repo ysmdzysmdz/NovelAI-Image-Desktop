@@ -47,10 +47,9 @@ artist:inushima,artist:re:shimashima,year 2025,year 2026
 
 可选回答方向供用户挑:
 
-- 指定艺术家:`artist:NAME`
-- 混合艺术家 + 年份:`artist:xxx,artist:yyy,year 2025,year 2026`(两个 year 一起写)
+- 指定艺术家/混合艺术家 + 年份:`artist:xxx,artist:yyy,year 2025,year 2026`(两个 year 一起写)
 - roll一个
-- 画风描述:我自己想一个
+- 画风描述:你自己想一个
 - 留空(纯模型默认审美)
 
 不要替用户拍板,问完再填.
@@ -104,17 +103,15 @@ from_above,cowboy_shot,centered,dynamic_angle
 | --- | --- | --- |
 | `location` | 要有"某种场所",但不指定室内外 | 是 `indoors` / `outdoors` 的并集,**三者只选一个** |
 | `depthness` | 阴影更有纵深 | V5 only |
-| `meta:novel era` | 画风微微偏复古 | V5 only |
-| `meta:golden era` | 画风微微偏现代 | V5 only |
-
-- 它们没有特殊语法,加权重照常(`0.5::location::`).
-- 切到 V4 只有 `location` 可用.
+|`Text:`|渲染文字,如果是对话,要写`speech_bubble`等标签|必须放在最后,后面跟要渲染的文字|
 
 **一些较为好用的标签**
 * alternate_costume:用来压制角色官方服装,比只加父权重压制角色服饰tag好用.
 * 角色_(cosplay):让角色穿上另一个角色的服装,比只写另一个角色服饰tag好用.
+* contemporary/modern_clothing:让角色穿上现代服装
 
 ### 4.3 背景
+#### 4.3.1 真实空间背景
 
 **背景不是一个 tag,是三层配方**:
 
@@ -130,8 +127,16 @@ from_above,cowboy_shot,centered,dynamic_angle
 
 - **招牌/书本/海报/衣柜标签容易生字** → 一律 `-2::text::`.
 - **多光源混色会脏肤色** → 只留一个主光方向 + 一个补光,不要三色齐上.
-- **内衣/泳装品类** → `-2::modern_clothes::` 可能连设计一起压掉,这类题材要慎用或去掉.
 
+#### 4.3.2 设计化背景
+| 层 | 可选 Danbooru 标签 |
+|---|---|
+| 构成层：决定人物与画面的关系 | `simple_background`, `abstract_background`, `two-tone_background`, `gradient_background`, `border`, `inset`, `silhouette`, `negative_space` |
+| 图形元素层：决定底图画什么 | `geometric_background`, `striped_background`, `checkered_background`, `polka_dot_background`, `argyle_background`, `starry_background`, `speed_lines`, `concentric_circles` |
+| 材质层：决定印刷或笔触效果 | `halftone`, `screentones`, `film_grain`, `chromatic_aberration`, `watercolor_(medium)`, `colored_pencil_(medium)`, `pastel_(medium)`, `ink_(medium)` |
+| 色彩层：决定色域与强调色 | `monochrome`, `greyscale`, `limited_palette`, `spot_color`, `pastel_colors`, `blue_background`, `red_background`, `yellow_background` |
+
+- **1 构成＋1 图形＋1 色彩**，需要印刷感再加 1 个材质词。例：夜兰礼服用 `negative_space, concentric_circles, halftone, limited_palette`。材质词可能连人物一起生效。
 ---
 
 ## 5. 负面提示词
@@ -162,7 +167,7 @@ from_above,cowboy_shot,centered,dynamic_angle
 0b. **清桌面角色槽**:桌面会残留上一次生成的角色槽(`charCaptions`),它和本次提示词无关但会被一起送进生成,单角色图会变成双人图. 单角色请求一律在 `enqueue_generation` 里显式传 `"charCaptions": []`;
 1. 解析需求 → 判定尺寸与分组结构.
 2. **询问 stylePrompt 风格取向**.
-3. 输出**完整提示词**给用户看:正面(分组展示)+ 负面(增量部分)+ 参数表;多角色时**逐个角色列出 prompt 和坐标**. **背景由我设计并按 §4.3 给 2–3 个方案供挑**,不要只丢一个白底让用户自己定.
+3. 输出**完整提示词**给用户看:正面(分组展示)+ 负面(增量部分)+ 参数表;多角色时**逐个角色列出 prompt 和坐标**. **背景由你设计并按 @4.3.1 给 2 个方案供挑**,并询问'还可以用设计化背景,衬托主体和形成视觉设计感,要试试吗?'.
 4. **等用户确认**. 未确认不调用 `enqueue_generation`.
 5. 确认后生成 **1 张**,`count: 1`.
 6. 出图后给出文件绝对路径 + 内嵌预览,附一句可复用的调整建议.
