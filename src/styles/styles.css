@@ -5353,11 +5353,16 @@ button.prompt-chip-head {
     var(--bg-canvas);
   border-bottom: 1px solid var(--border);
 }
-.reference-preset-image-frame img {
-  position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain !important;
+.reference-preset-image-button {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%;
+  padding: 0; border: 0; background: transparent; cursor: zoom-in;
+}
+.reference-preset-image-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.reference-preset-image-button > img {
+  display: block; width: 100%; height: 100%; object-fit: contain !important;
 }
 .reference-preset-image-frame > span {
-  position: absolute; left: 9px; top: 9px; padding: 4px 9px; border-radius: var(--radius-pill);
+  position: absolute; left: 9px; top: 9px; padding: 4px 9px; border-radius: var(--radius-pill); pointer-events: none;
   background: color-mix(in srgb, var(--bg-panel) 88%, transparent); color: var(--accent);
   border: 1px solid var(--border); backdrop-filter: blur(10px); font-size: 11px; font-weight: 650;
 }
@@ -5383,7 +5388,6 @@ button.prompt-chip-head {
 .reference-preset-note, .reference-preset-card-body p.reference-preset-note {
   margin: 4px 0;
   padding: 6px 8px;
-  border-inline-start: 2px solid var(--accent);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 8em;
@@ -8958,19 +8962,31 @@ button.prompt-chip-head {
 }
 .reference-preset-picker-footer > span { margin-right: auto; color: var(--text-secondary); }
 .reference-preset-picker-footer strong { color: var(--accent); font-size: 16px; }
-.reference-preset-create-backdrop, .reference-preset-preview-backdrop { z-index: var(--z-dropdown); }
+.reference-preset-create-backdrop { z-index: var(--z-dropdown); }
 .reference-preset-create-modal {
   width: min(660px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto;
   border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg-dialog); box-shadow: var(--shadow-xl);
 }
 .reference-preset-create-modal .reference-preset-create { position: static; border: 0; background: transparent; }
+.reference-preset-preview-backdrop {
+  z-index: var(--z-overlay-top);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100dvh;
+  padding: 16px;
+}
 .reference-preset-preview {
-  position: relative; width: min(920px, calc(100vw - 32px)); height: min(820px, calc(100vh - 32px));
-  padding: 18px; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px;
+  position: relative; width: min(920px, 100%); height: min(820px, 100%);
+  padding: 18px; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: 10px;
   border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--bg-dialog); box-shadow: var(--shadow-xl);
 }
-.reference-preset-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; border-radius: var(--radius-lg); background: var(--bg-canvas); }
-.reference-preset-preview > strong { text-align: center; font-size: 15px; }
+.reference-preset-preview .image-preview-viewer {
+  display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; width: 100%;
+}
+.reference-preset-preview .image-preview-controls { max-width: calc(100% - 88px); }
+.reference-preset-preview .image-preview-stage {
+  height: auto; min-height: 0; border-radius: var(--radius-lg); background: var(--bg-canvas);
+}
+.reference-preset-preview > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 15px; }
 .reference-preset-preview .reference-preset-close { position: absolute; right: 12px; top: 12px; z-index: var(--z-base); background: color-mix(in srgb, var(--bg-panel) 88%, transparent); }
 @media (max-width: 960px) {
   .reference-preset-workbench { grid-template-columns: minmax(0, 1fr); }
@@ -13332,7 +13348,9 @@ details > summary:hover > svg { color: var(--accent); }
 .output-image-strip { display: flex; gap: 8px; overflow-anchor: none; overflow-x: auto; overflow-y: hidden; padding: 6px; align-items: stretch; min-width: 0; background: var(--bg-panel); border-radius: var(--radius-lg); }
 .temporary-display-box { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; gap: 2px; padding: 5px; border: 1px dashed var(--border); border-radius: var(--radius-lg); color: var(--text-secondary); background: var(--bg-panel); cursor: pointer; }
 .temporary-display-montage { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; flex: 1; min-height: 0; overflow: hidden; }
-.temporary-display-montage img { flex-basis: 0; min-height: 1px; width: 100%; object-fit: contain; }
+.temporary-display-montage > img { flex-basis: 0; min-height: 1px; width: 100%; object-fit: contain; }
+.temporary-display-montage > .output-generation-frame { flex: 1 0 0; width: 100%; height: auto; min-height: 16px; }
+.temporary-display-montage > .output-generation-frame .spinner { width: 12px; height: 12px; }
 .temporary-display-box svg { flex: 1; min-height: 0; }
 .temporary-display-box[data-targeted="true"], .temporary-display-box:is([aria-expanded="true"], [aria-pressed="true"]) { border: 2px solid var(--accent); }
 .temporary-display-panel { border: 1px solid var(--border); }
@@ -13340,6 +13358,9 @@ details > summary:hover > svg { color: var(--accent); }
 .temporary-display-items { display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 0; max-height: 50vh; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; min-height: 64px; color: var(--text-secondary); }
 .temporary-display-items button { flex: none; width: auto; height: 64px; display: grid; place-items: center; padding: 0; background: transparent; border: 0; cursor: grab; }
 .temporary-display-items img { display: block; width: auto; height: 64px; object-fit: contain; }
+.temporary-display-items .temporary-display-pending { width: 84px; cursor: pointer; }
+.temporary-display-items .temporary-display-pending > .output-generation-frame { width: 100%; height: 100%; }
+.temporary-display-items .temporary-display-pending[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
 .output-image-strip-row { position: relative; display: grid; grid-template-columns: min(94px, 25%) auto minmax(0, 1fr); align-items: stretch; min-width: 0; anchor-name: --workbench-output-strip; }
 .output-image-follow-switch { position: relative; align-self: center; width: 24px; height: 40px; margin: 0 2px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg-hover); cursor: pointer; }
 .output-image-follow-switch::before { content: ""; position: absolute; left: 4px; bottom: 4px; width: 14px; height: 14px; border-radius: var(--radius-pill); background: var(--text-secondary); transition: transform 150ms ease; }
@@ -13358,10 +13379,11 @@ details > summary:hover > svg { color: var(--accent); }
 .output-image-strip .output-drop-before::before { left: -7px; }
 .output-image-strip .output-drop-after::after { right: -7px; }
 .output-image-strip img { width: 100%; height: 60px; object-fit: contain; display: block; }
-.output-image-strip button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; margin-top: 3px; }
+.output-image-strip button > span:not(.output-generation-frame) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; margin-top: 3px; }
 .output-image-strip-empty { margin: auto; color: var(--text-secondary); font-size: 12px; }
 .output-generation-frame { height: 60px; position: relative; display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg-soft); }
 .output-generation-frame .spinner { width: 22px; height: 22px; }
+.output-generation-frame img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .output-generation-frame progress { position: absolute; bottom: 0; left: 0; width: 100%; height: 4px; border: 0; accent-color: var(--accent); }
 .output-generation-frame progress::-webkit-progress-bar { background: var(--bg-hover); }
 .output-generation-frame progress::-webkit-progress-value { background: var(--accent); }

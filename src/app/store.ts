@@ -347,6 +347,7 @@ export type PromptGenerationFeature = "generate" | "i2i" | "inpaint";
 
 const EMPTY_GENERATION_SLOT = {
   generationSlotId: null,
+  generationSlotInTray: false,
   selectedGenerationSlotId: null,
   generationPreview: null,
 };
@@ -367,6 +368,7 @@ function newGenerationSlot(state: AppState, params: GenerateParams, prefix: stri
   return {
     ...EMPTY_GENERATION_SLOT,
     generationSlotFilename: filename,
+    generationSlotInTray: prefix === "t2i" || prefix === "i2i" || prefix === "inpaint",
     generationSlotId: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   };
 }
@@ -458,6 +460,7 @@ interface AppState {
   /** One thumbnail slot per image; selection changes only on user input. */
   generationSlotFilename?: string;
   generationSlotId: string | null;
+  generationSlotInTray: boolean;
   selectedGenerationSlotId: string | null;
   /** Explicit UI phase. Keeping this separate from localized status text avoids
    * rendering the balance/quote preflight as if image sampling had started. */
@@ -625,11 +628,18 @@ function preloadCompletedImage(sourceUrl: string): Promise<void> {
   });
 }
 
+type CompletedImageOptions = {
+  compareBefore?: WorkingImage | null;
+  comparisonSurface?: CanvasSurface;
+  loadWorkbench?: boolean;
+  trayImages?: readonly HistoryItem[];
+};
+
 function showCompletedImage(
   set: (state: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
   get: () => AppState,
   item: HistoryItem,
-  options: { compareBefore?: WorkingImage | null; comparisonSurface?: CanvasSurface; loadWorkbench?: boolean } = {},
+  options: CompletedImageOptions = {},
 ) {
   const preview = get().generationPreview;
   const canBridge = Boolean(
@@ -645,13 +655,12 @@ function showCompletedImage(
     });
   }
   const visibleItem = withCompletedImageBridge(item);
+  if (options.trayImages) prependGeneratedImages(options.trayImages);
   set((state) => {
     const selected = state.followGeneratedThumbnail
       || (state.generationSlotId !== null && state.selectedGenerationSlotId === state.generationSlotId);
     return {
-      generationSlotId: null,
-      selectedGenerationSlotId: null,
-      generationPreview: null,
+      ...EMPTY_GENERATION_SLOT,
       browsingEnhanceOutput: state.browsingEnhanceOutput || (selected && state.activeTab === "enhance"),
       currentImage: selected ? visibleItem : state.currentImage,
       comparisonBeforeImage: selected ? options.compareBefore ?? null : state.comparisonBeforeImage,
@@ -683,7 +692,7 @@ function showCompletedImage(
 async function runAfterImageRefresh(
   get: () => AppState,
   item: HistoryItem,
-  options: { compareBefore?: WorkingImage | null; comparisonSurface?: CanvasSurface; loadWorkbench?: boolean } = {},
+  options: CompletedImageOptions = {},
 ) {
   // The generation itself already succeeded (the caller only reaches here on a
   // successful save) — a hiccup refreshing history/balance/workbench afterwards
@@ -850,7 +859,7 @@ async function refreshAfterImage(
   set: (state: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
   get: () => AppState,
   item: HistoryItem,
-  options: { compareBefore?: WorkingImage | null; comparisonSurface?: CanvasSurface; loadWorkbench?: boolean } = {},
+  options: CompletedImageOptions = {},
 ) {
   const slotId = get().generationSlotId;
   if (!get().generationPreview?.imageDataUrl && item.fileUrl) {
@@ -866,7 +875,7 @@ async function refreshAfterImageInBackground(
   set: (state: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
   get: () => AppState,
   item: HistoryItem,
-  options: { compareBefore?: WorkingImage | null; comparisonSurface?: CanvasSurface; loadWorkbench?: boolean } = {},
+  options: CompletedImageOptions = {},
 ) {
   const slotId = get().generationSlotId;
   if (!get().generationPreview?.imageDataUrl && item.fileUrl) {
@@ -1129,9 +1138,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   isGenerateQueueRunning: false,
   activeGenerationRunId: null,
   activeQueueJobId: null,
-  generationPreview: null,
-  generationSlotId: null,
-  selectedGenerationSlotId: null,
+  ...EMPTY_GENERATION_SLOT,
   generationPhase: "idle",
   generationDeliveryFailure: null,
   generationTagBlockNotice: null,
@@ -2280,8 +2287,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         completed++;
         const current = result.items[0];
         set({ params: { ...get().params, seed: result.actualSeed ?? current.actualSeed } });
-        prependGeneratedImages(result.items);
-        await refreshAfterImageInBackground(set, get, current);
+        await refreshAfterImageInBackground(set, get, current, { trayImages: result.items });
       } else {
         // Keep transient failures isolated; deterministic auth/validation
         // failures below stop only the requests known to share that cause.
@@ -2306,9 +2312,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (get().activeGenerationRunId !== runId) return;
       set((current) => ({
         activeQueueJobId: null,
-        generationSlotId: null,
-        selectedGenerationSlotId: null,
-        generationPreview: null,
+        ...EMPTY_GENERATION_SLOT,
         queueProgress: {
           done: completed,
           failed,
@@ -2515,15 +2519,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ generationDeliveryFailure: result.deliveryFailure ?? null });
       if (result.ok && result.items.length > 0) {
         completed += 1;
-        prependGeneratedImages(result.items);
         await refreshAfterImageInBackground(set, get, result.items[0], {
+          trayImages: result.items,
           compareBefore: sourceImage,
           comparisonSurface: state.activeCanvasSurface,
           loadWorkbench: state.i2iSourceMode === "latest" && state.activeTab !== "enhance",
         });
       } else {
         failed += 1;
-        set({ generationSlotId: null, selectedGenerationSlotId: null, generationPreview: null });
+        set(EMPTY_GENERATION_SLOT);
         lastError = generationResultError(get().settings, result);
         if (result.failureKind === "blocked_tags") {
           set({ generationTagBlockNotice: { feature: "i2i", message: result.message } });
@@ -2697,8 +2701,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (result.ok && result.items.length > 0) {
       const current = result.items[0];
-      prependGeneratedImages(result.items);
       await refreshAfterImage(set, get, current, {
+        trayImages: result.items,
         compareBefore: sourceImage,
         comparisonSurface: "inpaint",
         loadWorkbench: state.inpaintSourceMode === "latest",

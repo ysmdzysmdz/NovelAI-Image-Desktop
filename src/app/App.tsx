@@ -1,4 +1,5 @@
 import { TemporaryDisplayBox, useTemporaryDisplay, addToTemporaryDisplay } from "../components/TemporaryDisplay";
+import { OutputGenerationFrame } from "../components/OutputGenerationFrame";
 import { StandbyDisplay } from "./StandbyDisplay";
 import { StandbySettings } from "../features/settings/StandbySettings";
 import { ExternalPromptSources } from "../features/settings/ExternalPromptSources";
@@ -3081,6 +3082,7 @@ function OutputImageStrip() {
   const language = useAppStore(state => state.settings?.language);
   const followLabel = desktopUiText(language, "canvas.followGeneratedThumbnail");
   const hasGenerationSlot = isGenerating && generationSlotId !== null;
+  const generationSlotInTray = useAppStore(state => state.generationSlotInTray);
   const slotFilename = useAppStore(state => state.generationSlotFilename);
   const slotIndex = useMemo(() => {
     if (!hasGenerationSlot) return -1;
@@ -3282,8 +3284,14 @@ function OutputImageStrip() {
   const redrawImage = useAppStore(state => state.activeTab === "enhance" ? state.enhanceImage : state.workbenchImage);
   const redrawMask = useAppStore(state => state.inpaintMask);
   const editing = hasSourceTray && !(activeTab === "enhance" ? browsingEnhanceOutput : browsingInpaintOutput);
+  const selectGenerationSlot = () => {
+    useAppStore.setState({ selectedGenerationSlotId: generationSlotId, browsingEnhanceOutput: activeTab === "enhance", browsingInpaintOutput: activeTab === "inpaint" });
+  };
   return <><div className="output-image-strip-row" data-inpaint={hasSourceTray}>
-    <TemporaryDisplayBox key={activeTab} buttonRef={boxRef} targeted={dropTarget === "temporary"} />
+    <TemporaryDisplayBox key={activeTab} buttonRef={boxRef} targeted={dropTarget === "temporary"}
+      pending={hasGenerationSlot && generationSlotInTray
+        ? { label: slotTitle, preview: generationPreview, selected: !editing && slotSelected, onSelect: selectGenerationSlot }
+        : undefined} />
     {hasSourceTray && <button type="button" ref={redrawBoxRef} className="temporary-display-box inpaint-tray" data-targeted={dropTarget === "inpaint"}
       aria-pressed={editing}
       onClick={() => { useAppStore.setState(activeTab === "enhance" ? { browsingEnhanceOutput: false, selectedGenerationSlotId: null } : { browsingInpaintOutput: false }); }}>
@@ -3304,13 +3312,8 @@ function OutputImageStrip() {
         aria-current={!editing && slotSelected} aria-label={slotTitle} title={slotTitle}
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
         onPointerDown={event => { if (event.button === 0) { event.preventDefault(); event.currentTarget.focus({ preventScroll: true }); } }}
-        onClick={() => { useAppStore.setState({ selectedGenerationSlotId: generationSlotId, browsingEnhanceOutput: activeTab === "enhance", browsingInpaintOutput: activeTab === "inpaint" }); }}>
-        <div className="output-generation-frame" aria-busy="true">
-          {generationPreview?.imageDataUrl
-            ? <img src={generationPreview.imageDataUrl} alt={slotTitle} draggable={false} />
-            : <div className="spinner" />}
-          {generationPreview && <progress max={1} value={generationPreview.progress} aria-label={slotTitle} />}
-        </div>
+        onClick={selectGenerationSlot}>
+        <OutputGenerationFrame preview={generationPreview} label={slotTitle} />
         <span>{generationPreview && generationPhase === "streaming" ? `${Math.round(generationPreview.progress * 100)}%` : slotTitle}</span>
       </button>;
       const item = history[entry.index - (slotIndex >= 0 && entry.index > slotIndex ? 1 : 0)];

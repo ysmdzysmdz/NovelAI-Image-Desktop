@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTemporaryDisplay } from "../app/temporary-display-store";
 export { useTemporaryDisplay, addToTemporaryDisplay } from "../app/temporary-display-store";
 import { Icon } from "./icons";
+import { OutputGenerationFrame } from "./OutputGenerationFrame";
+import type { GenerationPreviewEvent } from "../shared/types";
 import { useAppStore } from "../app/store";
 import { desktopUiText } from "../shared/i18n";
 
@@ -32,19 +34,22 @@ function useDisplayImages() {
   }, [history, entries, lastBrowsedId]);
 }
 
-export function TemporaryDisplayBox({ buttonRef, targeted }: {
-  buttonRef: React.RefObject<HTMLButtonElement | null>; targeted: boolean;
+export function TemporaryDisplayBox({ buttonRef, targeted, pending }: {
+  buttonRef: React.RefObject<HTMLButtonElement | null>;
+  targeted: boolean;
+  pending?: { label: string; preview: GenerationPreviewEvent | null; selected: boolean; onSelect: () => void };
 }) {
   const t = useTrayText();
   const { images, recent } = useDisplayImages();
   const [open, setOpen] = useState(false);
-  const hasImages = images.length > 0 || Boolean(recent);
-  useEffect(() => { if (!hasImages) setOpen(false); }, [hasImages]);
+  const itemCount = images.length + Number(Boolean(pending));
+  const hasItems = itemCount > 0 || Boolean(recent);
+  useEffect(() => { if (!hasItems) setOpen(false); }, [hasItems]);
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = listRef.current;
     if (open && list) list.scrollTop = 0;
-  }, [open, images.length]);
+  }, [open, itemCount]);
   const menu = useRef<HTMLDivElement>(null);
   const dragged = useRef<string | null>(null);
   useEffect(() => {
@@ -68,12 +73,13 @@ export function TemporaryDisplayBox({ buttonRef, targeted }: {
         element.style.top = Math.max(0, Math.min(event.clientY, window.innerHeight - element.offsetHeight)) + "px";
         element.querySelector("button")?.focus();
       }}
-      aria-expanded={open && hasImages} title={t("hint")}
+      aria-expanded={open && hasItems} title={t("hint")}
       onClick={() => {
-        if (!hasImages) return;
+        if (!hasItems) return;
         setOpen(!open);
       }}>
-      {hasImages ? <span className="temporary-display-montage" aria-hidden="true">
+      {hasItems ? <span className="temporary-display-montage" aria-hidden="true">
+        {pending && <OutputGenerationFrame preview={pending.preview} label={pending.label} />}
         {images.map(({ key, image }) => <img key={key} src={image.fileUrl} alt="" draggable={false}
           style={{ flexGrow: Math.max(1, image.height) / Math.max(1, image.width) }} />)}
         {recent && <img src={recent.fileUrl} alt="" draggable={false}
@@ -88,8 +94,12 @@ export function TemporaryDisplayBox({ buttonRef, targeted }: {
         buttonRef.current?.focus();
       }}>{t("clear")}</button>
     </div>
-    {open && hasImages && <div className="temporary-display-panel">
+    {open && hasItems && <div className="temporary-display-panel">
       <div ref={listRef} className="temporary-display-items">
+        {pending && <button type="button" className="temporary-display-pending"
+          title={pending.label} aria-label={pending.label} aria-current={pending.selected} onClick={pending.onSelect}>
+          <OutputGenerationFrame preview={pending.preview} label={pending.label} />
+        </button>}
         {images.map(({ key, image }) => <button key={key} type="button" draggable
           title={`${image.filePath.split(/[\\/]/).pop()} · ${t("editHint")}`}
           onClick={() => focusThumbnail(image.id)}

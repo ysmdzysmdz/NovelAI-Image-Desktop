@@ -19,6 +19,7 @@ if (!process.versions.electron) {
           import {flushSync} from 'react-dom';
           import {OutputImageStrip} from '${root}/src/app/App.tsx';
           import {useAppStore} from '${root}/src/app/store.ts';
+          import {addToTemporaryDisplay,useTemporaryDisplay} from '${root}/src/app/temporary-display-store.ts';
           const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
           const check=(ok,message)=>{if(!ok)throw new Error(message);};
           const image=id=>({id,width:id==='image-3'?50:100,height:60,filePath:id+'.png',fileUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60"><rect width="100" height="60" fill="#afc2a6"/><text x="10" y="35">'+id+'</text></svg>')});
@@ -105,6 +106,56 @@ if (!process.versions.electron) {
             clear.click();await wait();
             check(box.getAttribute('aria-expanded')==='false' && order()===originalOrder,'Clearing the tray affected output history or left tray entries');
           };
+          window.testGenerationTray=async()=>{
+            await window.resetStrip();
+            useTemporaryDisplay.setState({entries:[],lastBrowsedId:null});
+            const box=document.querySelector('.temporary-display-box');
+            const first=()=>document.querySelector('.temporary-display-items > :first-child');
+            const montageFirst=()=>box.querySelector('.temporary-display-montage > :first-child');
+            const result={...image('generated'),date:'2026-01-01'};
+            let finishRequest;
+            let saved=useAppStore.getState().history;
+            window.naiDesktop={
+              hasToken:async()=>({hasToken:true,anlasBalance:100}),
+              quoteAnlas:async()=>({ok:true,amount:0,balance:100}),
+              generate:()=>new Promise(resolve=>{finishRequest=resolve;}),
+              getHistoryDates:async()=>['2026-01-01'],
+              getHistoryGroups:async()=>[],
+              getHistory:async()=>saved,
+              cancel:async()=>{},
+            };
+            const startRun=()=>{
+              finishRequest=undefined;
+              useAppStore.setState(state=>({
+                account:{hasToken:true,anlasBalance:100},
+                params:{...state.params,positivePrompt:'landscape'},
+              }));
+              return useAppStore.getState().generate();
+            };
+            const running=startRun();
+            await wait();
+            check(finishRequest && montageFirst()?.querySelector('.spinner'),'Pending-only tray must show its spinner before completion');
+            box.click();await wait();
+            check(first()?.className==='temporary-display-pending','Pending-only tray should open');
+            addToTemporaryDisplay('image-4');
+            useAppStore.setState({generationPhase:'streaming',generationPreview:{
+              requestId:useAppStore.getState().activeGenerationRunId,imageDataUrl:result.fileUrl,progress:.5,sampleIndex:0,
+            }});
+            await wait();
+            check(first()?.className==='temporary-display-pending' && first().querySelector('progress')?.value===.5,'Streaming preview must stay above existing entries');
+            check(montageFirst()?.querySelector('img')?.src===result.fileUrl,'Montage did not show the streaming preview first');
+            first().click();await wait();
+            check(useAppStore.getState().selectedGenerationSlotId===useAppStore.getState().generationSlotId,'Tray slot did not select the generation preview');
+            saved=[...saved,result];
+            finishRequest({ok:true,message:'ok',items:[result]});await running;await wait();
+            check(first()?.querySelector('img')?.alt==='generated.png' && first().nextElementSibling.querySelector('img')?.alt==='image-4.png','Completed result must replace the top placeholder once');
+            check(montageFirst()?.src===result.fileUrl && !document.querySelector('.temporary-display-pending'),'Placeholder remained after completion');
+            const cancelled=startRun();await wait();
+            check(finishRequest && first()?.className==='temporary-display-pending','Next generation did not prepend its placeholder');
+            await useAppStore.getState().cancel();
+            finishRequest({ok:false,message:'cancelled',items:[]});await cancelled;await wait();
+            check(first()?.querySelector('img')?.alt==='generated.png' && !document.querySelector('.temporary-display-pending'),'Cancellation should remove only the placeholder');
+          };
           window.runStripTests=async()=>{
             await window.testTemporaryDisplay();
             await window.resetStrip();const before=order();
@@ -152,6 +203,8 @@ if (!process.versions.electron) {
       await new Promise(resolve => setTimeout(resolve, 100));
       await win.webContents.executeJavaScript('window.checkNativeDrop()');
       console.log('PASS: native mouse feedback, fixed order and drop-click suppression');
+      await win.webContents.executeJavaScript('window.testGenerationTray()');
+      console.log('PASS: temporary display placeholder, streaming, selection, completion and cancellation');
     } catch (error) { console.error(error); code = 1; }
     finally { clearTimeout(timeout); win.destroy(); app.exit(code); }
   }).catch(error => { console.error(error); app.exit(1); });
