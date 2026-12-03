@@ -87,7 +87,7 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 | --- | --- | --- |
 | `advancedSearch` | `false` | 默认以空格分隔关键词，并要求命中全部关键词。开启后用 `()` 分组、`\|` 表示或、`+` 表示且、`-` 放在关键词或括号前表示排除。优先级从高到低为 `-`、`+`、`\|`，空格只分隔关键词。 |
 | `ignoreLooksAndOutfit` | `true` | 开启时从响应中省略 `looks` 和 `outfit`。这两个字段始终参与搜索匹配。 |
-| `limit` | `3` | `3`、`8` 分别返回最多 3 条和 8 条。`"all"` 返回全部匹配记录，兼容旧值 `0`。 |
+| `limit` | `3` | `3`、`8` 分别返回最多 3 条和 8 条。`0` 返回全部匹配记录。 |
 
 各来源的可用字段如下。
 
@@ -97,7 +97,7 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 | general | tag、aliases、zh（中文）、count、notes、category_l1（一级分类）、category_l2（二级分类） |
 | character | tag、aliases、zh、count、notes、series（作品系列）、looks（外观）、outfit（服装） |
 
-响应包含 `entries: [{ tag, fields }]` 和 `total`（全部匹配数）。无匹配时返回 `entries: []`、`total: 0`。`fields` 保留 CSV 原始字符串，空字符串表示未记录。使用 `limit: "all"` 可以一次取回超出桌面分页大小的匹配记录。
+响应包含 `entries: [{ tag, fields }]` 和 `total`（全部匹配数）。无匹配时返回 `entries: []`、`total: 0`。`fields` 保留 CSV 原始字符串，空字符串表示未记录。使用 `limit: 0` 可以一次取回超出桌面分页大小的匹配记录。
 
 搜索复用桌面的当前本地数据索引，编辑保存后即时生效，无需打开灵感胶囊面板。此工具不修改提示词，也不触发生图。更新构建后重启桌面应用并刷新 MCP 连接即可发现工具。
 

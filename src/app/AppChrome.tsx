@@ -68,11 +68,23 @@ export function AppTitleBar({ openSettings }: { openSettings: () => void }) {
 function AppMenuBar({ openSettings }: { openSettings: () => void }) {
   const settings = useAppStore((state) => state.settings);
   const refreshSettings = useAppStore((state) => state.refreshSettings);
+  const [expandUpdating, setExpandUpdating] = useState(false);
+  const expanded = settings?.expandPromptInputs ?? false;
   const [streamUpdating, setStreamUpdating] = useState(false);
   const [showGenerationLogs, setShowGenerationLogs] = useState(false);
   const closeGenerationLogs = useCallback(() => setShowGenerationLogs(false), []);
   const chromeText = getChromeText(settings?.language);
   const streamEnabled = settings?.streamPreviewEnabled ?? true;
+
+  const toggleExpandInputs = async () => {
+    setExpandUpdating(true);
+    try {
+      await window.naiDesktop.setSetting("expandPromptInputs", !expanded);
+      await refreshSettings();
+    } finally {
+      setExpandUpdating(false);
+    }
+  };
 
   const toggleStreamPreview = async () => {
     if (!settings || streamUpdating) return;
@@ -101,6 +113,12 @@ function AppMenuBar({ openSettings }: { openSettings: () => void }) {
           <IconText icon={<Icon name={streamEnabled ? "eye" : "eyeOff"} />}>
             <span className="stream-preview-label">{chromeText.streamPreview}</span>
           </IconText>
+          <span className="stream-preview-state" aria-hidden="true"><i /></span>
+        </button>
+        <button type="button" className={clsx("menu-action", "stream-preview-toggle", expanded && "active")}
+          role="switch" aria-checked={expanded} aria-label={chromeText.expandPromptInputs} title={chromeText.expandPromptInputs}
+          disabled={!settings || expandUpdating} onClick={() => void toggleExpandInputs()}>
+          <IconText icon={<Icon name="fitScreen" />}><span className="stream-preview-label">{chromeText.expandPromptInputs}</span></IconText>
           <span className="stream-preview-state" aria-hidden="true"><i /></span>
         </button>
         <button

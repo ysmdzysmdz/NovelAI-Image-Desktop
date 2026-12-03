@@ -1078,6 +1078,7 @@ export interface AppSettings extends Partial<Record<OutfitAliasSettingKey, strin
   superDrop: boolean;
   /** Show intermediate NovelAI generation frames. Defaults on; unsupported
    * endpoints safely keep using the normal ZIP response. */
+  expandPromptInputs?: boolean;
   streamPreviewEnabled: boolean;
   showFloatingToolbar: boolean;
   historyJumpAfterGenerate: boolean;

@@ -14559,3 +14559,11 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
 .temporary-display-items > * + :not(.tray-last-browsed), .temporary-display-montage > * + * { margin-top: 2px; }
 .temporary-display-items button.tray-last-browsed { margin-top: 1px; border-top: 1px dashed var(--text-secondary); padding-top: 1px; }
 .temporary-display-items button.tray-last-browsed { width: 100%; height: auto; cursor: pointer; }
+
+[data-expand-prompts] .prompt-box.prompt-cm.expandable-prompt {
+  height: auto !important; /* Override a previous manual resize while expanded. */
+  min-height: 0;
+  resize: none;
+}
+[data-expand-prompts] .expandable-prompt .cm-editor { height: auto; }
+[data-expand-prompts] .expandable-prompt .cm-scroller { overflow: visible; }

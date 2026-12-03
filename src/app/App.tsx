@@ -833,7 +833,7 @@ function CharCaptionsPanel() {
                   capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:character:${cc.id}:positive`}
                   model={params.model}
                   placeholder={t("character.placeholder")}
-                  className="char-prompt"
+                  className="char-prompt expandable-prompt"
                   onChange={(prompt) => updateCharCaption(cc.id, { prompt })}
                 />
                 <PromptTools showPreset={false}
@@ -850,7 +850,7 @@ function CharCaptionsPanel() {
                     capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:character:${cc.id}:negative`}
                     model={params.model}
                     placeholder={t("character.negativePlaceholder")}
-                    className="char-prompt"
+                    className="char-prompt expandable-prompt"
                     onChange={(negativePrompt) => updateCharCaption(cc.id, { negativePrompt })}
                   />
                 </label>
@@ -1016,7 +1016,7 @@ function WorkbenchPrompts({ promptOverride }: {
             </span>
             <PromptTextarea
               id={styleInputId}
-              className="main-style-prompt"
+              className="main-style-prompt expandable-prompt"
               value={params.stylePrompt}
               placeholder={generateText.prompt.stylePlaceholder}
               onChange={(value) => setParam("stylePrompt", value)}
@@ -1028,7 +1028,7 @@ function WorkbenchPrompts({ promptOverride }: {
             <PositivePromptPresetControl includeCharacters variant="field" value={effectivePositivePrompt} negativeValue={params.negativePrompt}
               onApply={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
             </span>
-            <PromptTextarea id={positiveInputId} value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
+            <PromptTextarea className="expandable-prompt" id={positiveInputId} value={effectivePositivePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:positivePrompt`}
               onChange={(value) => { setPositivePromptValue(value); }} model={params.model}
               placeholder={promptOverride?.placeholder ?? generateText.prompt.positivePlaceholder} />
           </div>
@@ -1037,7 +1037,7 @@ function WorkbenchPrompts({ promptOverride }: {
             onApplyPreset={(positive, negative) => { setPositivePromptValue(positive); setParam("negativePrompt", negative); }} />
           {!isNAIMediumModel(params.model) && <><label className="field basic-prompt-field" onFocusCapture={() => useAppStore.getState().setPromptTab("negative")} >
             <span>{generateText.prompt.negativePrompt}</span>
-            <PromptTextarea value={params.negativePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:negativePrompt`}
+            <PromptTextarea className="expandable-prompt" value={params.negativePrompt} capsuleTarget={`${useAppStore.getState().activeCanvasSurface}:negativePrompt`}
               onChange={(value) => { setParam("negativePrompt", value); }} model={params.model}
               placeholder={generateText.prompt.negativePlaceholder} />
           </label>
@@ -3292,7 +3292,7 @@ function OutputImageStrip() {
     useAppStore.setState({ selectedGenerationSlotId: generationSlotId, browsingEnhanceOutput: activeTab === "enhance", browsingInpaintOutput: activeTab === "inpaint" });
   };
   return <><div className="output-image-strip-row" data-inpaint={hasSourceTray}>
-    <TemporaryDisplayBox key={activeTab} buttonRef={boxRef} targeted={dropTarget === "temporary"}
+    <TemporaryDisplayBox stripRef={stripRef} key={activeTab} buttonRef={boxRef} targeted={dropTarget === "temporary"}
       pending={hasGenerationSlot && generationSlotInTray
         ? { label: slotTitle, preview: generationPreview, selected: !editing && slotSelected, onSelect: selectGenerationSlot }
         : undefined} />
@@ -3322,7 +3322,7 @@ function OutputImageStrip() {
       </button>;
       const item = history[entry.index - (slotIndex >= 0 && entry.index > slotIndex ? 1 : 0)];
       const name = item.filePath.split(/[\\/]/).pop() ?? "图片";
-      return <button type="button" key={item.id}
+      return <button type="button" key={item.id} data-thumbnail-id={item.id}
         className={clsx("output-image-thumbnail", dragPreview?.id === item.id && "is-dragging")}
         tabIndex={!slotSelected && item.id === currentImage?.id ? 0 : -1}
         ref={button => {
@@ -4105,7 +4105,7 @@ function MainPage() {
   }, [toast, clearToast]);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-expand-prompts={settings?.expandPromptInputs || undefined}>
       <StandbyDisplay />
       <AppTitleBar openSettings={() => setShowSettings(true)} />
       <div className="app-notice-slot">

@@ -258,21 +258,21 @@ export function getLocalizedTabItems(language: unknown) {
 }
 
 const CHROME_TEXT = {
-  "zh-CN": { outputDir: "输出目录", settings: "设置", docs: "文档", streamPreview: "流式预览", streamOn: "已开启", streamOff: "已关闭" },
-  "zh-TW": { outputDir: "輸出目錄", settings: "設定", docs: "文件", streamPreview: "串流預覽", streamOn: "已開啟", streamOff: "已關閉" },
-  "en-US": { outputDir: "Output Folder", settings: "Settings", docs: "Docs", streamPreview: "Live Preview", streamOn: "On", streamOff: "Off" },
+  "zh-CN": { outputDir: "输出目录", settings: "设置", docs: "文档", expandPromptInputs: "展开输入框", streamPreview: "流式预览", streamOn: "已开启", streamOff: "已关闭" },
+  "zh-TW": { outputDir: "輸出目錄", settings: "設定", docs: "文件", expandPromptInputs: "展開輸入框", streamPreview: "串流預覽", streamOn: "已開啟", streamOff: "已關閉" },
+  "en-US": { outputDir: "Output Folder", settings: "Settings", docs: "Docs", expandPromptInputs: "Expand inputs", streamPreview: "Live Preview", streamOn: "On", streamOff: "Off" },
   "ja-JP": {
     outputDir: "出力フォルダ",
     settings: "設定",
     docs: "ドキュメント",
-    streamPreview: "ストリームプレビュー",
+    expandPromptInputs: "入力欄を展開", streamPreview: "ストリームプレビュー",
     streamOn: "オン",
     streamOff: "オフ",
   },
-  "ko-KR": { outputDir: "출력 폴더", settings: "설정", docs: "문서", streamPreview: "스트림 미리보기", streamOn: "켜짐", streamOff: "꺼짐" },
+  "ko-KR": { outputDir: "출력 폴더", settings: "설정", docs: "문서", expandPromptInputs: "입력란 펼치기", streamPreview: "스트림 미리보기", streamOn: "켜짐", streamOff: "꺼짐" },
 } satisfies Record<
   AppLanguage,
-  Record<"outputDir" | "settings" | "docs" | "streamPreview" | "streamOn" | "streamOff", string>
+  Record<"outputDir" | "settings" | "docs" | "expandPromptInputs" | "streamPreview" | "streamOn" | "streamOff", string>
 >;
 
 export function getChromeText(language: unknown) {

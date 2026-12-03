@@ -158,6 +158,7 @@ export function defaultSettings(): AppSettings {
     weightHighlight: true,
     promptRandomizer: true,
     superDrop: true,
+    expandPromptInputs: false,
     streamPreviewEnabled: true,
     showFloatingToolbar: true,
     historyJumpAfterGenerate: true,

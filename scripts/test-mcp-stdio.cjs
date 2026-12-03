@@ -49,7 +49,8 @@ const assert = require('node:assert/strict');
     const inspiration = tools.find(tool => tool.name === 'search_inspiration');
     assert.deepEqual(inspiration.inputSchema.properties.source.enum, ['artist', 'general', 'character']);
     assert.deepEqual(inspiration.inputSchema.required, ['source', 'query']);
-    assert.deepEqual(inspiration.inputSchema.properties.limit.enum, [3, 8, 'all', 0]);
+    assert.equal(inspiration.inputSchema.properties.limit.type, 'integer');
+    assert.deepEqual(inspiration.inputSchema.properties.limit.enum, [3, 8, 0]);
     assert.equal(inspiration.inputSchema.properties.limit.default, 3);
     assert.equal(inspiration.inputSchema.properties.advancedSearch.default, false);
     assert.equal(inspiration.inputSchema.properties.ignoreLooksAndOutfit.default, true);
@@ -93,7 +94,7 @@ const assert = require('node:assert/strict');
     assert.deepEqual(search.structuredContent, { total: 9, entries: Array.from({ length: 8 }, (_, index) => ({
       tag: `hero_${index}`, fields: { tag: `hero_${index}` },
     })) });
-    const allArgs = { ...searchArgs, limit: 'all', ignoreLooksAndOutfit: false };
+    const allArgs = { ...searchArgs, limit: 0, ignoreLooksAndOutfit: false };
     const all = await client.callTool({ name: 'search_inspiration', arguments: allArgs });
     assert(!all.isError, JSON.stringify(all));
     assert.equal(all.structuredContent.entries.length, 9);

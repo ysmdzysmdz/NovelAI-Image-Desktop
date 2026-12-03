@@ -160,8 +160,8 @@ export const MCP_TOOLS = [
         description: "默认开启,从返回结果中省略 looks(外观)和 outfit(服装)字段.设置为 false 可返回这两个字段.两者始终参与搜索匹配.",
       },
       limit: {
-        enum: [3, 8, "all", 0], default: 3,
-        description: "默认返回前 3 条.设为 8 返回前 8 条,设为 0或者all 返回全部匹配记录",
+        type: "integer", enum: [3, 8, 0], default: 3,
+        description: "默认返回前 3 条.设为 8 返回前 8 条,设为 0 返回全部匹配记录",
       },
     }, ["source", "query"]),
     annotations: readOnly,

@@ -48,7 +48,7 @@ describe("MCP inspiration search", () => {
 
   it("supports three, eight and all results beyond the UI page size", () => {
     const args = { source: "character", query: "blue_hair long_hair" };
-    const all = callMcpInspirationTool({ ...args, limit: "all" }, catalog).structuredContent!;
+    const all = callMcpInspirationTool({ ...args, limit: 0 }, catalog).structuredContent!;
     expect(all.total).toBe(61);
     expect(all.entries).toHaveLength(61);
     expect((all.entries as { tag: string }[])[60].tag).toBe("hero_60");
@@ -56,10 +56,9 @@ describe("MCP inspiration search", () => {
       .toEqual(callMcpInspirationTool(args, catalog).structuredContent);
     expect(callMcpInspirationTool({ ...args, limit: 8 }, catalog).structuredContent)
       .toEqual({ total: 61, entries: (all.entries as unknown[]).slice(0, 8) });
-    expect(callMcpInspirationTool({ ...args, limit: 0 }, catalog).structuredContent).toEqual(all);
-    expect(callMcpInspirationTool({ source: "general", query: "ink", limit: "all" }, catalog).structuredContent)
+    expect(callMcpInspirationTool({ source: "general", query: "ink", limit: 0 }, catalog).structuredContent)
       .toEqual({ total: 0, entries: [] });
-    for (const limit of [-1, 1, 2, 4, 0.5, "0", "8", null]) {
+    for (const limit of [-1, 1, 2, 4, 0.5, "all", "0", "8", null]) {
       expect(() => callMcpInspirationTool({ ...args, limit }, catalog)).toThrow();
     }
   });

@@ -7,7 +7,7 @@ export function callMcpInspirationTool(args: Record<string, unknown>, catalog: I
   const source = args.source as InspirationSource;
   const query = args.query as string;
   const advancedSearch = args.advancedSearch === true;
-  const allResults = args.limit === "all" || args.limit === 0;
+  const allResults = args.limit === 0;
   const result = catalog.search({ query, sources: [source], advancedSearch }, { allResults });
   const group = result.groups[0];
   let entries = group?.entries ?? [];
