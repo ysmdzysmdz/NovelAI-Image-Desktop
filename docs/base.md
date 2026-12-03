@@ -47,9 +47,8 @@ artist:inushima,artist:re:shimashima,year 2025,year 2026
 
 可选回答方向供用户挑:
 
-- 指定艺术家/混合艺术家 + 年份:`artist:xxx,artist:yyy,year 2025,year 2026`(两个 year 一起写)
-- roll一个
-- 画风描述:你自己想一个
+- roll一个(用roll_random_artist_string工具,不要自己脑补)
+- 画风描述:你自己想一个,例如工笔/国画等等,不要机械的回答,要考虑整体画面,然后向用户推荐一个
 - 留空(纯模型默认审美)
 
 不要替用户拍板,问完再填.
@@ -92,11 +91,13 @@ dancing,spinning,floating_ribbon
 stage,stage_lights,paper_lantern,falling_petals
 from_above,cowboy_shot,centered,dynamic_angle
 ```
-
+- 优先使用精准的danbooru标签,如果没有,再使用精准的英文单词.有些标签如'ivory_dress'没有对应的danbooru标签,这时不能降级为为'white_dress',虽然'white_dress'是danbooru标签,但是它显著扩大了元素的含义,依然写精准的英文单词'ivory_dress'.
 - 组与组之间是**换行**,不是逗号连成一大串.
 - 这些分组是参考,不等于全部,还有光照、线条粗细等等.
 - 自然语言补充段(如果需要)放在最后一组之后,如果是V5-medium,放在负面之前.
 - 标签用 Danbooru 下划线形式;角色/作品名格式 `name_(series)`,futanari(有男性生殖器的女性)、furry(有人类特征的动物)不计入人数标签.
+- 官方说明,支持中文,因此可以尝试中文.todo
+todo 注释
 **其他常用特殊标签**(官方 [Tagging](https://docs.novelai.net/en/image/tags) 的 Other Tags,当普通 tag 写进对应分组):
 
 | 标签 | 作用 | 备注 |

@@ -133,7 +133,6 @@ const STORE_TEXT: Record<AppLanguage, Record<string, string>> = {
     "status.cancelOperation": "正在取消操作...",
     "status.cancelGenerateDone": "已取消生成，队列已清空。",
     "status.cancelOperationDone": "已取消操作",
-    "status.historySelected": "已选择历史图片：{date}",
     "status.needImage": "缺少图片",
     "status.needOriginal": "缺少原图",
     "status.needMask": "缺少蒙版",
@@ -225,7 +224,6 @@ const STORE_TEXT: Record<AppLanguage, Record<string, string>> = {
     "status.cancelOperation": "Cancelling operation...",
     "status.cancelGenerateDone": "Generation cancelled and queue cleared.",
     "status.cancelOperationDone": "Operation cancelled",
-    "status.historySelected": "Selected history image: {date}",
     "status.needImage": "Missing image",
     "status.needOriginal": "Missing source image",
     "status.needMask": "Missing mask",
@@ -2901,7 +2899,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedGenerationSlotId: null,
       currentImage: item,
       comparisonBeforeImage: null,
-      statusText: storeFormat(state.settings, "status.historySelected", { date: item.date }),
+      statusText: `${item.width} × ${item.height} px`,
       toolPreviewImage: state.activeTab === "postprocess"
         ? item
         : state.toolPreviewImage,
