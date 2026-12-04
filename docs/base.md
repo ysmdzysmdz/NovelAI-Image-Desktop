@@ -96,7 +96,7 @@ from_above,cowboy_shot,centered,dynamic_angle
 - 这些分组是参考,不等于全部,还有光照、线条粗细等等.
 - 自然语言补充段(如果需要)放在最后一组之后,如果是V5-medium,放在负面之前.
 - 标签用 Danbooru 下划线形式;角色/作品名格式 `name_(series)`,futanari(有男性生殖器的女性)、furry(有人类特征的动物)不计入人数标签.
-- 官方说明,支持中文,可以尝试在自然语言中用中文难以翻译成英文的中国古代词语.
+- 官方说明,支持中文,可以尝试在自然语言中用中文写难以翻译成英文的中国古代词语.
 **其他常用特殊标签**(官方 [Tagging](https://docs.novelai.net/en/image/tags) 的 Other Tags,当普通 tag 写进对应分组):
 
 | 标签 | 作用 | 备注 |
