@@ -48,7 +48,7 @@ artist:inushima,artist:re:shimashima,year 2025,year 2026
 可选回答方向供用户挑:
 
 - roll一个(用roll_random_artist_string工具,不要自己脑补)
-- 画风描述:你自己想一个,例如工笔/国画等等,不要机械的回答,要考虑整体画面,然后向用户推荐一个
+- 画风描述:你自己想一个,例如工笔 国画,不要机械的回答,要考虑整体画面,然后向用户推荐一个
 - 留空(纯模型默认审美)
 
 不要替用户拍板,问完再填.
@@ -71,12 +71,12 @@ ultra complexity,high complexity,best quality,amazing quality,masterpiece,top ae
 
 ```
 1girl,CHARACTER_NAME,SERIES_NAME
-HAIR / FACE
+HAIR,FACE
 BODY FEATURES
 CLOTHES
 POSE
 BACKGROUND
-CAMERA / COMPOSITION
+CAMERA,COMPOSITION
 ```
 
 示例:
@@ -95,14 +95,14 @@ from_above,cowboy_shot,centered,dynamic_angle
 - 组与组之间是**换行**,不是逗号连成一大串.
 - 这些分组是参考,不等于全部,还有光照、线条粗细等等.
 - 自然语言补充段(如果需要)放在最后一组之后,如果是V5-medium,放在负面之前.
-- 标签用 Danbooru 下划线形式;角色/作品名格式 `name_(series)`,futanari(有男性生殖器的女性)、furry(有人类特征的动物)不计入人数标签.
+- 标签用 Danbooru 下划线形式;角色,作品名格式 `name_(series)`,futanari(有男性生殖器的女性)、furry(有人类特征的动物)不计入人数标签.
 - 官方说明,支持中文,因此可以尝试中文.todo
 todo 注释
 **其他常用特殊标签**(官方 [Tagging](https://docs.novelai.net/en/image/tags) 的 Other Tags,当普通 tag 写进对应分组):
 
 | 标签 | 作用 | 备注 |
 | --- | --- | --- |
-| `location` | 要有"某种场所",但不指定室内外 | 是 `indoors` / `outdoors` 的并集,**三者只选一个** |
+| `location` | 要有"某种场所",但不指定室内外 | 是 `indoors`  `outdoors` 的并集,**三者只选一个** |
 | `depthness` | 阴影更有纵深 | V5 only |
 |`Text:`|渲染文字,如果是对话,要写`speech_bubble`等标签|必须放在最后,后面跟要渲染的文字|
 
@@ -126,7 +126,7 @@ todo 注释
 
 **风险与压制**
 
-- **招牌/书本/海报/衣柜标签容易生字** → 一律 `-2::text::`.
+- **招牌,书本,海报,衣柜标签容易生字** → 一律 `-2::text::`.
 - **多光源混色会脏肤色** → 只留一个主光方向 + 一个补光,不要三色齐上.
 
 #### 4.3.2 设计化背景
@@ -137,7 +137,7 @@ todo 注释
 | 材质层：决定印刷或笔触效果 | `halftone`, `screentones`, `film_grain`, `chromatic_aberration`, `watercolor_(medium)`, `colored_pencil_(medium)`, `pastel_(medium)`, `ink_(medium)` |
 | 色彩层：决定色域与强调色 | `monochrome`, `greyscale`, `limited_palette`, `spot_color`, `pastel_colors`, `blue_background`, `red_background`, `yellow_background` |
 
-- **1 构成＋1 图形＋1 色彩**，需要印刷感再加 1 个材质词。例：夜兰礼服用 `negative_space, concentric_circles, halftone, limited_palette`。材质词可能连人物一起生效。
+- **1 构成＋1 图形＋1 色彩**,需要印刷感再加 1 个材质词.例：夜兰礼服用 `negative_space, concentric_circles, halftone, limited_palette`.材质词可能连人物一起生效.
 ---
 
 ## 5. 负面提示词
@@ -152,7 +152,7 @@ todo 注释
 | --- | --- | --- |
 | 负权重词与正面目标**共享父 tag** | 危险 | 不写该负权重;目标物用**正向加权** `2::purple_thighhighs::` 顶上去 |
 | 确实要清空**整个品类** | 允许 | 写父品类负权重(`-2::thighhighs::`),并接受同类目标一并消失 |
-| 负权重词与正面目标**不共享父 tag** | 安全 | 可正常写(如目标无手套时 `-2::white_gloves::`、无袖子时 `-2::wide_sleeves::`) |
+| 负权重词与正面目标**不共享父 tag** | 安全 | 可正常写(如目标无手套时 `-2::white_gloves::`,无袖子时 `-2::wide_sleeves::`) |
 
 **推论**
 
@@ -173,7 +173,7 @@ todo 注释
 5. 确认后生成 **1 张**,`count: 1`.
 6. 出图后给出文件绝对路径 + 内嵌预览,附一句可复用的调整建议.
 
-禁止行为:跳过第 3、4 步直接生成;一次堆 4 张让用户挑.
+禁止行为:跳过第3 4步直接生成;一次堆4张让用户挑.
 
 ---
 
