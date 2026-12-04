@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { Button, IconText } from "../../components/ui";
 import { Icon } from "../../components/icons";
-import { normalizeAppLanguage } from "../../shared/i18n";
+import { PromptTextarea } from "../prompt-editor/PromptTextarea";
+import { PresetCharacterPrompts } from "../presets/PresetCharacterPrompts";
+import { getGeneratePanelText, normalizeAppLanguage } from "../../shared/i18n";
 import { inspectImageMetadata, parseImageMeta, type ImageMetadataReport } from "./png-meta";
 import {
   loadMetadataSnapshot,
@@ -497,6 +499,7 @@ export default function MetadataInspector() {
   const activeTab = useAppStore((state) => state.activeTab);
   const setToast = useAppStore((state) => state.setToast);
   const text = TEXT[language];
+  const promptLabels = getGeneratePanelText(language).prompt;
   const [report, setReport] = useState<ImageMetadataReport | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [fileName, setFileName] = useState("");
@@ -649,13 +652,24 @@ export default function MetadataInspector() {
             </section>
           )}
 
+          {report.kind === "novelai" && <>
+            {(["stylePrompt", "positivePrompt", "negativePrompt"] as const).filter(key => report.imported[key]?.trim()).map(key => (
+              <section key={key} className="positive-preset-prompt-preview">
+                <strong>{promptLabels[key]}</strong>
+                <PromptTextarea autocomplete={false} readOnly value={report.imported[key] ?? ""} placeholder={promptLabels[key]} />
+              </section>
+            ))}
+            {report.characterCaptions.length > 0 && <PresetCharacterPrompts hideEmpty language={language}
+              value={report.characterCaptions.map((caption, index) => ({ ...caption, id: String(index) }))} />}
+          </>}
+
           <section className="metadata-raw">
             <h3 className="metadata-raw-heading">{text.raw}</h3>
             <div className="metadata-raw-actions">
               <Button onClick={() => void copyRaw()} variant="secondary">{text.copyRaw}</Button>
             </div>
             <PromptEditor
-              value={report.rawText || text.noParams}
+              value={(report.displayText ?? report.rawText) || text.noParams}
               placeholder={text.raw}
               readOnly
             />
