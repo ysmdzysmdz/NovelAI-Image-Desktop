@@ -43,10 +43,10 @@ lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifac
 
 `negativePrompt` 增量示例:
 
-- 防服饰错误:`modern_clothes, school_uniform, kimono`
+- 防服饰错误:`modern_clothes school_uniform kimono`
 - 防镜头相反:`from_below`(当要求俯视时)
-- 防解剖崩坏:`bad_hands, extra_fingers, deformed`
-- 不要加能显著改变画面风格的词,例如`photo`, `3d`, `realistic`等等,除非用户明确要求
+- 防解剖崩坏:`bad_hands extra_fingers deformed`
+- 不要加能显著改变画面风格的词,例如`photo` `3d` `realistic`等等,除非用户明确要求
 
 正面负权重(`-2::xxx::`)在 full 下同样可用,和 `negativePrompt` 二选一即可.
 
@@ -81,7 +81,7 @@ Opus 档、1216×832、28 步:**0 Anlas**
     "ucPreset": 1,
     "qualityPreset": "none",
     "seedMode": "random",
-    "positivePrompt": "ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed\n1girl, solo, ...\n<头发/面部>\n<身体特征>\n<服饰>\n<姿势>\n<背景>\n<镜头>\n<自然语言>",
+    "positivePrompt": "ultra complexity, high complexity, best quality, amazing quality, masterpiece, top aesthetic, highres, absurdres, highly detailed\n1girl, solo, ...\n<头发,面部>\n<身体特征>\n<服饰>\n<姿势>\n<背景>\n<镜头,构图>\n<自然语言>",
     "negativePrompt": "<仅增量负面>",
     "stylePrompt": "artist:xxx, artist:yyy, year 2025, year 2026"
   },
@@ -94,7 +94,7 @@ Opus 档、1216×832、28 步:**0 Anlas**
 
 ## 6. 换成其他非 medium 模型时
 
-`nai-diffusion-5-curated` / `4-5-full` / `4-5-curated` / `4-full` / `4-curated` / `3` 的参数结构与本文件相同(无强制归一化),但:
+`nai-diffusion-5-curated`  `4-5-full`  `4-5-curated`  `4-full`  `4-curated`  `3` 的参数结构与本文件相同(无强制归一化),但:
 
 - 内置负面列表**随模型不同**,换之前先确认 `ucPreset` 对应的实际文本
 - V5 curated 是 V5 full 的另一种裁剪,审核与风格偏好不同,提示词结构可沿用

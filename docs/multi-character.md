@@ -11,8 +11,8 @@
 
 | 部分 | 作用 | MCP 字段 |
 | --- | --- | --- |
-| **base prompt** | 场景、风格、人数 | `parameters.positivePrompt` |
-| **角色 prompt** | 单个角色的外观/服装/动作/镜头/构图 | `charCaptions[i].prompt` |
+| **base prompt** | 场景 风格 人数 | `parameters.positivePrompt` |
+| **角色 prompt** | 单个角色的外观 服装 动作 镜头 构图 | `charCaptions[i].prompt` |
 
 **核心规则(最容易错的)**:
 
@@ -27,11 +27,11 @@ base:      2girls, side_by_side, indoors, stage, stage_lights,
 角色 1:    girl, long_hair, purple_hair, purple_eyes, white_blouse,full_body
 角色 2:    girl, very_long_hair, black_hair, red_eyes, turtleneck,cowboy_shot
 ```
->实测base prompt中的动作并不会对全部角色生效,甚至会不会生效也很混乱=>直接在角色 prompt中写角色的外观/服装/动作,自然语言描述也是一样,并且用source# target# mutual#标注清楚(见4).
+>实测base prompt中的动作并不会对全部角色生效,甚至会不会生效也很混乱=>直接在角色 prompt中写角色的外观 服装 动作,自然语言描述也是一样,并且用source# target# mutual#标注清楚(见4).
 
->实测在每个角色 prompt中写from below(镜头),full_body/side_view(构图)比在base prompt写要稳定=>直接在角色 prompt中写角色的镜头/构图.
+>实测在每个角色 prompt中写from below(镜头),full_body/side_view(构图)比在base prompt写要稳定=>直接在角色 prompt中写角色的镜头 构图.
 
->负面提示词也一样,凡是角色的外观/服装/动作/镜头/构图等,只写在角色 prompt中.
+>负面提示词也一样,凡是角色的外观 服装 动作 镜头 构图等,只写在角色 prompt中.
 
 >多角色提示词组装时,依然要按照 组间换行,组内逗号 的规则
 
@@ -57,7 +57,7 @@ base:      2girls, side_by_side, indoors, stage, stage_lights,
 
 - `x`:0 = 最左,1 = 最右;`y`:0 = 最上,1 = 最下. 表示该角色区域的**中心点**.
 - 官方说明模型会"closely follow"设定的位置.
-- **V4 / V4.5 的坐标受 5×5 网格限制**,V5 更细.
+- **V4 V4.5 的坐标受 5×5 网格限制**,V5 更细.
 - 坐标要**和数组顺序不冲突**,并**用自然语言再强化一次**(官方 Tip).
 
 > 坐标也能用来定位物体,但需要更仔细的提示词.
@@ -70,7 +70,7 @@ base:      2girls, side_by_side, indoors, stage, stage_lights,
 
 **⚠️ V5-medium 下不支持自定义负面(全局和角色级)**,所以采用下面的做法 :
 
-1. **特征写具体**:发色/瞳色/发型/服装都明确写,别用模糊词.
+1. **特征写具体**:发色 瞳色 发型 服装都明确写,别用模糊词.
 2. **在该角色的 prompt 里用负权重**(权重语法对任意 prompt 字段生效):
    ```
    girl, long_hair, purple_hair, -2::blonde_hair::, -2::blue_eyes::
@@ -80,7 +80,7 @@ base:      2girls, side_by_side, indoors, stage, stage_lights,
 
 ## 4. 动作与互动
 
-多角色互动时,用前缀标注主动/被动方:
+多角色互动时,用前缀标注主动方 被动方:
 
 | 前缀 | 用于 | 例 |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ base:      2girls, side_by_side, indoors, stage, stage_lights,
 - 例:A 搂 B → A 写 `source#hug`,B 写 `target#hug`;互相搂 → 两边都写 `mutual#hug`.
 - 只写在角色 prompt中,不要写到base prompt中.
 - 官方明确说这个语法**不一定可靠**,要配合自然语言补一句(如 `She is hugging the other girl.`).
-- 引用的官方示例里还用了 `target#pointing` / `source#pointing at another` 这类写法,交互动作都可以套.
+- 引用的官方示例里还用了 `target#pointing`  `source#pointing at another` 这类写法,交互动作都可以套.
 
 ---
 
