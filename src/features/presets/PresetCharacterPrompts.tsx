@@ -18,11 +18,13 @@ export function PresetCharacterPrompts({
   onChange,
   language,
   disabled = false,
+  hideEmpty = false,
 }: {
   value: CharCaption[];
   onChange?: (value: CharCaption[]) => void;
   language: AppLanguage;
   disabled?: boolean;
+  hideEmpty?: boolean;
 }) {
   const editable = Boolean(onChange);
   const t = (key: string) => desktopUiText(language, key);
@@ -38,15 +40,19 @@ export function PresetCharacterPrompts({
     onChange?.(next);
   };
 
+  const visibleCharacters = value.map((caption, index) => ({ caption, index }))
+    .filter(({ caption }) => !hideEmpty || caption.prompt.trim() || caption.negativePrompt?.trim());
+  if (hideEmpty && !visibleCharacters.length) return null;
+
   return <section className="positive-preset-characters" aria-label={t("prompt.sectionCharacters")}>
     <header className="positive-preset-characters-heading">
-      <strong>{t("prompt.sectionCharacters")} <small>{value.length}</small></strong>
+      <strong>{t("prompt.sectionCharacters")} <small>{visibleCharacters.length}</small></strong>
       {editable && <Button type="button" disabled={disabled || value.length >= MAX_NAI_CHARACTER_PROMPTS}
         onClick={() => onChange?.([...value, { id: crypto.randomUUID(), prompt: "", negativePrompt: "", useCoords: false, x: 0.5, y: 0.5 }])}>
         <Icon name="plus" />{t("character.add")}
       </Button>}
     </header>
-    {value.map((caption, index) => {
+    {visibleCharacters.map(({ caption, index }) => {
       const label = desktopUiFormat(language, "character.label", { index: index + 1 });
       return <article className="positive-preset-character" key={caption.id}>
         <header className="positive-preset-character-heading">
@@ -61,16 +67,16 @@ export function PresetCharacterPrompts({
               onClick={() => onChange?.(value.filter(item => item.id !== caption.id))}><Icon name="trash" />{t("character.delete")}</Button>
           </div>}
         </header>
-        <div className={editable ? "positive-preset-prompt-field" : "positive-preset-prompt-preview"}>
+        {(!hideEmpty || caption.prompt?.trim()) && <div className={editable ? "positive-preset-prompt-field" : "positive-preset-prompt-preview"}>
           <strong>{labels.positive}</strong>
           <PromptTextarea autocomplete={false} value={caption.prompt} placeholder={`${label} ${labels.positive}`}
             readOnly={!editable || disabled} onChange={prompt => update(caption.id, { prompt })} />
-        </div>
-        <div className={editable ? "positive-preset-prompt-field" : "positive-preset-prompt-preview"}>
+        </div>}
+        {(!hideEmpty || caption.negativePrompt?.trim()) && <div className={editable ? "positive-preset-prompt-field" : "positive-preset-prompt-preview"}>
           <strong>{labels.negative}</strong>
           <PromptTextarea autocomplete={false} value={caption.negativePrompt ?? ""} placeholder={`${label} ${labels.negative}`}
             readOnly={!editable || disabled} onChange={negativePrompt => update(caption.id, { negativePrompt })} />
-        </div>
+        </div>}
         {editable ? <>
           <label className="positive-preset-character-position-toggle">
             <input type="checkbox" checked={caption.useCoords} disabled={disabled}

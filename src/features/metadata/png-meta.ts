@@ -41,6 +41,7 @@ export interface ImageMetadataReport {
   entries: ImageMetadataEntry[];
   rawMetadata: Record<string, string>;
   rawText: string;
+  displayText?: string;
   warnings: string[];
 }
 
@@ -833,15 +834,16 @@ function stringifyValue(value: unknown): string {
   return String(value);
 }
 
-function rawTextFor(meta: Record<string, string>) {
+function rawTextFor(meta: Record<string, string>, omitDesktopPrompts = false) {
   const { [DESKTOP_PNG_PROMPTS_KEY]: desktopPrompts, ...remaining } = meta;
   const entries = Object.entries(remaining);
-  if (desktopPrompts !== undefined) entries.unshift([DESKTOP_PNG_PROMPTS_KEY, desktopPrompts]);
+  if (!omitDesktopPrompts && desktopPrompts !== undefined) entries.unshift([DESKTOP_PNG_PROMPTS_KEY, desktopPrompts]);
   return entries
     .map(([key, value]) => {
       if (key === DESKTOP_PNG_PROMPTS_KEY || key.toLowerCase() === "comment") {
         try {
-          return key + "\n" + JSON.stringify(JSON.parse(value), null, 4);
+          const parsed = JSON.parse(value);
+          return key + "\n" + JSON.stringify(parsed, null, 4);
         } catch {
           // Leave unparseable metadata in its original form.
         }
@@ -905,6 +907,7 @@ export function inspectImageMetadata(meta: Record<string, string>): ImageMetadat
       entries: comfy.entries,
       rawMetadata: meta,
       rawText: rawTextFor(meta),
+      displayText: meta[DESKTOP_PNG_PROMPTS_KEY] !== undefined ? rawTextFor(meta, true) : undefined,
       warnings: comfy.warnings,
     };
   }
@@ -956,6 +959,7 @@ export function inspectImageMetadata(meta: Record<string, string>): ImageMetadat
       entries,
       rawMetadata: meta,
       rawText: rawTextFor(meta),
+      displayText: meta[DESKTOP_PNG_PROMPTS_KEY] !== undefined ? rawTextFor(meta, true) : undefined,
       warnings,
     };
   }
@@ -968,6 +972,7 @@ export function inspectImageMetadata(meta: Record<string, string>): ImageMetadat
     entries: Object.entries(meta).map(([key, value]) => ({ key, value, group: "raw" })),
     rawMetadata: meta,
     rawText: rawTextFor(meta),
+    displayText: meta[DESKTOP_PNG_PROMPTS_KEY] !== undefined ? rawTextFor(meta, true) : undefined,
     warnings: Object.keys(meta).length
       ? ["Embedded metadata was found, but its generator format is not recognized."]
       : ["No supported embedded generation metadata was found."],

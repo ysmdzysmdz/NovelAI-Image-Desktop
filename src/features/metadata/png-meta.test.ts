@@ -313,6 +313,16 @@ describe("NovelAI preset separation", () => {
       positivePrompt: "artist:a\nforest", stylePrompt: "", preservePromptText: true, qualityPreset: "standard", seed: 12,
     });
   });
+  it("extracts desktop prompts while hiding their metadata block from the raw display", () => {
+    const desktop = { version: 1, stylePrompt: "a", positivePrompt: "b\nc", negativePrompt: "d",
+      characterCaptions: [{ prompt: "girl\nstanding", negativePrompt: "hat" }] };
+    const meta = { [DESKTOP_PNG_PROMPTS_KEY]: JSON.stringify(desktop) };
+    const report = inspectImageMetadata(meta);
+    expect(report.displayText).toBe("");
+    expect(report.imported).toMatchObject({ stylePrompt: "a", positivePrompt: "b\nc", negativePrompt: "d" });
+    expect(report.characterCaptions[0]).toMatchObject(desktop.characterCaptions[0]);
+    expect(inspectImageMetadata({ ...meta, Title: "Example" }).displayText).toBe("Title\nExample");
+  });
   it("shows the desktop prompt JSON first with the same indentation as Comment", () => {
     const desktop = { version: 1, stylePrompt: "artist:a", positivePrompt: "{forest|city}", characterCaptions: [{ prompt: "1girl" }] };
     const comment = { prompt: "forest", seed: 12 };

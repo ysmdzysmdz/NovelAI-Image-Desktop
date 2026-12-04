@@ -12425,6 +12425,10 @@ body:has(> .modal-backdrop) .workbench-settings-popover:popover-open {
   border-radius: var(--radius-md);
   background: var(--bg-panel);
 }
+.metadata-inspector :is(.positive-preset-prompt-preview, .positive-preset-character) {
+  background-color: #fff;
+  color: #222;
+}
 .positive-preset-prompt-preview strong { font-size: 12px; }
 .positive-preset-prompt-preview p {
   max-height: 132px;
@@ -13770,15 +13774,15 @@ html.custom-textarea-size textarea, html.custom-textarea-size .prompt-cm {
 .prompt-cm .cm-scroller { overflow: auto; font: inherit; line-height: 1.55; }
 .prompt-cm .cm-content { padding: 10px 0; min-height: 100%; caret-color: var(--text-primary); }
 .prompt-cm .cm-line { padding: 0 12px; }
-.metadata-raw .prompt-box.prompt-cm {
+:is(.metadata-raw, .metadata-inspector .positive-preset-prompt-preview) .prompt-box.prompt-cm {
   height: auto;
   min-height: 0;
   max-height: none;
   overflow: visible;
   resize: none;
 }
-.metadata-raw .prompt-cm .cm-editor { height: auto; }
-.metadata-raw .prompt-cm .cm-scroller { overflow: visible; }
+:is(.metadata-raw, .metadata-inspector .positive-preset-prompt-preview) .prompt-cm .cm-editor { height: auto; }
+:is(.metadata-raw, .metadata-inspector .positive-preset-prompt-preview) .prompt-cm .cm-scroller { overflow: visible; }
 .prompt-cm .cm-scroller, .prompt-cm .cm-content, .prompt-cm .cm-content * { cursor: text; }
 .prompt-cm .cm-prompt-line-text {
   font: inherit;
