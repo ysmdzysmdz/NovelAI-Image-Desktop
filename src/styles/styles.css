@@ -14299,26 +14299,6 @@ html.custom-font .prompt-cm { font-family: var(--app-font-family, inherit); }
   box-shadow: inset 3px 0 #366e90;
 }
 
-/* Keep transport evidence visible after the transient generation slot closes. */
-.generation-delivery-notice {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  right: 16px;
-  z-index: var(--z-raised);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-color, #b7b4a8);
-  border-radius: var(--radius-card);
-  background: var(--bg-panel, #f5f3eb);
-  color: var(--text-primary, #292b26);
-  box-shadow: 0 4px 16px #0001;
-  pointer-events: none;
-}
-.generation-delivery-notice span { font-size: 12px; line-height: 1.5; }
-
 .generation-log-backdrop { z-index: var(--z-overlay-top); padding: 24px; -webkit-app-region: no-drag; }
 .generation-log-dialog {
   width: min(1440px, 96vw);

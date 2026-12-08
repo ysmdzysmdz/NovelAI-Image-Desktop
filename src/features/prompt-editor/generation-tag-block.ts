@@ -99,5 +99,5 @@ export function findMissingCharacterPairs(characters: readonly { prompt: string;
     }
   }
   return [...pairs.values()].flatMap(({ target, source }) =>
-    target.length > source.length ? target.slice(source.length) : source.slice(target.length));
+    target.length && source.length ? [] : [...target, ...source]);
 }

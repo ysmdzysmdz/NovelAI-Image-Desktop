@@ -114,7 +114,7 @@ describe("text-to-image completion logging", () => {
     }));
     const result = await generateImage({ ...params, model: "nai-diffusion-5-full", positivePrompt: "target#look" }, { vibeImages: [], charCaptions });
     if (blocked) {
-      expect(result.message.split("\n")).toEqual(["缺失对应角色3的source#hug", "缺失对应角色3的source#wave", "缺失对应角色3的target#look"]);
+      expect(result.message.split("\n")).toEqual(["缺失对应角色3的source#wave", "缺失对应角色3的target#look"]);
       expect(result.failureKind).toBe("blocked_tags");
       expect(mocks.post).not.toHaveBeenCalled();
     } else {

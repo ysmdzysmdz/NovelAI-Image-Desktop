@@ -1,5 +1,13 @@
 import { expect, it } from "vitest";
-import { DEFAULT_GENERATION_TAG_BLOCK, findBlockedGenerationTags, normalizeGenerationTagBlock } from "./generation-tag-block";
+import { DEFAULT_GENERATION_TAG_BLOCK, findBlockedGenerationTags, findMissingCharacterPairs, normalizeGenerationTagBlock } from "./generation-tag-block";
+
+it.each([
+  ["source#hug", "target#hug", "target#hug"],
+  ["source#hug", "source#hug", "target#hug"],
+  ["mutual#hug", "mutual#hug"],
+])("allows multi-character interactions (%s, %s)", (...prompts) => {
+  expect(findMissingCharacterPairs(prompts.map((prompt, index) => ({ prompt, index })))).toEqual([]);
+});
 
 it.each(["text:", "TEXT:", "TeXt:"])("ignores the rest of each prompt after %s", (marker) => {
   const prompts = [`pose, ${marker} hello, wall\nlight`, "context: detail, uniform"];

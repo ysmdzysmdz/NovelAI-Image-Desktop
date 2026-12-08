@@ -337,7 +337,8 @@ function generationResultError(settings: AppSettings | null, result: GenerateRes
   const detail = compactStoreError(settings, result.message);
   if (!result.deliveryFailure) return detail;
   const key = result.deliveryFailure === "not_sent" ? "canvas.notSentTitle" : "canvas.unknownTitle";
-  return `${storeText(settings, key)}：${detail}`;
+  const hint = result.deliveryFailure === "not_sent" ? "canvas.notSentHint" : "canvas.unknownHint";
+  return `${storeText(settings, key)}：${storeText(settings, hint)} ${detail}`;
 }
 
 export type GenerationPhase = "idle" | "preparing" | "requesting" | "streaming" | "saving";
