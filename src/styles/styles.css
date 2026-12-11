@@ -1191,7 +1191,6 @@ button { user-select: none; }
   overflow: hidden;
   border-radius: var(--radius-md);
   box-shadow: none;
-  will-change: transform;
 }
 .zoom-frame.is-comparing { contain: layout paint style; }
 .zoom-image {
