@@ -90,7 +90,7 @@ export const MCP_TOOLS = [
     }), annotations: readOnly
   },
   {
-    name: "enqueue_generation", description: "向桌面共享队列提交 1-20 张文生图任务,立即返回任务 ID,报价在后台进行.requestId 必填,用于去重.超时或重连后请使用相同的 requestId 和参数.失败后不得自动换用新 ID 重新提交.maxAnlas 只限制提交前的报价,实际扣费可能不同.付费生图请求仅发送一次.", inputSchema: object({
+    name: "enqueue_generation", description: "向桌面共享队列提交 1-20 张文生图任务,立即返回任务 ID,报价在后台进行.requestId 必填,用于去重.提交结果未知时,用原 requestId 和原参数重试.get_job 确认整批失败后,要重新生成整批就用新 requestId.任一图片状态变为 failed,即可用 retry_job_image 按原 jobId 和序号补图,每次补图使用新的 requestId.maxAnlas 只限制提交前的报价,实际扣费可能不同.付费生图请求仅发送一次.", inputSchema: object({
       requestId: identifier, parameters: MCP_PARAMETER_SCHEMA, charCaptions: characterCaptions, preciseReferences, count: integer(1,
         20), maxAnlas: number(0,
           100_000)
@@ -100,8 +100,13 @@ export const MCP_TOOLS = [
       ]), annotations: write
   },
   {
+    name: "retry_job_image", description: "指定图片状态为 failed 时即可提交补图,包括原批次仍在运行时.补图单独报价,排到队尾,结果写回原位置.可用 parameters 修正该位置的正面,负面或风格提示词,用 charCaptions 替换该位置的角色提示词.省略时沿用该位置上次的设置.使用新的 requestId,超时重连时沿用此次补图的 ID 和参数.",
+    inputSchema: object({ parameters: object({ positivePrompt: text(), negativePrompt: text(), stylePrompt: text() }), charCaptions: { ...characterCaptions, description: "只替换该位置的角色列表;传 [] 清空." }, jobId: identifier, position: { ...integer(1, 20), description: "get_job 返回的图片序号,从 1 开始." }, requestId: identifier }, ["jobId", "position", "requestId"]),
+    annotations: write,
+  },
+  {
     name: "get_job",
-    description: "查询生图任务的状态/报价/成功/失败/取消的图片数量,以及已生成图片的 ID(outputIds).省略 timeoutMs 或设为 0 时立即返回当前状态.指定等待时间后,整批任务进入最终状态(completed/partial/failed 或 cancelled)时立即返回最终结果.等待超时则返回当前进度,后台任务继续运行,可用同一个 jobId 再次查询或等待.任务记录保留到桌面应用关闭或窗口重新加载.",
+    description: "查询生图任务的状态/报价/成功/失败/取消的图片数量,以及按原顺序排列的图片状态(slots)和成功图片 ID(outputIds).省略 timeoutMs 或设为 0 时立即返回当前状态.指定等待时间后,整批任务进入最终状态(completed/partial/failed 或 cancelled)时立即返回最终结果.等待超时则返回当前进度,后台任务继续运行,可用同一个 jobId 再次查询或等待.任务记录保留到桌面应用关闭或窗口重新加载.",
     inputSchema: object({
       jobId: { ...identifier, description: "enqueue_generation 返回的生图任务 ID." },
       timeoutMs: { ...integer(0, 25_000), description: "本次最多等待的毫秒数,取值 0-25000.省略或设为 0 时立即查询." },
@@ -196,6 +201,7 @@ export interface McpJob {
   failed: number;
   cancelled: number;
   outputIds: string[];
+  slots: { position: number; seed: number; prompts?: Partial<Pick<GenerateParams, "positivePrompt" | "negativePrompt" | "stylePrompt">>; charCaptions?: CharCaptionItem[]; status: "quoting" | "queued" | "running" | "completed" | "failed" | "cancelled"; outputIds: string[] }[];
   params: GenerateParams;
   charCaptions: CharCaptionItem[];
   quotedAnlas?: number;

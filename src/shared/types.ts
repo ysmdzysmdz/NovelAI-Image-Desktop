@@ -397,7 +397,13 @@ export interface CharCaption extends CharCaptionItem {
 }
 
 /** Extras passed alongside GenerateParams to the main process */
+export interface HistoryBatchPosition {
+  jobId: string;
+  position: number;
+}
+
 export interface GenerateExtras {
+  historyBatch?: HistoryBatchPosition;
   vibeImages: VibeTransferItem[];
   charCaptions: CharCaptionItem[];
   preciseReferences?: PreciseReferenceItem[];
@@ -686,6 +692,7 @@ export interface AnlasQuoteResult {
 }
 
 export interface HistoryItem {
+  historyBatch?: HistoryBatchPosition;
   id: string;
   filePath: string;
   fileUrl: string;

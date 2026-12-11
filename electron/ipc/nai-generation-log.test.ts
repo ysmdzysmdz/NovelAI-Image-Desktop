@@ -16,6 +16,8 @@ vi.mock("./logger", () => ({ logInfo: vi.fn(), logError: vi.fn(), appendLog: vi.
 vi.mock("./proxy", () => ({ proxyConfig: () => ({}) }));
 vi.mock("axios", () => ({ default: { get: mocks.get, post: mocks.post, isCancel: (error: any) => error?.code === "ERR_CANCELED" } }));
 import { clearWorkbenchImage, extractEmbeddedGenerationMetadata, generateImage, generateI2I, inpaintImage, loadImageFromPath } from "./nai";
+import { scanOutputImages } from "./output-images";
+import { sortHistoryImages } from "../../src/shared/images/image-order";
 
 describe("text-to-image completion logging", () => {
   let directory: string;
@@ -32,6 +34,32 @@ describe("text-to-image completion logging", () => {
     await fs.rm(directory, { recursive: true, force: true });
   });
   const params = { ...DEFAULT_PARAMS, positivePrompt: "1girl", stylePrompt: "artist:test\n金羽", seedMode: "fixed" as const, seed: 12345 };
+
+  it("keeps a repaired middle image in place in the live strip and after a disk scan", async () => {
+    const zip = new JSZip();
+    zip.file("image.png", PNG.sync.write(new PNG({ width: 1, height: 1 })));
+    mocks.post.mockResolvedValue({ data: await zip.generateAsync({ type: "nodebuffer" }) });
+    const save = async (seed: number, position?: number) => {
+      const historyBatch = position ? { jobId: "batch", position } : undefined;
+      const response = await generateImage({ ...params, seed }, { historyBatch }, { deferAccountRefresh: true });
+      expect(response.ok).toBe(true);
+      expect(response.items[0].historyBatch).toEqual(historyBatch);
+      return response.items[0];
+    };
+    const first = await save(10, 1);
+    mocks.post.mockRejectedValueOnce({ response: { status: 400, data: { message: "failed" } } });
+    expect((await generateImage({ ...params, seed: 99 }, { historyBatch: { jobId: "batch", position: 2 } })).items).toEqual([]);
+    const third = await save(20, 3);
+    const other = await save(50);
+    const initial = sortHistoryImages([first, third, other]);
+    expect([...initial].reverse()).toEqual([other, first, third]);
+    const repair = await save(99, 2);
+    const live = sortHistoryImages([...initial, repair]);
+    const expected = [other.id, first.id, repair.id, third.id];
+    expect([...live].reverse().map(item => item.id)).toEqual(expected);
+    const reloaded = await scanOutputImages(directory, JSON.parse(JSON.stringify(live)));
+    expect(reloaded.reverse().map(item => item.id)).toEqual(expected);
+  });
 
   it.each(["fixed", "random"] as const)("logs the actual %s seed, style and the saved file path exactly once", async (seedMode) => {
     const zip = new JSZip();

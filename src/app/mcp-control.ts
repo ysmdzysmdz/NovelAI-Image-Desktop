@@ -18,10 +18,16 @@ function canonical(value: unknown): string {
 export function createMcpController() {
   const jobs = new Map<string, McpJob>();
   const requests = new Map<string, { fingerprint: string; jobId: string }>();
-  const images = new Map<string, { jobId: string; settled: boolean }>();
+  const images = new Map<string, { jobId: string; position: number; settled: boolean }>();
+  const snapshots = new Map<string, { extras: ReturnType<typeof buildExtras>; referenceArgs: Record<string, unknown> }>();
   const jobWaiters = new Map<(error?: Error) => void, McpJob>();
   let disposed = false;
   const touch = (job: McpJob) => {
+    job.completed = job.slots.filter(slot => slot.status === "completed").length;
+    job.failed = job.slots.filter(slot => slot.status === "failed").length;
+    job.cancelled = job.slots.filter(slot => slot.status === "cancelled").length;
+    job.outputIds = job.slots.flatMap(slot => slot.outputIds);
+    if (terminal(job) && !job.failed) snapshots.delete(job.id);
     job.updatedAt = new Date().toISOString();
     if (terminal(job)) {
       for (const [finish, waitingJob] of jobWaiters) {
@@ -36,11 +42,13 @@ export function createMcpController() {
     return job;
   };
   const settleStatus = (job: McpJob) => {
-    if (job.completed + job.failed + job.cancelled === job.count) {
-      job.status = job.completed === job.count ? "completed" : job.cancelled === job.count ? "cancelled" : job.failed === job.count ? "failed" : "partial";
+    if (job.slots.every(slot => ["completed", "failed", "cancelled"].includes(slot.status))) {
+      const status = job.slots[0].status;
+      job.status = job.slots.every(slot => slot.status === status) ? status : "partial";
     } else {
-      const currentId = useAppStore.getState().activeQueueJobId;
-      job.status = currentId && images.get(currentId)?.jobId === job.id ? "running" : "queued";
+      if (job.slots.some(slot => slot.status === "running")) job.status = "running";
+      else if (job.slots.some(slot => slot.status === "queued")) job.status = "queued";
+      else job.status = "quoting";
     }
     touch(job);
   };
@@ -48,20 +56,22 @@ export function createMcpController() {
     const image = images.get(event.id);
     if (!image || image.settled) return;
     const job = getJob(image.jobId);
+    const slot = job.slots[image.position - 1];
     if (event.type === "started") {
+      slot.status = "running";
       job.status = "running";
       touch(job);
       return;
     }
     image.settled = true;
     if (event.type === "cancelled") {
-      job.cancelled++;
+      slot.status = "cancelled";
       job.message = event.reason;
     } else if (event.result.ok && event.result.items.length) {
-      job.completed++;
-      job.outputIds.push(...event.result.items.map(item => item.id));
+      slot.status = "completed";
+      slot.outputIds.push(...event.result.items.map(item => item.id));
     } else {
-      job.failed++;
+      slot.status = "failed";
       job.message = event.result.message;
     }
     settleStatus(job);
@@ -84,38 +94,44 @@ export function createMcpController() {
     extras.preciseReferences = references;
   }
 
-  async function prepareJob(job: McpJob, extras: ReturnType<typeof buildExtras>, queueVersion: number, args: Record<string, unknown>) {
+  async function prepareJob(job: McpJob, slots: McpJob["slots"], queueVersion: number) {
+    const snapshot = snapshots.get(job.id)!;
+    const params = { ...job.params, ...slots[0].prompts };
     try {
-      await loadReferences(extras, args);
-      const quote = await window.naiDesktop.quoteAnlas({ feature: "generate", params: job.params, extras, batchCount: job.count, refreshAccount: true });
-      if (disposed || job.status === "cancelled") return;
+      await loadReferences(snapshot.extras, snapshot.referenceArgs);
+      const extras = { ...snapshot.extras, charCaptions: slots[0].charCaptions ?? snapshot.extras.charCaptions };
+      snapshot.referenceArgs = {};
+      const quote = await window.naiDesktop.quoteAnlas({ feature: "generate", params, extras, batchCount: slots.length, refreshAccount: true });
+      if (disposed || slots.some(slot => slot.status !== "quoting")) return;
       if (useAppStore.getState().queueVersion !== queueVersion) {
-        job.status = "cancelled";
-        job.cancelled = job.count;
+        for (const slot of slots) slot.status = "cancelled";
         job.message = "Desktop queue cancelled or cleared while this job was being quoted.";
-        touch(job);
+        settleStatus(job);
         return;
       }
       if (!quote.ok || typeof quote.amount !== "number" || !Number.isFinite(quote.amount)) throw new Error(quote.message || "Generation quote is unavailable; no images were sent.");
-      job.quotedAnlas = quote.amount;
-      job.quoteSource = quote.source;
+      if (slots === job.slots) {
+        job.quotedAnlas = quote.amount;
+        job.quoteSource = quote.source;
+      }
       if (job.maxAnlas !== undefined && quote.amount > job.maxAnlas) throw new Error(`Quoted ${quote.amount} Anlas exceeds maxAnlas ${job.maxAnlas}; no images were sent.`);
       if (quote.insufficient) throw new Error("Insufficient Anlas balance for this quote; no images were sent.");
       const state = useAppStore.getState();
       if (state.isGenerating && !state.isGenerateQueueRunning) throw new Error("Another image operation is running. Wait for it to finish before submitting text-to-image jobs.");
-      if (state.generationQueue.length + job.count > 100) throw new Error("The shared queue can accept at most 100 waiting images through MCP.");
+      if (state.generationQueue.length + slots.length > 100) throw new Error("The shared queue can accept at most 100 waiting images through MCP.");
       if (quote.account) useAppStore.setState({ account: quote.account });
-      const queued: QueuedGenerationJob[] = Array.from({ length: job.count }, (_, index) => {
-        const id = `${job.id}:${index}`;
-        images.set(id, { jobId: job.id, settled: false });
+      const queued: QueuedGenerationJob[] = slots.map(slot => {
+        const id = crypto.randomUUID();
+        slot.status = "queued";
+        images.set(id, { jobId: job.id, position: slot.position, settled: false });
         return {
-          id, params: { ...job.params, seed: seedForBatch(job.params.seed, index) }, extras,
-          quotedAnlas: quote.amount! / job.count, quotePending: false, addedAt: Date.now(),
-          label: job.params.positivePrompt.trim().slice(0, 60),
+          id, params: { ...params, seed: slot.seed, seedMode: "fixed" },
+          extras: { ...extras, historyBatch: { jobId: job.id, position: slot.position } },
+          quotedAnlas: quote.amount! / slots.length, quotePending: false, addedAt: Date.now(),
+          label: params.positivePrompt.trim().slice(0, 60),
         };
       });
-      job.status = "queued";
-      touch(job);
+      settleStatus(job);
       useAppStore.setState(current => ({
         generationQueue: [...current.generationQueue, ...queued],
         queueProgress: current.isGenerateQueueRunning && current.queueProgress
@@ -129,11 +145,10 @@ export function createMcpController() {
         });
       }
     } catch (error) {
-      if (disposed || terminal(job)) return;
-      job.status = "failed";
-      job.failed = job.count;
+      if (disposed || slots.some(slot => slot.status !== "quoting")) return;
+      for (const slot of slots) slot.status = "failed";
       job.message = error instanceof Error ? error.message : "Unable to prepare generation.";
-      touch(job);
+      settleStatus(job);
     }
   }
 
@@ -226,13 +241,49 @@ export function createMcpController() {
           completed: 0, failed: 0, cancelled: 0, outputIds: [], params,
           charCaptions: extras.charCaptions.map(caption => ({ ...caption })),
           ...(args.maxAnlas !== undefined ? { maxAnlas: args.maxAnlas as number } : {}),
+          slots: Array.from({ length: Number(args.count ?? 1) }, (_, index) => ({
+            position: index + 1, status: "quoting", outputIds: [],
+            seed: params.seedMode === "random" ? crypto.getRandomValues(new Uint32Array(1))[0] : seedForBatch(params.seed, index),
+          })),
           createdAt: now, updatedAt: now,
         };
         requests.set(requestId, { fingerprint, jobId: job.id });
         jobs.set(job.id, job);
         state.applyParams(params);
         if (args.charCaptions !== undefined) state.setCharCaptions(extras.charCaptions);
-        void prepareJob(job, extras, state.queueVersion, args);
+        snapshots.set(job.id, { extras, referenceArgs: args });
+        void prepareJob(job, job.slots, state.queueVersion);
+        return mcpResult({ job: publicJob(job), reused: false });
+      }
+      case "retry_job_image": {
+        const job = getJob(String(args.jobId));
+        const requestId = String(args.requestId);
+        const fingerprint = canonical({ tool: name, ...args });
+        const previous = requests.get(requestId);
+        if (previous) {
+          if (previous.fingerprint !== fingerprint) throw new Error("requestId was already used with different arguments.");
+          return mcpResult({ job: publicJob(job), reused: true });
+        }
+        const slot = job.slots[Number(args.position) - 1];
+        if (slot?.status !== "failed") throw new Error("Select a failed position in the batch.");
+        const prompts = { ...slot.prompts, ...(args.parameters as typeof slot.prompts) };
+        const params = { ...job.params, ...prompts };
+        const normalize = resolvePromptRequestOptions(params).normalizeTags;
+        if (normalize && args.parameters) {
+          const normalized = normalizeGenerationParamsPrompts(params);
+          for (const key of Object.keys(args.parameters) as (keyof typeof prompts)[]) prompts[key] = normalized[key];
+        }
+        if (!(prompts.positivePrompt ?? job.params.positivePrompt).trim()) throw new Error("A positive prompt is required.");
+        if (args.charCaptions !== undefined) {
+          const captions = extrasFor(state, params, args).charCaptions;
+          slot.charCaptions = normalize ? mapCharacterPrompts(captions, normalizeGenerationTags) : captions;
+        }
+        if (args.parameters) slot.prompts = prompts;
+        requests.set(requestId, { fingerprint, jobId: job.id });
+        slot.status = "quoting";
+        if (!job.slots.some(other => other.status === "failed")) delete job.message;
+        settleStatus(job);
+        void prepareJob(job, [slot], state.queueVersion);
         return mcpResult({ job: publicJob(job), reused: false });
       }
       case "get_job": {
@@ -256,11 +307,9 @@ export function createMcpController() {
         const job = getJob(String(args.jobId));
         let cancelledSharedQueue = false;
         if (!terminal(job)) {
-          if (job.status === "quoting") {
-            job.status = "cancelled";
-            job.cancelled = job.count;
-            touch(job);
-          } else if (state.activeQueueJobId && images.get(state.activeQueueJobId)?.jobId === job.id) {
+          for (const slot of job.slots) if (slot.status === "quoting") slot.status = "cancelled";
+          settleStatus(job);
+          if (state.activeQueueJobId && images.get(state.activeQueueJobId)?.jobId === job.id) {
             cancelledSharedQueue = true;
             await state.cancel();
           } else {

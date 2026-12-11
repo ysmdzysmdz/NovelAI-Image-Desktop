@@ -1,5 +1,5 @@
 import { buildImageFileName, dateStamp } from "../shared/images/output-filename";
-import { compareOutputFilenames } from "../shared/images/image-order";
+import { sortHistoryImages } from "../shared/images/image-order";
 import { prependGeneratedImages, useTemporaryDisplay } from "./temporary-display-store";
 import { mapCharacterPrompts, normalizeGenerationParamsPrompts, normalizeGenerationTags } from "../features/prompt-editor/prompt-normalize";
 import { waitForInpaintExport } from "../features/inpaint/inpaint-export";
@@ -668,7 +668,7 @@ function showCompletedImage(
         : state.comparisonSurface,
       selectedDate: "",
       historyDates: [item.date, ...state.historyDates.filter((date) => date !== item.date)].sort((a, b) => b.localeCompare(a)),
-      history: [...state.history.filter(candidate => candidate.id !== item.id), visibleItem].sort(compareOutputFilenames),
+      history: sortHistoryImages([...state.history.filter(candidate => candidate.id !== item.id), visibleItem]),
     };
   });
   if (canBridge) {

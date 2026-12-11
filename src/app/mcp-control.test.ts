@@ -47,6 +47,79 @@ describe("desktop MCP generation control", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(["original", "fresh"])("accepts a corrected prompt with a %s ID after validation rejects it", async retryId => {
+    await expect(submit({ requestId: "original", parameters: { positivePrompt: " " } })).rejects.toThrow("positive prompt");
+    expect((await controller.call("get_state", {})).structuredContent!.jobs).toEqual([]);
+    const job = await submit({ requestId: retryId, parameters: { positivePrompt: "cat" } });
+    expect((await readJob(job.id, 1000)).status).toBe("completed");
+    expect(api.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["quote", "generation"])("requires a fresh ID to start again after %s failure", async stage => {
+    if (stage === "quote") api.quoteAnlas.mockResolvedValueOnce({ ok: false, message: "quote failed" });
+    else api.generate.mockResolvedValueOnce({ ...result(DEFAULT_PARAMS), ok: false, items: [] });
+    const job = await submit({ requestId: "original" });
+    expect((await readJob(job.id, 1000)).status).toBe("failed");
+    expect(await submit({ requestId: "original" })).toMatchObject({ id: job.id, status: "failed" });
+    const next = await submit({ requestId: "fresh" });
+    expect(next.id).not.toBe(job.id);
+    expect((await readJob(next.id, 1000)).status).toBe("completed");
+    expect(api.generate).toHaveBeenCalledTimes(stage === "quote" ? 1 : 2);
+  });
+
+  it("appends an immediate retry of slot 2 behind the remaining 20-image batch", async () => {
+    const third = deferred<ReturnType<typeof result>>();
+    const positions: number[] = [];
+    api.generate.mockImplementation(async params => {
+      const position = params.seed - 41;
+      positions.push(position);
+      if (positions.length === 2) return { ...result(params), ok: false, items: [] };
+      if (position === 3) return third.promise;
+      return result(params, positions.length === 21 ? "repair" : String(position));
+    });
+    const job = await submit({ requestId: "batch-20", count: 20 });
+    await vi.waitFor(() => expect(positions).toEqual([1, 2, 3]));
+    const retry = { jobId: job.id, position: 2, requestId: "retry-2" };
+    expect((await readJob(job.id)).slots[1].status).toBe("failed");
+    await controller.call("retry_job_image", retry);
+    await vi.waitFor(async () => {
+      const running = await readJob(job.id);
+      expect(running.status).toBe("running");
+      expect(running.slots[1].status).toBe("queued");
+      expect(running.slots[2].status).toBe("running");
+    });
+    expect((await controller.call("retry_job_image", retry)).structuredContent!.reused).toBe(true);
+    await expect(controller.call("retry_job_image", { ...retry, requestId: "duplicate" })).rejects.toThrow("failed position");
+    third.resolve(result(job.params, "3"));
+    const complete = await readJob(job.id, 2000);
+    const original = Array.from({ length: 20 }, (_, index) => index + 1);
+    expect(positions).toEqual([...original, 2]);
+    expect(complete.status).toBe("completed");
+    expect(complete.outputIds).toEqual(original.map(position => position === 2 ? "repair" : String(position)));
+  });
+
+  it.each(["fixed", "random"])("repairs only the middle slot in original order with %s seeds", async seedMode => {
+    const names = ["A", "B", "failed", "D", "E", "F"];
+    api.generate.mockImplementation(async params => {
+      const name = names.shift()!;
+      return name === "failed" ? { ...result(params), ok: false, failureKind: "blocked_tags", items: [] } : result(params, name);
+    });
+    const batch = await submit({ requestId: "batch", count: 5, parameters: { seedMode } });
+    const partial = await readJob(batch.id, 1000);
+    expect(partial.outputIds).toEqual(["A", "B", "D", "E"]);
+    expect(partial.slots[2]).toMatchObject({ position: 3, status: "failed", outputIds: [] });
+    const retry = { jobId: batch.id, position: 3, requestId: "repair", parameters: { positivePrompt: "corrected" } };
+    await expect(controller.call("retry_job_image", { ...retry, position: 2 })).rejects.toThrow("failed position");
+    await controller.call("retry_job_image", retry);
+    expect((await controller.call("retry_job_image", retry)).structuredContent!.reused).toBe(true);
+    const repaired = await readJob(batch.id, 1000);
+    expect(repaired).toMatchObject({ status: "completed", completed: 5, failed: 0, outputIds: ["A", "B", "F", "D", "E"] });
+    expect(api.generate).toHaveBeenCalledTimes(6);
+    expect(api.generate.mock.calls[5][0]).toEqual({ ...api.generate.mock.calls[2][0], positivePrompt: "corrected" });
+    expect((api.generate.mock.calls as unknown[][])[5][1]).toMatchObject({ historyBatch: { jobId: batch.id, position: 3 } });
+    expect(api.quoteAnlas).toHaveBeenLastCalledWith(expect.objectContaining({ batchCount: 1 }));
+  });
+
   it("turns off automatic artist rolls for MCP batches and preserves the supplied style", async () => {
     useRandomArtistSession.setState({ rollBeforeGeneration: true, fixed: "unexpected random style" });
     await controller.call("quote_generation", {});

@@ -21,7 +21,7 @@ import { InspirationDatabaseSettings } from "../features/settings/InspirationDat
 import { SettingsNavigation, SettingsPageHeader, SettingsSection, settingsSectionFromQuery, type SettingsSectionId } from "../features/settings/SettingsLayout";
 import { settingsLayoutText } from "../features/settings/settings-layout-text";
 import { applyTypography } from "../features/settings/appearance";
-import { adjacentPreviewImage, compareOutputFilenames } from "../shared/images/image-order";
+import { adjacentPreviewImage, compareOutputFilenames, sortHistoryImages } from "../shared/images/image-order";
 import {zoomImageAt, type ImageView} from '../shared/images/image-zoom';
 import { credentialIssueMessage } from "../shared/credential-status";
 import { StorageDirectoryInput } from "../components/StorageDirectoryInput";
@@ -3181,7 +3181,7 @@ function OutputImageStrip() {
       const result = await window.naiDesktop.renameHistoryItem(rename.id, rename.name);
       if (!result.ok || !result.item) { setRenameError(result.message ?? "重命名失败"); return; }
       const item = result.item;
-      useAppStore.setState(state => ({ history: state.history.map(old => old.id === item.id ? item : old).sort(compareOutputFilenames), currentImage: state.currentImage?.id === item.id ? item : state.currentImage }));
+      useAppStore.setState(state => ({ history: sortHistoryImages(state.history.map(old => old.id === item.id ? item : old)), currentImage: state.currentImage?.id === item.id ? item : state.currentImage }));
       setRename(null);
     } catch (error) { setRenameError(String(error)); } finally { setRenaming(false); }
   }

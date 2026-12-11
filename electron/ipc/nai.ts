@@ -1904,6 +1904,7 @@ async function saveBuffers(
     ignoreActiveGroup?: boolean;
     groupOverride?: { groupId: string; folderName: string };
     outputSubdirectory?: "V5 random";
+    historyBatch?: HistoryItem["historyBatch"];
     desktopPrompts?: DesktopPngPrompts;
   },
 ): Promise<HistoryItem[]> {
@@ -1951,6 +1952,7 @@ async function saveBuffers(
       width: params.width,
       height: params.height,
       groupId: activeGroup?.groupId,
+      ...(saveOptions?.historyBatch && { historyBatch: saveOptions.historyBatch }),
     });
   }
   addHistory(items);
@@ -3183,7 +3185,7 @@ export async function generateImage(
       actualSeed,
       "t2i",
       undefined,
-      { ...ordinarySaveOptions, desktopPrompts: { ...request.desktopPrompts, ...saveOptions?.editorPrompts } },
+      { ...ordinarySaveOptions, historyBatch: extras?.historyBatch, desktopPrompts: { ...request.desktopPrompts, ...saveOptions?.editorPrompts } },
     );
     if (!measureAnlas && !saveOptions?.deferAccountRefresh) void refreshStoredAccount();
     return finish({

@@ -1,4 +1,4 @@
-import { compareOutputFilenames } from "../../src/shared/images/image-order";
+import { sortHistoryImages } from "../../src/shared/images/image-order";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -39,5 +39,5 @@ export async function scanOutputImages(root: string, known: HistoryItem[]): Prom
     }
   }
   await visit(root);
-  return images.sort(compareOutputFilenames);
+  return sortHistoryImages(images);
 }
