@@ -2490,6 +2490,8 @@ function clampNumber(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+let sessionPixelClarity = false;
+
 function ZoomableImageStage({
   image,
   compareBeforeImage,
@@ -2514,6 +2516,7 @@ function ZoomableImageStage({
   const [shellSize, setShellSize] = useState({ width: 0, height: 0 });
   const [intrinsicSize, setIntrinsicSize] = useState({ width: 0, height: 0 });
   const [isPanning, setIsPanning] = useState(false);
+  const [pixelClarity, setPixelClarity] = useState(sessionPixelClarity);
   const [compareEnabled, setCompareEnabled] = useState(Boolean(compareBeforeImage));
   const language = useAppStore((state) => state.settings?.language);
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
@@ -2680,17 +2683,17 @@ function ZoomableImageStage({
 
   return (
     <div className={clsx("image-stage", canCompare && "has-compare-toolbar")}>
-      {canCompare && (
-        <div className="image-viewer-toolbar">
-          <button
+      <div className="image-viewer-toolbar">
+          <button type="button" className={clsx("btn btn-ghost btn-mini", pixelClarity && "active")} aria-pressed={pixelClarity}
+            onClick={() => { sessionPixelClarity = !pixelClarity; setPixelClarity(sessionPixelClarity); }}>{t("viewer.pixelClarity")}</button>
+          {canCompare && <button
             type="button"
             className={clsx("btn btn-ghost btn-mini", compareEnabled && "active")}
             onClick={() => setCompareEnabled((value) => !value)}
           >
             {t("viewer.compare")}
-          </button>
+          </button>}
         </div>
-      )}
       <div
         ref={shellRef}
         tabIndex={0}
@@ -2723,7 +2726,7 @@ function ZoomableImageStage({
       >
         <div
           ref={frameRef}
-          className={clsx("zoom-frame", compareEnabled && canCompare && "is-comparing")}
+          className={clsx("zoom-frame", pixelClarity && "is-pixel-clear", compareEnabled && canCompare && "is-comparing")}
           onDoubleClick={event => {
             if (event.button !== 0 || panMovedRef.current || (event.target as HTMLElement).closest("button")) return;
             event.preventDefault();

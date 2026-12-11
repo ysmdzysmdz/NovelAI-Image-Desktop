@@ -1158,6 +1158,8 @@ button { user-select: none; }
   backdrop-filter: blur(14px);
   box-shadow: var(--shadow-sm);
 }
+.image-stage:not(.has-compare-toolbar) > .image-viewer-toolbar { position: absolute; top: 4px; right: 4px; }
+.zoom-frame.is-pixel-clear .zoom-image { image-rendering: pixelated; }
 .image-viewer-toolbar .btn.active {
   border-color: transparent;
   background: var(--accent);
