@@ -498,6 +498,9 @@ export default function MetadataInspector() {
   const metadataRequest = useAppStore(state => state.metadataRequest);
   const activeTab = useAppStore((state) => state.activeTab);
   const setToast = useAppStore((state) => state.setToast);
+  const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const batchRequest = metadataRequest && "file" in metadataRequest ? metadataRequest : null;
+  const backLabel = {"zh-CN":"返回批量生图","zh-TW":"返回批量生圖","en-US":"Back to batch generation","ja-JP":"一括生成に戻る","ko-KR":"일괄 생성으로 돌아가기"}[language];
   const text = TEXT[language];
   const promptLabels = getGeneratePanelText(language).prompt;
   const [report, setReport] = useState<ImageMetadataReport | null>(null);
@@ -506,7 +509,8 @@ export default function MetadataInspector() {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const readRevisionRef = useRef(0);
-  const lastRequestRef = useRef<typeof metadataRequest>(null);
+  const lastRequestRef = useRef<{ filePath: string } | null>(null);
+  const showingBatchRef = useRef(false);
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
@@ -530,10 +534,7 @@ export default function MetadataInspector() {
       if (revision !== readRevisionRef.current) return false;
       setReport(next);
       setFileName(file.name);
-      setPreviewUrl((old) => {
-        if (old) URL.revokeObjectURL(old);
-        return URL.createObjectURL(file);
-      });
+      setPreviewUrl(URL.createObjectURL(file));
       if (persist) void saveMetadataSnapshot(file).catch(() => undefined);
       return true;
     } catch {
@@ -548,13 +549,19 @@ export default function MetadataInspector() {
   useEffect(() => {
     if (activeTab !== "metadata") {
       readRevisionRef.current += 1;
+      if (showingBatchRef.current) {
+        showingBatchRef.current = false;
+        setReport(null); setFileName(""); setPreviewUrl("");
+      }
+      if (batchRequest) useAppStore.setState(state => state.metadataRequest === batchRequest ? {metadataRequest:null} : {});
       return;
     }
     const revision = ++readRevisionRef.current;
     let cancelled = false;
-    const request = metadataRequest !== lastRequestRef.current ? metadataRequest : null;
-    if (request) { setReport(null); setFileName(""); setPreviewUrl(""); }
-    const source = request
+    const request = !batchRequest && metadataRequest && "filePath" in metadataRequest && metadataRequest !== lastRequestRef.current ? metadataRequest : null;
+    if (request || batchRequest || showingBatchRef.current) { setReport(null); setFileName(""); setPreviewUrl(""); }
+    showingBatchRef.current = Boolean(batchRequest);
+    const source = batchRequest ? Promise.resolve(batchRequest.file) : request
       ? window.naiDesktop.readMetadataSnapshotFromPath(request.filePath).then(result => {
           if (!result.ok || !result.snapshot) throw new Error(result.message);
           return metadataSnapshotToFile(result.snapshot);
@@ -571,7 +578,7 @@ export default function MetadataInspector() {
       cancelled = true;
       if (revision === readRevisionRef.current) readRevisionRef.current += 1;
     };
-  }, [activeTab, metadataRequest, readFile, setToast, text.readFailed]);
+  }, [activeTab, metadataRequest, batchRequest, readFile, setToast, text.readFailed]);
 
   async function copyRaw() {
     if (!report?.rawText) return;
@@ -587,6 +594,7 @@ export default function MetadataInspector() {
           <h2>{text.title}</h2>
           <p>{text.subtitle}</p>
         </div>
+        {batchRequest && <Button variant="secondary" onClick={() => setActiveTab(batchRequest.returnTo)}>{backLabel}</Button>}
       </header>
 
       <section

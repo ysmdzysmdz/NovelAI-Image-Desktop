@@ -3,8 +3,9 @@ import { getToolsHubText } from "../shared/i18n";
 import { useAppStore } from "./store";
 import { Button } from "../components/ui";
 import { Icon, type IconName } from "../components/icons";
+import type { BatchGenerationOptions } from "../features/batch-generation/BatchGeneration";
 
-type ToolScreenProps = { onBack: () => void; onDirtyChange?: (dirty: boolean) => void };
+type ToolScreenProps = { onBack: () => void; onDirtyChange?: (dirty: boolean) => void; batchGeneration?: BatchGenerationOptions };
 
 /** Unlike React.lazy alone, this wrapper remembers the resolved component when
  * preload() runs. Rendering after the splash is therefore synchronous rather
@@ -31,6 +32,7 @@ function createPreloadedTool(
   return { Component: PreloadedTool, preload };
 }
 
+const BatchGeneration = createPreloadedTool(() => import("../features/batch-generation/BatchGeneration").then(({default:Screen}) => ({default:({batchGeneration}:ToolScreenProps) => batchGeneration ? createElement(Screen,{options:batchGeneration}) : null})));
 const localDataTool = createPreloadedTool(() => import("../features/local-data/LocalDataEditor"));
 const LocalDataEditor = localDataTool.Component;
 const comicTool = createPreloadedTool(() => import("../features/comic/TagComicGenerator").then((module) => ({ default: module.TagComicGenerator })));
@@ -39,15 +41,17 @@ const RandomArtistString = randomArtistStringTool.Component;
 
 const TagComicGenerator = comicTool.Component;
 
-type ToolId = "hub" | "comic" | "randomArtistString" | "localData";
+type ToolId = "hub" | "comic" | "randomArtistString" | "localData" | "batchGeneration";
 
 const TOOL_ICONS: Record<Exclude<ToolId, "hub">, IconName> = {
+  batchGeneration: "collections",
   localData: "code",
   comic: "collections",
   randomArtistString: "dice",
 };
 
 const TOOL_LOADERS: Partial<Record<ToolId, () => Promise<void>>> = {
+  batchGeneration: BatchGeneration.preload,
   localData: localDataTool.preload,
   comic: comicTool.preload,
   randomArtistString: randomArtistStringTool.preload,
@@ -89,7 +93,7 @@ function ToolLoading({ title }: { title: string }) {
   );
 }
 
-export default function ToolsHub() {
+export default function ToolsHub({batchGeneration}: {batchGeneration?: BatchGenerationOptions}) {
   const language = useAppStore((state) => state.settings?.language);
   const text = useMemo(() => getToolsHubText(language), [language]);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
@@ -167,6 +171,7 @@ export default function ToolsHub() {
       <div className="tool-screen-content">
       <Suspense fallback={<ToolLoading title={text.title} />}>
         {activeTool === "localData" ? <LocalDataEditor onBack={back} onDirtyChange={setLocalDataDirty} /> : null}
+        {activeTool === "batchGeneration" ? <BatchGeneration.Component onBack={back} batchGeneration={batchGeneration}/> : null}
         {activeTool === "comic" ? <TagComicGenerator onBack={back} /> : null}
         {activeTool === "randomArtistString" ? <RandomArtistString onBack={back} /> : null}
       </Suspense>
@@ -181,6 +186,7 @@ export default function ToolsHub() {
         <div><span className="eyebrow">{text.eyebrow}</span><h2>{text.title}</h2><p>{text.subtitle}</p></div>
       </section>
       <section className="tool-card-grid">
+        {batchGeneration && <button type="button" className="tool-card ready" {...toolCardHandlers("batchGeneration")} onClick={() => setActiveTool("batchGeneration")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.batchGeneration}/></i><b>批量生图</b></span><span>读取多张图片的生图参数，逐张调整风格并加入生图队列。</span><small>{text.ready}</small></button>}
         <button type="button" className="tool-card ready" {...toolCardHandlers("localData")} onClick={() => setActiveTool("localData")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.localData} /></i><b>编辑本地数据</b></span><span>选择画师、通用或角色 CSV，搜索条目并编辑字段，保存后立即用于检索。</span><small>{text.ready}</small></button>
         <button type="button" className="tool-card ready" {...toolCardHandlers("randomArtistString")} onClick={() => setActiveTool("randomArtistString")}><span className="tool-card-heading"><i><Icon name="dice" /></i><b>随机画师串</b></span><span>按分组、评分和关键词筛选风格预设，随机抽取并加权拼接画师串。</span><small>{text.ready}</small></button>
         <button type="button" className="tool-card ready" {...toolCardHandlers("comic")} onClick={() => setActiveTool("comic")}><span className="tool-card-heading"><i><Icon name={TOOL_ICONS.comic} /></i><b>{text.comicTitle}</b></span><span>{text.comicDesc}</span><small>{text.ready}</small></button>

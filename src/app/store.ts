@@ -21,8 +21,8 @@ import { emitGenerationQueueEvent } from "./generation-events";
 type PromptTab = "positive" | "negative";
 
 /** Run at the per-image request boundary, including queued/MCP images. */
-function withAutomaticArtistRoll(params: GenerateParams): GenerateParams {
-  if (!useRandomArtistSession.getState().rollBeforeGeneration) return params;
+function withAutomaticArtistRoll(params: GenerateParams, batchStyleRoll?: boolean): GenerateParams {
+  if (!(batchStyleRoll ?? useRandomArtistSession.getState().rollBeforeGeneration)) return params;
   const state = useAppStore.getState();
   const result = rollCurrentArtistString(state.settings);
   const notice = artistRollNotice(result);
@@ -31,6 +31,8 @@ function withAutomaticArtistRoll(params: GenerateParams): GenerateParams {
   const stylePrompt = resolvePromptRequestOptions(params).normalizeTags
     ? normalizeGenerationTags(result.prompt)
     : result.prompt;
+  // Imported metadata jobs own their style, not the workbench prompt or its replay flags.
+  if (batchStyleRoll !== undefined) return { ...params, stylePrompt };
   state.setParam("stylePrompt", stylePrompt);
   return { ...params, stylePrompt, metadataReplay: undefined };
 }
@@ -325,6 +327,8 @@ export interface QueuedGenerationJob {
   params: GenerateParams;
   extras: GenerateExtras;
   quotedAnlas: number;
+  /** Explicit style-roll policy for isolated batch imports; absent for legacy/manual jobs. */
+  batchStyleRoll?: boolean;
   /** The job is visible in the queue immediately while its quote is resolved. */
   quotePending: boolean;
   addedAt: number;
@@ -509,7 +513,7 @@ interface AppState {
   exportHistoryGroup: (groupId: string) => Promise<void>;
   setHistoryItemGroup: (id: string, groupId?: string) => Promise<void>;
   localDataRequest: { source: import("../shared/inspiration").InspirationSource; values: string[] } | null;
-  metadataRequest: { filePath: string } | null;
+  metadataRequest: { filePath: string } | { file: File; returnTo: "tools" } | null;
   refreshHistory: (date?: string, resetOrder?: boolean) => Promise<void>;
   refreshSettings: () => Promise<void>;
   refreshAccount: () => Promise<AccountSummary>;
@@ -1275,6 +1279,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveTab(tab) {
     set((state) => ({
       activeTab: tab,
+      ...(tab !== "metadata" && state.metadataRequest && "file" in state.metadataRequest ? {metadataRequest:null} : {}),
       activeCanvasSurface: isGenerationTab(tab) ? GENERATION_CANVAS_SURFACES[tab]
         : tab === "inpaint" ? "inpaint"
         : state.activeCanvasSurface,
@@ -2219,6 +2224,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let base: GenerateParams;
       let extras: GenerateExtras;
       let queueJobId: string | null = null;
+      let batchStyleRoll: boolean | undefined;
       if (!skipInitial && initialIndex < initialTotal) {
         base = initialParams;
         extras = initialExtras;
@@ -2240,6 +2246,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           await new Promise((resolve) => setTimeout(resolve, 50));
           continue;
         }
+        batchStyleRoll = queued.batchStyleRoll;
         base = queued.params;
         extras = queued.extras;
         queueJobId = queued.id;
@@ -2265,7 +2272,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       let result: GenerateResult;
       try {
         set({ ...(get().generationSlotId ? {} : newGenerationSlot(get(), base, "t2i")), generationPreview: null, generationPhase: "requesting", generationDeliveryFailure: null });
-        result = await window.naiDesktop.generate(withAutomaticArtistRoll(base), extras, runId);
+        result = await window.naiDesktop.generate(withAutomaticArtistRoll(base,batchStyleRoll), extras, runId);
       } catch (error) {
         // ipcRenderer.invoke can reject before the main handler returns its
         // normal GenerateResult (process restart, serialization fault, etc.).
@@ -2285,7 +2292,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (result.ok && result.items.length > 0) {
         completed++;
         const current = result.items[0];
-        set({ params: { ...get().params, seed: result.actualSeed ?? current.actualSeed } });
+        if (batchStyleRoll === undefined) set({ params: { ...get().params, seed: result.actualSeed ?? current.actualSeed } });
         await refreshAfterImageInBackground(set, get, current, { trayImages: result.items });
       } else {
         // Keep transient failures isolated; deterministic auth/validation

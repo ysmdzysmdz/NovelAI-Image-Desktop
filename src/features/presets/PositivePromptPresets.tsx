@@ -210,6 +210,7 @@ export function PositivePromptPresetControl({
   variant = "toolbar",
   initialTab = "prompt",
   includeCharacters = false,
+  styleTarget,
 }: {
   value: string;
   negativeValue?: string;
@@ -219,12 +220,15 @@ export function PositivePromptPresetControl({
   /** Main prompt panels save/apply the whole character list. Local editors
    * keep their text-only callback and never replace global characters. */
   includeCharacters?: boolean;
+  /** A mounted local style picker uses the real library without changing workbench state. */
+  styleTarget?: {value: string; notice: string; onApply: (style: string) => void; onClose: () => void};
 }) {
   const language = useAppStore((state) => state.settings?.language ?? "zh-CN");
   const settings = useAppStore((state) => state.settings);
   const refreshSettings = useAppStore((state) => state.refreshSettings);
   const setToast = useAppStore((state) => state.setToast);
-  const currentStylePrompt = useAppStore((state) => state.params.stylePrompt);
+  const workbenchStyle = useAppStore((state) => state.params.stylePrompt);
+  const currentStylePrompt = styleTarget ? styleTarget.value : workbenchStyle;
   const setParam = useAppStore((state) => state.setParam);
   const currentCharCaptions = useAppStore((state) => state.charCaptions);
   const setCharCaptions = useAppStore((state) => state.setCharCaptions);
@@ -234,7 +238,7 @@ export function PositivePromptPresetControl({
   const ratingFilterText = RATING_FILTER_TEXT[language];
   const t = (key: string) => desktopUiText(language, key);
   const f = (key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values);
-  const [kind, setKind] = useState<PresetKind>(initialTab);
+  const [kind, setKind] = useState<PresetKind>(styleTarget ? "style" : initialTab);
   const isStyle = kind === "style";
   const titleId = useId();
   const detailContentRef = useRef<HTMLDivElement>(null);
@@ -252,11 +256,20 @@ export function PositivePromptPresetControl({
     ...presets.map(preset => preset.group || "Default")])], [settings, groupSetting, presets]);
   const activeManagerId = usePresetManagerNavigation(state => state.activeManagerId);
   const open = activeManagerId === titleId;
+  const externallyOpened = Boolean(styleTarget);
+  useLayoutEffect(() => {
+    if (!externallyOpened) return;
+    const state = usePresetManagerNavigation.getState();
+    state.setQuery("style", "");
+    state.openManager(titleId);
+    return () => usePresetManagerNavigation.getState().closeManager(titleId);
+  }, [externallyOpened, titleId]);
   const setOpen = (value: boolean) => {
     if (value) navigation.openManager(titleId);
     else {
       rememberListScroll();
       navigation.closeManager(titleId);
+      styleTarget?.onClose();
     }
   };
   const [detailCard, setDetailCard] = useState<"gallery" | "reference" | "prompt">("reference");
@@ -784,6 +797,11 @@ export function PositivePromptPresetControl({
   }
 
   function applyPreset(preset: PositivePromptPreset) {
+    if (styleTarget) {
+      styleTarget.onApply(stripStylePresetCommentLines(preset.stylePrompt ?? ""));
+      setOpen(false);
+      return;
+    }
     if (!isStyle) onApply(preset.prompt, preset.negativePrompt ?? "");
     if (!isStyle && includeCharacters) setCharCaptions(preset.charCaptions ?? []);
     if (isStyle || replaceStyle) {
@@ -984,7 +1002,7 @@ export function PositivePromptPresetControl({
           setDraftStylePrompt(currentStylePrompt);
         } },
       ]} />}
-    <button
+    {!styleTarget && <button
       type="button"
       className={variant === "toolbar" ? "prompt-tool-btn" : "btn btn-secondary positive-preset-field-trigger"}
       aria-haspopup="dialog"
@@ -999,7 +1017,7 @@ export function PositivePromptPresetControl({
         setGroupEditor(null);
         setStatus("");
       }}
-    ><Icon name={initialTab === "style" ? "palette" : "template"} /><span>{initialTab === "style" ? manager.style : text.trigger}</span></button>
+    ><Icon name={initialTab === "style" ? "palette" : "template"} /><span>{initialTab === "style" ? manager.style : text.trigger}</span></button>}
     {open && <AppPortal>
       <div className="modal-backdrop positive-preset-backdrop" onMouseDown={() => setOpen(false)}>
         <section
@@ -1018,7 +1036,7 @@ export function PositivePromptPresetControl({
             </div>
             <div className="preset-manager-header-actions">
             <nav className="preset-manager-tabs" role="tablist" aria-label={manager.title}>
-              {(["style", "prompt"] as const).map(tab => <button key={tab} id={`${titleId}-${tab}`} type="button" role="tab"
+              {(styleTarget ? ["style"] as const : ["style", "prompt"] as const).map(tab => <button key={tab} id={`${titleId}-${tab}`} type="button" role="tab"
                 aria-selected={kind === tab} aria-controls={`${titleId}-panel`} disabled={busy} onClick={() => switchTab(tab)}>
                 <Icon name={tab === "style" ? "palette" : "template"} />{manager[tab]}</button>)}
             </nav>
@@ -1167,7 +1185,7 @@ export function PositivePromptPresetControl({
                   </div>
                   </div>
                   <footer className="preset-manager-apply-bar">
-                    <span>{isStyle ? manager.styleNotice : replaceStyle ? manager.promptNotice : manager.promptOnlyNotice}{characterNotice && <> · {characterNotice}</>}{localCharacterNotice && <> · {localCharacterNotice}</>}</span>
+                    <span>{styleTarget?.notice ?? (isStyle ? manager.styleNotice : replaceStyle ? manager.promptNotice : manager.promptOnlyNotice)}{characterNotice && <> · {characterNotice}</>}{localCharacterNotice && <> · {localCharacterNotice}</>}</span>
                     {!isStyle && <button type="button" className="preset-manager-replace-style" role="switch"
                       aria-checked={replaceStyle} disabled={busy} onClick={() => setReplaceStyle(previous => !previous)}>
                       {manager.replaceStyle}<span className={clsx("toggle", replaceStyle && "toggle-on")} aria-hidden="true"><span /></span>

@@ -39,6 +39,8 @@ import clsx from "clsx";
 // Keep Tools in deferred chunks. The hub itself is warmed with the other
 // top-level screens; its larger children are evaluated progressively during
 // idle time instead of all competing with first paint.
+import { enqueueBatchGeneration } from "./batch-generation-queue";
+import type { BatchGenerationOptions } from "../features/batch-generation/BatchGeneration";
 const loadToolsHub = () => import("./ToolsHub");
 const ToolsHub = lazy(loadToolsHub);
 const loadOnlineGalleryPage = () => import("../features/online-gallery/OnlineGalleryPage");
@@ -1566,7 +1568,7 @@ function FeatureCostCard({ label, feature, i2iOverrides, compact = false }: Feat
 
 // Collapsible queue panel shown while a main-generate queue is running. Adapted
 // to the app's compact left-footer style rather than a full-screen queue board.
-function QueuePanel() {
+function QueuePanel({waiting = false}: {waiting?: boolean} = {}) {
   const queue = useAppStore((state) => state.generationQueue);
   const collapsed = useAppStore((state) => state.queueCollapsed);
   const toggleCollapsed = useAppStore((state) => state.toggleQueueCollapsed);
@@ -1578,12 +1580,12 @@ function QueuePanel() {
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const f = useCallback((key: string, values: Record<string, unknown>) => desktopUiFormat(language, key, values), [language]);
 
-  const done = progress ? progress.done + progress.failed : 0;
-  const total = progress?.total ?? 1 + queue.length;
+  const done = !waiting && progress ? progress.done + progress.failed : 0;
+  const total = waiting ? queue.length : progress?.total ?? 1 + queue.length;
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   // Everything not yet done and not the single running image is "queued" — this
   // includes both manually-enqueued jobs AND the remaining initial-batch images.
-  const queued = Math.max(0, total - done - 1);
+  const queued = waiting ? queue.length : Math.max(0, total - done - 1);
   // The initial-batch remainder has no per-item snapshot; show it as a summary.
   const batchPending = Math.max(0, queued - queue.length);
 
@@ -1614,12 +1616,12 @@ function QueuePanel() {
       </div>
       {!collapsed && (
         <ul className="queue-list">
-          <li className="queue-item queue-item-running">
+          {!waiting && <li className="queue-item queue-item-running">
             <span className="queue-spinner" />
             <span className="queue-item-label">
               {queuePaused ? t("queue.paused") : t("queue.running")}
             </span>
-          </li>
+          </li>}
           {queue.map((job) => (
             <li className="queue-item" key={job.id}>
               {job.quotePending ? <span className="queue-spinner" aria-hidden="true" /> : null}
@@ -1777,6 +1779,7 @@ function AccountAndRunButton({
     <div className="left-footer">
       {showSeedControl && !isGenerating && <SeedModeControl />}
       {blockedMessage && <div className="generation-tag-block-notice" role="alert">{blockedMessage}</div>}
+      {allowQueue && !isGenerating && generationQueueLength > 0 && <QueuePanel waiting />}
       {!account.hasToken ? (
         <Button variant="primary" className="full" onClick={openSettings}>
           <IconText icon={<Icon name="key" />}>{t("account.setupFirst")}</IconText>
@@ -1828,8 +1831,8 @@ function AccountAndRunButton({
               {disabled && disabledReason ? <div className="run-disabled-reason">{disabledReason}</div> : null}
               <div className="generation-run-row">
                 {orientationControl && <ImageOrientationControl imageToImage={orientationControl === "i2i"} />}
-                <Button variant="primary" className="full" onClick={onRun} disabled={disabled}>
-                  <IconText icon="▶">{label}</IconText>
+                <Button variant="primary" className="full" onClick={allowQueue && generationQueueLength > 0 ? () => void useAppStore.getState().generate(true) : onRun} disabled={disabled}>
+                  <IconText icon="▶">{allowQueue && generationQueueLength > 0 ? (language === "en-US" ? "Start queue" : "开始队列") + " (" + generationQueueLength + ")" : label}</IconText>
                 </Button>
               </div>
             </div>
@@ -4025,6 +4028,17 @@ function MainPage() {
   const language = settings?.language;
   const t = useCallback((key: string) => desktopUiText(language, key), [language]);
   const wsLeftWidth = useAppStore((state) => state.wsLeftWidth);
+  const batchGeneration = useMemo<BatchGenerationOptions>(() => ({
+    importFile:async file => (await import("../features/batch-generation/batch-metadata")).prepareBatchMetadata(await file.arrayBuffer()),
+    viewMetadata:file => useAppStore.setState({metadataRequest:{file,returnTo:"tools"},activeTab:"metadata"}),
+    rollStyle:async () => {
+      const result=rollCurrentArtistString(useAppStore.getState().settings);
+      const notice=artistRollNotice(result);
+      if (notice) useAppStore.getState().setToast(notice);
+      return result.prompt || null;
+    },
+    enqueue:enqueueBatchGeneration,
+  }),[]);
   const uiCaptureParams = useMemo(() => new URLSearchParams(window.location.search), []);
   // Final render-boundary guard: even if a future IPC path forgets to sanitize
   // an upstream HTML error page, it can never expand across the application.
@@ -4136,7 +4150,7 @@ function MainPage() {
         </PersistentTabView>
         <PersistentTabView active={activeTab === "tools"} scope="tab:tools">
           <Suspense fallback={<div className="lazy-tool-loading">{t("tool.loadingTools")}</div>}>
-            <ToolsHub />
+            <ToolsHub batchGeneration={batchGeneration} />
           </Suspense>
         </PersistentTabView>
         <PersistentTabView active={activeTab === "metadata"} scope="tab:metadata">
