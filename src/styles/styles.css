@@ -1151,12 +1151,7 @@ button { user-select: none; }
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px;
-  border: 1px solid rgba(124, 58, 237, 0.16);
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-sm);
+  padding: 0;
 }
 .image-stage:not(.has-compare-toolbar) > .image-viewer-toolbar { position: absolute; top: 4px; right: 4px; }
 .zoom-frame.is-pixel-clear .zoom-image { image-rendering: pixelated; }
@@ -1177,6 +1172,8 @@ button { user-select: none; }
   touch-action: none;
   cursor: zoom-in;
 }
+.zoom-frame-shell.native-scroll { overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; justify-content: flex-start; align-items: flex-start; cursor: default; }
+.native-scroll > .zoom-frame { flex: none; margin: auto; max-width: none; max-height: none; }
 .zoom-frame-shell { user-select: none; }
 .zoom-frame-shell img { -webkit-user-drag: none; }
 .zoom-frame-shell.is-zoomed { cursor: zoom-in; }

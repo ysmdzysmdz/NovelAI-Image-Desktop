@@ -2490,6 +2490,7 @@ function clampNumber(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+let sessionWheelScroll = false;
 let sessionPixelClarity = false;
 
 function ZoomableImageStage({
@@ -2516,6 +2517,14 @@ function ZoomableImageStage({
   const [shellSize, setShellSize] = useState({ width: 0, height: 0 });
   const [intrinsicSize, setIntrinsicSize] = useState({ width: 0, height: 0 });
   const [isPanning, setIsPanning] = useState(false);
+  const [scrollMode, setScrollMode] = useState(sessionWheelScroll);
+  const [density, setDensity] = useState(() => window.devicePixelRatio || 1);
+  useEffect(() => {
+    const mq = matchMedia(`(resolution: ${density}dppx)`);
+    const update = () => setDensity(window.devicePixelRatio || 1);
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [density]);
   const [pixelClarity, setPixelClarity] = useState(sessionPixelClarity);
   const [compareEnabled, setCompareEnabled] = useState(Boolean(compareBeforeImage));
   const language = useAppStore((state) => state.settings?.language);
@@ -2631,6 +2640,13 @@ function ZoomableImageStage({
     if (!element || !frameSize) return;
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if (scrollMode) {
+        if (event.ctrlKey || event.metaKey) return;
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+        element.scrollTop += event.deltaY * unit;
+        element.scrollLeft += event.deltaX * unit;
+        return;
+      }
       if (event.deltaY === 0) return;
       const shell = element.getBoundingClientRect();
       const anchor = {
@@ -2643,12 +2659,20 @@ function ZoomableImageStage({
     // React's delegated wheel listener is passive and cannot cancel scrolling.
     element.addEventListener("wheel", handleWheel, { passive: false });
     return () => element.removeEventListener("wheel", handleWheel);
-  }, [frameSize, shellSize.width, shellSize.height]);
+  }, [frameSize, shellSize.width, shellSize.height, scrollMode]);
+
+  const nativeWidth = (intrinsicSize.width || image.width) / density;
+  const nativeHeight = (intrinsicSize.height || image.height) / density;
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (shell) shell.scrollLeft = scrollMode ? (shell.scrollWidth - shell.clientWidth) / 2 : 0;
+  }, [scrollMode, image.fileUrl, nativeWidth, shellSize.width]);
+  useEffect(() => { if (shellRef.current) shellRef.current.scrollTop = 0; }, [scrollMode, image.fileUrl]);
 
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
     event.currentTarget.focus({preventScroll:true});
     panMovedRef.current = false;
-    if (zoom <= 1) return;
+    if (scrollMode || zoom <= 1) return;
     if (event.button !== 0 && event.button !== 1) return;
     const target = event.target as HTMLElement;
     if (target.closest("button")) return;
@@ -2684,8 +2708,14 @@ function ZoomableImageStage({
   return (
     <div className={clsx("image-stage", canCompare && "has-compare-toolbar")}>
       <div className="image-viewer-toolbar">
-          <button type="button" className={clsx("btn btn-ghost btn-mini", pixelClarity && "active")} aria-pressed={pixelClarity}
-            onClick={() => { sessionPixelClarity = !pixelClarity; setPixelClarity(sessionPixelClarity); }}>{t("viewer.pixelClarity")}</button>
+          <button type="button" role="switch" className="reference-image-switch" aria-checked={pixelClarity} aria-label={t("viewer.pixelClarity")}
+            onClick={() => { sessionPixelClarity = !pixelClarity; setPixelClarity(sessionPixelClarity); }}>
+            {t(pixelClarity ? "viewer.pixelClarity" : "viewer.pixelSmooth")}<span aria-hidden="true" className="reference-image-switch-track" />
+          </button>
+          <button type="button" role="switch" className="reference-image-switch" aria-checked={scrollMode} aria-label={t("viewer.wheelScroll")}
+            onClick={() => { sessionWheelScroll = !scrollMode; setScrollMode(sessionWheelScroll); }}>
+            {t(scrollMode ? "viewer.wheelScroll" : "viewer.wheelZoom")}<span aria-hidden="true" className="reference-image-switch-track" />
+          </button>
           {canCompare && <button
             type="button"
             className={clsx("btn btn-ghost btn-mini", compareEnabled && "active")}
@@ -2708,7 +2738,7 @@ function ZoomableImageStage({
           event.preventDefault();event.stopPropagation();
           const next=adjacentPreviewImage(state.history,image.id,delta);if(next)state.selectImage(next);
         }}
-        className={clsx("zoom-frame-shell", zoom > 1 && "is-zoomed", isPanning && "is-panning")}
+        className={clsx("zoom-frame-shell", scrollMode && "native-scroll", !scrollMode && zoom > 1 && "is-zoomed", isPanning && "is-panning")}
         onMouseDown={event => {
           if (!(event.target as HTMLElement).closest("button")) event.preventDefault();
         }}
@@ -2736,7 +2766,7 @@ function ZoomableImageStage({
             }).catch(error => useAppStore.getState().setToast(`${t("viewer.openFailed")} ${String(error)}`));
           }}
           title={t("viewer.openHint")}
-          style={{ ...frameSize, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+          style={scrollMode ? { width: nativeWidth, height: nativeHeight } : { ...frameSize, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
         >
           {compareEnabled && canCompare ? (
             <>
