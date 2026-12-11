@@ -109,6 +109,7 @@ from_above,cowboy_shot,centered,dynamic_angle
 * alternate_costume:用来压制角色官方服装,比只加父权重压制角色服饰tag好用.
 * 角色_(cosplay):让角色穿上另一个角色的服装,比只写另一个角色服饰tag好用.
 * contemporary/modern_clothing:让角色穿上现代服装
+* loli:将角色幼态化,比child有效
 
 ### 4.3 背景
 #### 4.3.1 真实空间背景
@@ -178,3 +179,4 @@ from_above,cowboy_shot,centered,dynamic_angle
 
 ## 7.其他
 * 程序会在生成时自动标准化提示词,例如1.2::artist:abc123::被改写成了1.2::artist:abc123 ::,这是正常的.
+* novelai不会屏蔽任何词汇,包括loli敏感主题

@@ -2672,11 +2672,16 @@ function ZoomableImageStage({
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
     event.currentTarget.focus({preventScroll:true});
     panMovedRef.current = false;
-    if (scrollMode || zoom <= 1) return;
+    if (!scrollMode && zoom <= 1) return;
     if (event.button !== 0 && event.button !== 1) return;
     const target = event.target as HTMLElement;
     if (target.closest("button")) return;
-    panStartRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+    if (scrollMode && !frameRef.current?.contains(target)) return;
+    panStartRef.current = {
+      x: event.clientX, y: event.clientY,
+      panX: scrollMode ? event.currentTarget.scrollLeft : pan.x,
+      panY: scrollMode ? event.currentTarget.scrollTop : pan.y,
+    };
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
@@ -2689,6 +2694,11 @@ function ZoomableImageStage({
       event.currentTarget.setPointerCapture(event.pointerId);
     }
     event.preventDefault();
+    if (scrollMode) {
+      event.currentTarget.scrollLeft = start.panX + start.x - event.clientX;
+      event.currentTarget.scrollTop = start.panY + start.y - event.clientY;
+      return;
+    }
     setView(view => ({ ...view, pan: clampPanForZoom({
       x: start.panX + event.clientX - start.x,
       y: start.panY + event.clientY - start.y,
@@ -2710,11 +2720,11 @@ function ZoomableImageStage({
       <div className="image-viewer-toolbar">
           <button type="button" role="switch" className="reference-image-switch" aria-checked={pixelClarity} aria-label={t("viewer.pixelClarity")}
             onClick={() => { sessionPixelClarity = !pixelClarity; setPixelClarity(sessionPixelClarity); }}>
-            {t(pixelClarity ? "viewer.pixelClarity" : "viewer.pixelSmooth")}<span aria-hidden="true" className="reference-image-switch-track" />
+            <span className="viewer-switch-label">{t(pixelClarity ? "viewer.pixelClarity" : "viewer.pixelSmooth")}</span><span aria-hidden="true" className="reference-image-switch-track" />
           </button>
           <button type="button" role="switch" className="reference-image-switch" aria-checked={scrollMode} aria-label={t("viewer.wheelScroll")}
             onClick={() => { sessionWheelScroll = !scrollMode; setScrollMode(sessionWheelScroll); }}>
-            {t(scrollMode ? "viewer.wheelScroll" : "viewer.wheelZoom")}<span aria-hidden="true" className="reference-image-switch-track" />
+            <span className="viewer-switch-label">{t(scrollMode ? "viewer.wheelScroll" : "viewer.wheelZoom")}</span><span aria-hidden="true" className="reference-image-switch-track" />
           </button>
           {canCompare && <button
             type="button"

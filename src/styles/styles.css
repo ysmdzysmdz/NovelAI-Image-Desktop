@@ -1155,6 +1155,7 @@ button { user-select: none; }
 }
 .image-stage:not(.has-compare-toolbar) > .image-viewer-toolbar { position: absolute; top: 4px; right: 4px; }
 .zoom-frame.is-pixel-clear .zoom-image { image-rendering: pixelated; }
+.viewer-switch-label { line-height: 1.4; text-box-trim: trim-both; text-box-edge: ideographic ideographic; }
 .image-viewer-toolbar .btn.active {
   border-color: transparent;
   background: var(--accent);
@@ -1178,6 +1179,8 @@ button { user-select: none; }
 .zoom-frame-shell img { -webkit-user-drag: none; }
 .zoom-frame-shell.is-zoomed { cursor: zoom-in; }
 .zoom-frame-shell.is-panning { cursor: grabbing; }
+.native-scroll > .zoom-frame { cursor: grab; }
+.native-scroll.is-panning > .zoom-frame { cursor: grabbing; }
 .zoom-frame {
   position: relative;
   display: grid;
