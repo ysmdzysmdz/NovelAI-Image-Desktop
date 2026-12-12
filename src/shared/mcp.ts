@@ -59,15 +59,19 @@ export const MCP_PROMPT_GUIDE_FILES = {
   multi_character: "multi-character.md",
   model_full: "model-full.md",
   model_medium: "model-medium.md",
-  base: "base.md",
+  novelai_base: "novelai-base.md",
+  novelai_desktop_mcp_base: "novelai-desktop-mcp-base.md",
 } as const;
 
 export const MCP_TOOLS = [
   {
     name: "get_prompt_guide",
-    description: "按主题读取随应用附带的提示词指南,返回 Markdown 原文.base 提供通用出图流程/NovelAI知识等.multi_character 提供多角色提示词/动作配对和站位示例.model_full 和 model_medium 分别提供 NAI Diffusion V5 Full 和 V5 Full Medium 的参数/负面提示词和生成模板.!!!在使用本mcp生图前,应先查看base.md,然后根据用户选择的生图模型和是否多角色,来查看对应指南!!!",
+    description: "按主题读取随应用附带的提示词指南,返回 Markdown 原文.novelai_base提供NovelAI知识.novelai_desktop_mcp_base提供mcp指南.multi_character 提供多角色提示词/动作配对和站位示例.model_full 和 model_medium 分别提供 NAI Diffusion V5 Full 和 V5 Full Medium 的参数/负面提示词和生成模板.!!!在使用本mcp生图前,应先查看novelai_base和novelai_desktop_mcp_base,然后根据用户选择的生图模型和是否多角色,来查看对应指南!!!",
     inputSchema: object({
-      topic: { ...choice(Object.keys(MCP_PROMPT_GUIDE_FILES)), description: "指南主题.base 对应通用出图规范,multi_character 对应多角色提示词,model_full 对应 V5 Full,model_medium 对应 V5 Full Medium." },
+      topic: {
+        ...choice(Object.keys(MCP_PROMPT_GUIDE_FILES)),
+        description: "指南主题.novelai_base 提供 NovelAI 平台知识(提示词结构/stylePrompt/背景/负面权重规则);novelai_desktop_mcp_base 提供 novelai-desktop MCP 工具语义与提交纪律;multi_character 提供多角色提示词/动作配对和站位示例;model_full 和 model_medium 分别提供 NAI Diffusion V5 Full 和 V5 Full Medium 的参数/负面提示词和生成模板.",
+      },
     }, ["topic"]),
     annotations: readOnly,
   },
