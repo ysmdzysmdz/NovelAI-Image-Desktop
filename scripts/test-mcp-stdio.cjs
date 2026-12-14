@@ -36,11 +36,11 @@ const assert = require('node:assert/strict');
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 12);
+    assert.equal(tools.length, 13);
     for (const tool of tools) assert.match(tool.description, /\p{Script=Han}/u, tool.name);
     const guide = tools.find(tool => tool.name === 'get_prompt_guide');
     assert.deepEqual(guide.inputSchema.required, ['topic']);
-    assert.deepEqual(guide.inputSchema.properties.topic.enum, ['multi_character', 'model_full', 'model_medium', 'base']);
+    assert.deepEqual(guide.inputSchema.properties.topic.enum, ['multi_character', 'model_full', 'model_medium', 'novelai_base', 'novelai_desktop_mcp_base']);
     assert.equal(guide.annotations.readOnlyHint, true);
     for (const args of [{}, { topic: '../package.json' }]) {
       const invalidGuide = await client.callTool({ name: 'get_prompt_guide', arguments: args });

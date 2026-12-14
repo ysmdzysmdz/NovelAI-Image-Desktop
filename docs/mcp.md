@@ -46,7 +46,7 @@ NAI_DESKTOP_MCP_CONNECTION = 'C:\path\to\profile\mcp-connection.json'
 
 | 工具 | 用途 |
 | --- | --- |
-| `get_prompt_guide` | 离线返回随应用打包的指南 Markdown 原文。主题 `base` 对应[通用出图规范](base.md)，`multi_character` 对应[多角色提示词](multi-character.md)，`model_full` 对应 [V5 Full](model-full.md)，`model_medium` 对应 [V5 Full Medium](model-medium.md) |
+| `get_prompt_guide` | 离线返回随应用打包的指南 Markdown 原文。主题 `novelai_base` 对应 [NovelAI 基础知识](novelai-base.md)，`novelai_desktop_mcp_base` 对应 [桌面 MCP 使用指南](novelai-desktop-mcp-base.md)，`multi_character` 对应[多角色提示词](multi-character.md)，`model_full` 对应 [V5 Full](model-full.md)，`model_medium` 对应 [V5 Full Medium](model-medium.md) |
 | `search_inspiration` | 搜索本地画师、通用或角色标签，支持高级搜索。可返回前 3 条、前 8 条或全部匹配记录，附匹配总数 |
 | `get_state` | 当前参数、账户摘要、共享队列、最近 50 个 MCP 任务；不返回 API Token、代理设置或参考图字节 |
 | `set_parameters` | 修改桌面参数；可同时设置 `batchCount`，不会触发生图 |

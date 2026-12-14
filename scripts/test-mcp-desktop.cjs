@@ -46,7 +46,8 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
       ['multi_character', 'multi-character.md'],
       ['model_full', 'model-full.md'],
       ['model_medium', 'model-medium.md'],
-      ['base', 'base.md'],
+      ['novelai_base', 'novelai-base.md'],
+      ['novelai_desktop_mcp_base', 'novelai-desktop-mcp-base.md'],
     ]) {
       const guide = await client.callTool({ name: 'get_prompt_guide', arguments: { topic } });
       assert(!guide.isError, JSON.stringify(guide));

@@ -142,7 +142,7 @@ it("restores on another device after source images are removed, preserving param
   const urls = await resolveComicProjectMedia(probe, env.root, store.getSettings().outputDir);
   expect(urls[outside]).toBeUndefined();
   for (const filePath of [comic.preciseReferences[0].filePath, ...comic.panels[0].candidates.map(candidate => candidate.outputPath)]) {
-    expect(localMediaUrlToPath(urls[filePath])).toBe(filePath);
+    expect(localMediaUrlToPath(urls[filePath])).toBe(fs.realpathSync.native(filePath));
   }
 });
 

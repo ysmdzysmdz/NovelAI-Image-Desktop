@@ -99,7 +99,8 @@
       "docs/multi-character.md",
       "docs/model-full.md",
       "docs/model-medium.md",
-      "docs/base.md",
+      "docs/novelai-base.md",
+      "docs/novelai-desktop-mcp-base.md",
       "THIRD_PARTY_NOTICES.md",
       "!**/*.map",
       "package.json"
