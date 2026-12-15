@@ -1020,6 +1020,13 @@ export interface OutputMigrationNotice {
   id: string; status: "recovered" | "failed"; sourcePaths: string[]; targetPath: string; copiedFiles: number; error?: string;
 }
 
+export interface ArtistKeyword {
+  text: string;
+  position: "start" | "end";
+  weightMin: number;
+  weightMax: number;
+}
+
 export interface AppSettings extends Partial<Record<OutfitAliasSettingKey, string> & Record<OutfitButtonVisibilityKey, boolean>> {
   standbyBackgroundImage?: string;
   standbyEnabled?: boolean;
@@ -1127,7 +1134,7 @@ export interface AppSettings extends Partial<Record<OutfitAliasSettingKey, strin
   /** Local-only default selections for the random artist string tool. */
   randomArtistDefaultGroups?: string[];
   randomArtistGroupDefaults?: Record<string, Omit<import("../features/artists/random-artist-string").GroupRule, "enabled">>;
-  randomArtistFixedDefault?: { fixed: string; position: "start" | "end" };
+  randomArtistKeywordDefault?: ArtistKeyword[] | ArtistKeyword; // Older settings stored a single row.
   // Positive-only reusable prompt presets shared by Generate and compatible
   // artist-string tools. Optional images are view-only notes (maximum three).
   positivePromptPresets: PositivePromptPreset[];

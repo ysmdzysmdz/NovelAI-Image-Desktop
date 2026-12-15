@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { MdStarBorder, MdOutlineDarkMode, MdOutlineWbSunny } from "react-icons/md";
+import type { ArtistKeyword } from "../../shared/types";
 import { useAppStore } from "../../app/store";
 import { Button, SelectMenuCompat } from "../../components/ui";
-import { matchingArtistPresets, validArtistGroupDefaults, type Comparison, type GroupRule, type RatingKey } from "./random-artist-string";
-import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice, defaultArtistGroupRule, defaultArtistFixedPrompt, currentArtistFixedPrompt } from "./random-artist-session";
+import { matchingArtistPresets, validArtistGroupDefaults, validWeightRange, type Comparison, type GroupRule, type RatingKey } from "./random-artist-string";
+import { useRandomArtistSession, rollCurrentArtistString, artistRollNotice, defaultArtistKeywords, emptyArtistKeyword, defaultArtistGroupRule } from "./random-artist-session";
 import "./random-artist-string.css";
 
 const dimensions = [
@@ -14,8 +15,7 @@ const dimensions = [
 
 export default function RandomArtistString(_props: { onBack: () => void }) {
   const settings = useAppStore(state => state.settings);
-  const session = useRandomArtistSession();
-  const config = { ...session, ...currentArtistFixedPrompt(settings, session) };
+  const config = useRandomArtistSession();
   const [savingDefault, setSavingDefault] = useState(false);
   const setNotice = (toast: string) => useAppStore.setState({ toast });
   const groups = useMemo(() => [...new Set([...(settings?.stylePromptPresetGroups ?? []), "Default",
@@ -25,6 +25,9 @@ export default function RandomArtistString(_props: { onBack: () => void }) {
     return { group, rule, matches: matchingArtistPresets(settings?.stylePromptPresets ?? [], group, rule).length };
   }), [groups, config.rules, settings]);
   const update = useRandomArtistSession.setState;
+  const keywords = config.keywords ?? defaultArtistKeywords(settings);
+  const updateKeyword = (index: number, patch: Partial<ArtistKeyword>) =>
+    update({ keywords: keywords.map((row, i) => i === index ? { ...row, ...patch } : row) });
   const updateRule = (group: string, patch: Partial<GroupRule>) => {
     update({ rules: { ...config.rules, [group]: { ...(Object.hasOwn(config.rules, group) ? config.rules[group] : defaultArtistGroupRule(settings, group)), ...patch } } });
   };
@@ -40,18 +43,42 @@ export default function RandomArtistString(_props: { onBack: () => void }) {
     <div className="random-artist-scroll">
     <section className="tools-hero"><div><span className="eyebrow">STYLE PRESETS</span><h2>随机画师串</h2>
       <p>从风格预设中按组随机抽取，赋予权重后打乱拼接。</p></div></section>
-    <section className="random-artist-group"><div className="random-artist-fixed"><span>固定提示词</span>
-      <SelectMenuCompat aria-label="固定提示词位置" value={config.position} onChange={event => update({ position: event.target.value as "start" | "end" })}><option value="start">放于开头</option><option value="end">放于末尾</option></SelectMenuCompat></div>
-      <input className="random-artist-fixed-input" type="text" aria-label="固定提示词" placeholder="与随机画师串之间自动添加逗号" value={config.fixed} onChange={event => update({ fixed: event.target.value })} />
-      <div className="random-artist-save-default"><Button disabled={savingDefault} onClick={async () => {
-        setSavingDefault(true);
-        try {
-          await window.naiDesktop.setSetting("randomArtistFixedDefault", { fixed: config.fixed, position: config.position });
-          await useAppStore.getState().refreshSettings();
-          setNotice("已将固定提示词的位置和文字保存为默认。");
-        } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
-        finally { setSavingDefault(false); }
-      }}>保存为默认</Button></div>
+    <section className="random-artist-group" aria-label="随机权重关键词">
+      <header><strong>随机权重关键词</strong><span>多个关键词用逗号分隔，重复时以首次出现的设置为准。</span></header>
+      {keywords.map((keyword, row) => <div className="random-artist-extra" key={row}>
+        <input type="text" aria-label={`随机权重关键词 ${row + 1}`} placeholder="输入关键词，留空则忽略" value={keyword.text}
+          onChange={event => updateKeyword(row, { text: event.target.value })} />
+        <div className="random-artist-ranges"><div>
+          <span>权重范围</span>{(["weightMin", "weightMax"] as const).map((key, index) => <label key={key}>
+            {index === 1 && <span>—</span>}<input type="number" aria-label={`随机权重关键词 ${row + 1} · 权重范围${index ? "上限" : "下限"}`}
+              min={index && Number.isFinite(keyword.weightMin) ? keyword.weightMin : undefined} step={0.01}
+              value={Number.isNaN(keyword[key]) ? "" : keyword[key]} onChange={event => updateKeyword(row, { [key]: event.target.valueAsNumber })} />
+          </label>)}
+        </div></div>
+        <SelectMenuCompat aria-label={`随机权重关键词 ${row + 1} · 位置`} value={keyword.position}
+          onChange={event => updateKeyword(row, { position: event.target.value as ArtistKeyword["position"] })}>
+          <option value="start">放于开头</option><option value="end">放于末尾</option>
+        </SelectMenuCompat>
+        <Button aria-label={`删除随机权重关键词 ${row + 1}`} onClick={() =>
+          update({ keywords: keywords.length === 1 ? [emptyArtistKeyword()] : keywords.filter((_, i) => i !== row) })}>−</Button>
+      </div>)}
+      <div className="random-artist-group-heading">
+        <Button onClick={() => update({ keywords: [...keywords, emptyArtistKeyword()] })}>＋ 添加随机权重关键词</Button>
+        <Button disabled={savingDefault} onClick={async () => {
+          const invalid = keywords.findIndex(row => !validWeightRange(row));
+          if (invalid !== -1) {
+            setNotice(`随机权重关键词 ${invalid + 1}：请填写有效权重，上限不能小于下限。`);
+            return;
+          }
+          setSavingDefault(true);
+          try {
+            await window.naiDesktop.setSetting("randomArtistKeywordDefault", keywords);
+            await useAppStore.getState().refreshSettings();
+            setNotice("已将关键词、权重范围和位置保存为默认。");
+          } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+          finally { setSavingDefault(false); }
+        }}>保存为默认</Button>
+      </div>
     </section>
     <div className="random-artist-actions"><Button onClick={() => update({ rules: Object.fromEntries(rows.map(({ group, rule }) => [group, { ...rule, enabled: true }])) })}>全选分组</Button>
       <Button onClick={() => update({ rules: Object.fromEntries(rows.map(({ group, rule }) => [group, { ...rule, enabled: false }])) })}>取消全选</Button></div>
@@ -118,7 +145,7 @@ export default function RandomArtistString(_props: { onBack: () => void }) {
     </div>
     <section className="random-artist-roll"><div className="random-artist-roll-row">
       <Button variant="primary" onClick={() => {
-        update({ ...defaultArtistFixedPrompt(settings), rules: Object.fromEntries(rows.map(({ group }) => [group, defaultArtistGroupRule(settings, group)])) });
+        update({ keywords: defaultArtistKeywords(settings), rules: Object.fromEntries(rows.map(({ group }) => [group, defaultArtistGroupRule(settings, group)])) });
         setNotice("");
       }}>重置为默认</Button>
       <Button variant="primary" onClick={roll}>🎲 Roll · 生成画师串</Button>

@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings } from "../../shared/types";
-import { defaultArtistGroupRule, currentArtistFixedPrompt, defaultArtistFixedPrompt, useRandomArtistSession } from "./random-artist-session";
+import { defaultArtistGroupRule, defaultArtistKeywords, rollCurrentArtistString } from "./random-artist-session";
 import { defaultGroupRule, validArtistGroupDefaults } from "./random-artist-string";
 
 describe("saved artist group defaults", () => {
-  it("restores saved fixed text and position, allowing an explicitly empty session override", () => {
-    const settings = { randomArtistFixedDefault: { fixed: "artist:a", position: "end" } } as AppSettings;
-    const initial = useRandomArtistSession.getInitialState();
-    expect(currentArtistFixedPrompt(settings, initial)).toEqual({ fixed: "artist:a", position: "end" });
-    expect(currentArtistFixedPrompt(settings, { ...initial, fixed: "", position: "start" })).toEqual({ fixed: "", position: "start" });
-    expect(defaultArtistFixedPrompt(settings)).toEqual({ fixed: "artist:a", position: "end" });
+  it("reads legacy single keywords and rolls saved rows without the retired fixed prompt", () => {
+    const row = { text: "artist:a", position: "end" as const, weightMin: 1, weightMax: 1 };
+    const settings = { randomArtistKeywordDefault: row, randomArtistFixedDefault: { fixed: "old", position: "start" } } as unknown as AppSettings;
+    expect(defaultArtistKeywords(settings)).toEqual([row]);
+    settings.randomArtistKeywordDefault = [row, { ...row, text: "artist:b", position: "start" }];
+    expect(rollCurrentArtistString(settings).prompt).toBe("artist:b, artist:a");
   });
   it("prioritizes saved conditions and keeps default selection independent", () => {
     const saved = { ...defaultGroupRule(), countMin: 4, countMax: 5, weightMin: 0.6,

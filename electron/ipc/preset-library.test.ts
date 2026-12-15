@@ -30,7 +30,9 @@ const libraryFile = () => path.join(libraryRoot(), "presets.json");
 it("persists random artist default selections in the configuration across restarts", async () => {
   const store = await import("./store");
   store.setSetting("randomArtistDefaultGroups", ["Default", "Custom"]);
-  store.setSetting("randomArtistFixedDefault", { fixed: "artist:a", position: "end" });
+  const keyword = { text: "artist:b", position: "start" as const, weightMin: 0.3, weightMax: 0.8 };
+  const keywords = [keyword, { ...keyword, text: "artist:a", position: "end" as const }];
+  store.setSetting("randomArtistKeywordDefault", keywords);
   const conditions = { ratings: { rating: { comparison: "=" as const, value: 3 }, aestheticRating: { comparison: "≥" as const, value: 1 }, sunRating: { comparison: "≤" as const, value: 2 } }, keywords: [{ mode: "exclude" as const, text: "sketch" }], countMin: 2, countMax: 4, weightMin: 0.4, weightMax: 0.9 };
   store.setSetting("randomArtistGroupDefaults", { Custom: conditions });
   expect(JSON.parse(fs.readFileSync(configFile(), "utf8")).settings.randomArtistGroupDefaults).toEqual({ Custom: conditions });
@@ -38,7 +40,7 @@ it("persists random artist default selections in the configuration across restar
   vi.resetModules();
   const restarted = await import("./store");
   expect(restarted.getSettings().randomArtistDefaultGroups).toEqual(["Default", "Custom"]);
-  expect(restarted.getSettings().randomArtistFixedDefault).toEqual({ fixed: "artist:a", position: "end" });
+  expect(restarted.getSettings().randomArtistKeywordDefault).toEqual(keywords);
   expect(restarted.getSettings().randomArtistGroupDefaults).toEqual({ Custom: conditions });
 });
 function legacyFile() {

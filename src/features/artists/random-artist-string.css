@@ -21,7 +21,7 @@
   box-shadow: var(--focus-ring);
 }
 .random-artist-hint { color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
-.random-artist-actions, .random-artist-fixed { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.random-artist-actions, .random-artist-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
 .random-artist-group { border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin: 16px 0; }
 .random-artist-group.is-enabled { border-color: var(--accent); }
 .random-artist-group header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
@@ -34,11 +34,12 @@
 .random-artist-ratings .preset-manager-rating-filter { margin: 0; }
 .random-artist-keyword { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .random-artist-keyword > input { flex: 1; min-width: 80px; }
-.random-artist-keyword .select-menu-trigger, .random-artist-fixed .select-menu-trigger { width: 125px; min-width: 100px; }
+.random-artist-keyword .select-menu-trigger, .random-artist-extra .select-menu-trigger { width: 125px; min-width: 100px; }
 .random-artist-ranges { display: flex; flex-wrap: wrap; gap: 20px 32px; margin-top: 20px; }
 .random-artist-ranges > div, .random-artist-ranges label { display: flex; align-items: center; gap: 10px; }
 .random-artist-ranges input { width: 100px; min-width: 0; }
-.random-artist-fixed-input { width: 100%; }
+.random-artist-extra > input { flex: 1 1 220px; min-width: 0; }
+.random-artist-extra .random-artist-ranges { margin-top: 0; }
 .random-artist-save-default { margin-top: 14px; }
 @media (max-width: 600px) {
   .random-artist-roll-row { flex-wrap: wrap; }

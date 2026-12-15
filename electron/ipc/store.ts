@@ -185,7 +185,6 @@ export function defaultSettings(): AppSettings {
     stylePromptPresetGroups: ["Default"],
     randomArtistDefaultGroups: [],
     randomArtistGroupDefaults: {},
-    randomArtistFixedDefault: { fixed: "", position: "start" },
     positivePromptPresets: [],
     positivePromptPresetGroups: ["Default"],
     lastGenerationState: null,

@@ -1,5 +1,42 @@
-import type { StylePromptPreset } from "../../shared/types";
+import type { ArtistKeyword, StylePromptPreset } from "../../shared/types";
 import { normalizeStylePresetRatings } from "../../shared/style-preset-rating";
+
+type WeightRange = Pick<ArtistKeyword, "weightMin" | "weightMax">;
+
+export function validWeightRange({ weightMin, weightMax }: WeightRange) {
+  return [weightMin, weightMax, weightMax - weightMin].every(Number.isFinite) && weightMax >= weightMin;
+}
+
+function weighted(prompt: string, { weightMin, weightMax }: WeightRange, random: () => number) {
+  const weight = Number((weightMin + random() * (weightMax - weightMin)).toFixed(2));
+  return weight === 1 ? prompt : `${weight}::${prompt}::`;
+}
+
+const tagKey = (text: string) => text.replace(/\\_/g, "_").replace(/[_\s]+/g, " ").replace(/\s*:\s*/g, ":").trim().toLowerCase();
+
+// Remove matching tags without breaking weights that span multiple comma-separated tags.
+function withoutKeywords(prompt: string, keywords: ReadonlyMap<string, ArtistKeyword>) {
+  if (!keywords.size) return prompt;
+  const stack = [{ open: "", tags: [] as string[] }];
+  let changed = false;
+  for (const raw of prompt.split(/[,，]/)) {
+    let tag = raw.trim();
+    for (let open; (open = tag.match(/^(?:[\[{]|[+-]?(?:\d+\.?\d*|\.\d+)::)/));) {
+      stack.push({ open: open[0], tags: [] });
+      tag = tag.slice(open[0].length).trimStart();
+    }
+    const close = tag.match(/(?:[\]}]|::|\s)+$/)?.[0] ?? "";
+    tag = tag.slice(0, tag.length - close.length).trim();
+    if (keywords.has(tagKey(tag))) changed = true;
+    else if (tag) stack.at(-1)!.tags.push(tag);
+    for (const token of close.match(/[\]}]|::/g) ?? []) {
+      if (stack.length === 1) return prompt;
+      const scope = stack.pop()!;
+      if (scope.tags.length) stack.at(-1)!.tags.push(scope.open + scope.tags.join(", ") + token);
+    }
+  }
+  return changed && stack.length === 1 ? stack[0].tags.join(", ") : prompt;
+}
 
 export type Comparison = "≥" | "≤" | "=";
 export type RatingKey = "rating" | "aestheticRating" | "sunRating";
@@ -22,7 +59,7 @@ export function validArtistGroupDefaults(value: unknown): value is Omit<GroupRul
   if (!value || typeof value !== "object") return false;
   const rule = value as GroupRule;
   return [rule.countMin, rule.countMax].every(n => Number.isSafeInteger(n) && n >= 0) && rule.countMax >= rule.countMin
-    && [rule.weightMin, rule.weightMax, rule.weightMax - rule.weightMin].every(Number.isFinite) && rule.weightMax >= rule.weightMin
+    && validWeightRange(rule)
     && (["rating", "aestheticRating", "sunRating"] as const).every(key => {
       const rating = rule.ratings?.[key];
       return rating && ["≥", "≤", "="].includes(rating.comparison) && [0, 1, 2, 3].includes(rating.value);
@@ -64,27 +101,39 @@ function shuffle<T>(items: readonly T[], random: () => number): T[] {
 
 export function rollArtistString(
   presets: readonly StylePromptPreset[], rules: readonly { group: string; rule: GroupRule }[],
-  fixed: string, position: "start" | "end", random = Math.random,
+  keywords: readonly ArtistKeyword[] = [], random = Math.random,
 ) {
+  const extra = new Map<string, ArtistKeyword>();
+  for (const [index, keyword] of keywords.entries()) {
+    if (!keyword.text.trim()) continue;
+    if (!validWeightRange(keyword)) throw new Error(`随机权重关键词 ${index + 1}：请填写有效权重，上限不能小于下限。`);
+    for (const raw of keyword.text.split(/[,，]/)) {
+      const tag = raw.replace(/^(?:\s*(?:[\[{]|[+-]?(?:\d+\.?\d*|\.\d+)::))+|(?:[\]}]|::|\s)+$/g, "").trim();
+      const key = tagKey(tag);
+      if (key && !extra.has(key)) extra.set(key, { ...keyword, text: tag });
+    }
+  }
   const fragments: string[] = [];
   const shortages: string[] = [];
   for (const { group, rule } of rules) {
     if (!rule.enabled) continue;
     if (![rule.countMin, rule.countMax].every(n => Number.isSafeInteger(n) && n >= 0) || rule.countMax < rule.countMin ||
-      ![rule.weightMin, rule.weightMax, rule.weightMax - rule.weightMin].every(Number.isFinite) || rule.weightMax < rule.weightMin) {
+      !validWeightRange(rule)) {
       throw new Error(`${group}：请填写有效范围，数量须为非负整数，上限不能小于下限。`);
     }
     const candidates = matchingArtistPresets(presets, group, rule);
     const count = rule.countMin + Math.floor(random() * (rule.countMax - rule.countMin + 1));
     if (count > candidates.length) shortages.push(group);
     for (const preset of shuffle(candidates, random).slice(0, count)) {
-      const weight = Number((rule.weightMin + random() * (rule.weightMax - rule.weightMin)).toFixed(2));
-      const prompt = cleanArtistPrompt(preset.prompt);
-      fragments.push(weight === 1 ? prompt : `${weight}::${prompt}::`);
+      const prompt = withoutKeywords(cleanArtistPrompt(preset.prompt), extra);
+      if (prompt) fragments.push(weighted(prompt, rule, random));
     }
   }
   const parts = shuffle(fragments, random);
-  const fixedPrompt = fixed.trim().replace(/^[,，\s]+|[,，\s]+$/g, "");
-  if (fixedPrompt) position === "start" ? parts.unshift(fixedPrompt) : parts.push(fixedPrompt);
-  return { prompt: parts.join(", "), count: fragments.length, shortages };
+  const start: string[] = [];
+  for (const keyword of extra.values()) {
+    const target = keyword.position === "start" ? start : parts;
+    target.push(weighted(keyword.text, keyword, random));
+  }
+  return { prompt: [...start, ...parts].join(", "), count: fragments.length, shortages };
 }

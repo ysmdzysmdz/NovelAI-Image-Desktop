@@ -183,6 +183,7 @@ function portableConfiguration(settings: AppSettings) {
   delete result.randomArtistDefaultGroups;
   delete result.randomArtistGroupDefaults;
   delete result.randomArtistFixedDefault;
+  delete result.randomArtistKeywordDefault;
   return result;
 }
 
@@ -879,7 +880,7 @@ async function importDataBackupLocked(
         ...preservedApis,
         randomArtistDefaultGroups: current.settings.randomArtistDefaultGroups ?? [],
         randomArtistGroupDefaults: current.settings.randomArtistGroupDefaults ?? {},
-        randomArtistFixedDefault: current.settings.randomArtistFixedDefault ?? { fixed: "", position: "start" },
+        randomArtistKeywordDefault: current.settings.randomArtistKeywordDefault,
       } as AppSettings;
       const incomingParams = await readJsonEntry<Record<string, unknown> | null>(
         archive.zip,
